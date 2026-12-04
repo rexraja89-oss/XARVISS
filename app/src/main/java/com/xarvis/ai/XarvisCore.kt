@@ -393,6 +393,17 @@ class XarvisCore(context: Context) {
                 }
                 // Awareness: the other phone's status card in, this phone's back (aware/Board).
                 "state" -> board.answer(peer, req.optJSONObject("card"))
+                // Rex's other phone hands over Claude's missions (GitHub key + bridge repo, sealed by the link), so
+                // Claude can work this phone too without Rex typing anything (4 Dec 2026, the G-Tab).
+                "missions_cfg" -> {
+                    val key = req.optString("key").trim()
+                    val repo = req.optString("repo").trim()
+                    if (key.length < 20 || com.xarvis.ai.mission.Mission.split(repo) == null) throw com.xarvis.ai.net.LinkException("bad missions setup")
+                    saveGithubKey(key)
+                    com.xarvis.ai.mission.MissionBridge.setRepo(appContext, repo)
+                    com.xarvis.ai.mission.MissionBridge.setOn(appContext, true)
+                    "Claude's missions are on here now ($repo)."
+                }
                 // "update my S22" from the other phone: XARVIS Updater updates everything here in the background.
                 "update" -> {
                     val news = taskNewsTo(peer)
@@ -1074,6 +1085,18 @@ class XarvisCore(context: Context) {
     fun saveGithubKey(key: String) { searchKeys.save(com.xarvis.ai.llm.BrainKeys.GITHUB, key) }
     fun clearGithubKey() { searchKeys.clear(com.xarvis.ai.llm.BrainKeys.GITHUB) }
     fun githubKey(): String? = searchKeys.get(com.xarvis.ai.llm.BrainKeys.GITHUB)
+
+    /** Gives Rex's other linked phones this phone's missions setup (GitHub key + bridge repo); a line per phone. */
+    suspend fun shareMissions(): String {
+        val key = githubKey() ?: return "No GitHub key here yet."
+        val repo = com.xarvis.ai.mission.MissionBridge.repo(appContext).ifBlank { return "Set the bridge repo here first." }
+        val peers = link.pairedPeers()
+        if (peers.isEmpty()) return "No other phone is linked."
+        return peers.joinToString("\n") { p ->
+            runCatching { link.remoteTask(p, org.json.JSONObject().put("action", "missions_cfg").put("key", key).put("repo", repo)) }
+                .fold({ "✓ ${p.name}: ${it.ifBlank { "done" }}" }, { "✗ ${p.name}: ${it.message ?: "didn't answer"}" })
+        }
+    }
 
     /** XARVIS Code needs a cloud brain to write code (Gemma on-device is too small for this). */
     fun cloudReady(): Boolean = cloudLlm.anyKey() && cloudLlm.online()

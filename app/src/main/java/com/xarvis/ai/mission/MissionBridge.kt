@@ -144,7 +144,7 @@ object MissionBridge {
         val full = HandsBridge.builtIn
         return when {
             Regex("""s22|galaxy|ultra|samsung""").containsMatchIn(p) -> full
-            Regex("""benco|v91""").containsMatchIn(p) -> !full
+            Regex("""benco|v91|g-?tab|\btab\b""").containsMatchIn(p) -> !full
             p == "any" || p == "both" -> true
             else -> android.os.Build.MODEL.lowercase().contains(p)
         }

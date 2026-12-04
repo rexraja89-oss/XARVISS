@@ -80,6 +80,13 @@ class MissionActivity : Activity() {
             }
         })
         root.addView(button("🔄 Check for missions now") { checkNow() })
+        root.addView(button("📲 Send missions to my other phones") {
+            state.text = "Sending…"
+            scope.launch {
+                val core = (application as XarvisApp).core
+                state.text = withContext(Dispatchers.IO) { runCatching { core.shareMissions() }.getOrElse { "⚠ ${it.message}" } }
+            }
+        })
         state = text("", 15f).apply { setTextIsSelectable(true); setPadding(0, dp(10), 0, dp(10)) }
         root.addView(state)
         root.addView(text("Recent", 18f, bold = true))
