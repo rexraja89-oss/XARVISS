@@ -68,7 +68,7 @@ object MissionBridge {
 
     fun setOn(c: Context, value: Boolean) {
         prefs(c).edit().putBoolean("on", value).putBoolean("announced", false).apply()
-        if (value) start(c) else { loop?.cancel(); loop = null; _status.value = "Off" }
+        if (value) start(c) else { loop?.cancel(); loop = null; ntfy?.stop(); _status.value = "Off" }
     }
 
     /** The last few lines of what happened (newest first). */
@@ -241,20 +241,33 @@ object MissionBridge {
 
     private fun relay(c: Context): com.xarvis.ai.net.Relay = relay ?: (c as XarvisApp).core.relay.also { relay = it }
 
+    @Volatile private var ntfy: LiveNtfy? = null
+
+    private fun topic(c: Context, name: String): String =
+        prefs(c).getString(name, null) ?: LiveNtfy.newTopic().also { prefs(c).edit().putString(name, it).apply() }
+
     private fun startLive(c: Context) {
-        val r = relay ?: return // the core gives it when it starts; started from a screen, the core already did
-        r.onLive = { sealed -> scope.launch { runCatching { live(c, sealed) } } }
+        // Road 1: the relay (phones and computers that can reach EMQX's ports).
+        relay?.let { r ->
+            r.onLive = { sealed -> scope.launch { runCatching { live(c, sealed) { out -> r.publishRaw(r.liveOut, out) } } } }
+        }
+        // Road 2: ntfy.sh on 443 (Claude in Anthropic's cloud, which can't reach EMQX's ports).
+        val n = ntfy ?: LiveNtfy(topic(c, "ntfyIn"), topic(c, "ntfyOut")) { sealed -> live(c, sealed) { out -> ntfy?.answer(out) } }
+            .also { ntfy = it }
+        n.start(scope) { on(c) }
     }
 
     /** `live/<build>.json` in the private bridge repo: how Claude reaches this phone live. Rewritten when it changes. */
     private fun shareLive(c: Context, gh: BridgeRepo) {
-        val relay = relay(c)
-        val login = relay.login() ?: return
         val o = org.json.JSONObject()
             .put("phone", phoneName(c)).put("build", BuildConfig.FLAVOR).put("version", BuildConfig.VERSION_NAME)
-            .put("host", login.host).put("port", login.port).put("user", login.user).put("pass", login.pass)
-            .put("in", relay.liveIn).put("out", relay.liveOut)
             .put("key", android.util.Base64.encodeToString(liveKey(c), android.util.Base64.NO_WRAP))
+            .put("ntfy", org.json.JSONObject().put("base", LiveNtfy.BASE).put("in", topic(c, "ntfyIn")).put("out", topic(c, "ntfyOut")))
+        val relay = relay(c)
+        relay.login()?.let { login ->
+            o.put("host", login.host).put("port", login.port).put("user", login.user).put("pass", login.pass)
+                .put("in", relay.liveIn).put("out", relay.liveOut)
+        }
         val text = o.toString(1)
         val hash = text.hashCode().toString()
         if (prefs(c).getString("liveHash", "") == hash) return
@@ -264,11 +277,10 @@ object MissionBridge {
     }
 
     /** One live command: run its steps now and answer with the outcome and the screen after. */
-    private suspend fun live(c: Context, sealed: ByteArray) {
+    private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
         val key = liveKey(c)
         val cmd = LiveLine.open(key, sealed)?.let { guard.accept(it, System.currentTimeMillis()) } ?: return
-        val relay = relay(c)
         val started = System.currentTimeMillis()
         lastMission = started
         val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
@@ -300,7 +312,7 @@ object MissionBridge {
         answer.put("ms", System.currentTimeMillis() - started)
         var out = answer.toString()
         if (out.length > LIVE_MAX_CHARS) { answer.remove("shots"); answer.put("note", "screenshots left out: too big for the relay"); out = answer.toString() }
-        relay.publishRaw(relay.liveOut, LiveLine.seal(key, out))
+        withContext(Dispatchers.IO) { reply(LiveLine.seal(key, out)) }
         lastMission = System.currentTimeMillis()
     }
 
