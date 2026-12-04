@@ -32,7 +32,7 @@ class LiveAbly(
             var backoff = 2_000L
             while (isActive && stillWanted()) {
                 try {
-                    val url = "$REALTIME/sse?v=1.2&channels=${enc(inChannel)}&key=${enc(key)}"
+                    val url = "$REALTIME/sse?v=1.2&channels=${enc(inChannel)}&clientId=$CLIENT&key=${enc(key)}"
                     val conn = URL(url).openConnection() as HttpURLConnection
                     conn.connectTimeout = 15_000
                     conn.readTimeout = 120_000 // Ably sends a heartbeat every ~15 s
@@ -79,6 +79,7 @@ class LiveAbly(
             conn.readTimeout = 30_000
             conn.setRequestProperty("Content-Type", "application/json")
             conn.setRequestProperty("Authorization", "Basic " + android.util.Base64.encodeToString(key.toByteArray(), android.util.Base64.NO_WRAP))
+            conn.setRequestProperty("X-Ably-ClientId", android.util.Base64.encodeToString(CLIENT.toByteArray(), android.util.Base64.NO_WRAP))
             conn.outputStream.use { it.write(o.toString().toByteArray()) }
             val code = conn.responseCode
             conn.disconnect()
@@ -90,6 +91,11 @@ class LiveAbly(
         const val REALTIME = "https://realtime.ably.io"
         const val REST = "https://rest.ably.io"
         private const val PIECE = 60_000
+        /**
+         * New Ably keys (Dec 2026) refuse anonymous clients ("requires an identified client", 40161): the stream names
+         * itself with ?clientId= and a publish with the X-Ably-ClientId header (base64).
+         */
+        private const val CLIENT = "xarvis"
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     }
 }
