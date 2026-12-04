@@ -333,7 +333,10 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         return null
     }
 
-    override fun screenElements(): String {
+    override fun screenElements(): String = screenElements(60)
+
+    override fun screenElements(max: Int): String {
+        val walkLimit = maxOf(150, max * 2)
         val root = rootInActiveWindow
         val dm = android.util.DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -353,7 +356,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
             return false
         }
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 40 || found.size > 150) return
+            if (n == null || depth > 40 || found.size > walkLimit) return
             if (n.isVisibleToUser) {
                 val text = n.text?.toString()?.trim().orEmpty()
                 val desc = n.contentDescription?.toString()?.trim().orEmpty()
@@ -379,7 +382,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         }.orEmpty()
         val els = org.json.JSONArray()
         found.sortedWith(compareBy({ it.r.top }, { it.r.left })).distinctBy { it.label + it.r.centerX() / 20 + "," + it.r.centerY() / 20 }
-            .take(60).forEach { e ->
+            .take(max).forEach { e ->
                 els.put(
                     org.json.JSONObject().put("t", e.label).put("c", e.tap).put("e", e.edit).put("p", e.pw)
                         .put("x", e.r.centerX()).put("y", e.r.centerY()).apply {

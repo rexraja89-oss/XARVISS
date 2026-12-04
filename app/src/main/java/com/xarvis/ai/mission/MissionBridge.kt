@@ -38,8 +38,14 @@ import java.util.Locale
 object MissionBridge {
     private const val PREFS = "mission"
     private const val POLL_MS = 30_000L
-    /** While Claude is working with this phone (a mission in the last [BUSY_MS]): look every 3 s. */
-    private const val FAST_POLL_MS = 3_000L
+    /**
+     * While Claude is working with this phone (a mission in the last [BUSY_MS]): look every second (Rex, 4 Dec 2026:
+     * "I want live performance"). The look asks GitHub "anything new since <etag>?"; an unchanged answer doesn't count
+     * against the key's hourly limit.
+     */
+    private const val FAST_POLL_MS = 1_000L
+    /** A mission's screen listings hold everything on screen (the brain's 60 left out the bottom of long pages). */
+    private const val MAX_ELEMENTS = 300
     private const val BUSY_MS = 15 * 60_000L
     @Volatile private var lastMission = 0L
     private const val UNLOCK_WAIT_MS = 10 * 60_000L
@@ -83,6 +89,7 @@ object MissionBridge {
         val c = context.applicationContext
         if (!on(c) || loop?.isActive == true) return
         lastMission = System.currentTimeMillis() // just switched on / restarted (e.g. after an update): Claude is likely waiting
+        startLive(c)
         loop = scope.launch {
             while (on(c)) {
                 runCatching { checkNow(c) }.onFailure { _status.value = "⚠ ${it.message}" }
@@ -111,6 +118,8 @@ object MissionBridge {
         val (owner, name) = Mission.split(repo(c)) ?: return@withContext "Set the bridge repo first (owner/name).".also { _status.value = it }
         val gh = BridgeRepo(token, owner, name)
         announce(c, gh)
+        liveGh = gh
+        runCatching { shareLive(c, gh) }
         val listed = gh.list("missions", prefs(c).getString("etag", null))
         val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         if (listed == null) return@withContext "Checked $stamp: nothing new.".also { _status.value = it }
@@ -182,17 +191,7 @@ object MissionBridge {
         } ?: run {
             val wake = wakeScreen(c)
             try {
-                MissionRunner(LocalPhone(c, phone), object : MissionRunner.Io {
-                    override suspend fun pause(ms: Long) = delay(ms)
-                    override fun now() = System.currentTimeMillis()
-                    override fun progress(line: String) {
-                        _status.value = line
-                        notify(c, "🛠 Claude's mission: ${mission.title}", line)
-                    }
-                    override suspend fun crashes() = CrashLog.read(c)
-                    override suspend fun download(path: String): String = withContext(Dispatchers.IO) { saveFromRepo(c, gh, path) }
-                    override suspend fun upload(what: String, nth: Int): String = withContext(Dispatchers.IO) { MediaUpload.upload(c, gh, id, what, nth) }
-                }).run(mission)
+                MissionRunner(LocalPhone(c, phone, MAX_ELEMENTS), io(c, gh, id) { line -> notify(c, "🛠 Claude's mission: ${mission.title}", line) }).run(mission)
             } finally {
                 runCatching { wake?.release() }
             }
@@ -207,6 +206,133 @@ object MissionBridge {
         log(c, line)
         notify(c, "🛠 Claude's mission: ${mission.title}", "${report.summary}. The report is on GitHub for Claude.", done = true)
     }
+
+    private fun io(c: Context, gh: BridgeRepo?, id: String, onProgress: (String) -> Unit) = object : MissionRunner.Io {
+        override suspend fun pause(ms: Long) = delay(ms)
+        override fun now() = System.currentTimeMillis()
+        override fun progress(line: String) {
+            _status.value = line
+            onProgress(line)
+        }
+        override suspend fun crashes() = CrashLog.read(c)
+        override suspend fun download(path: String): String =
+            withContext(Dispatchers.IO) { saveFromRepo(c, gh ?: throw IllegalStateException("no bridge repo"), path) }
+        override suspend fun upload(what: String, nth: Int): String =
+            withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, nth) }
+    }
+
+    // ---- the live line (LiveLine) ----
+
+    private val guard = LiveLine.Guard()
+    @Volatile private var liveGh: BridgeRepo? = null
+    @Volatile private var pausedUntil = 0L
+    private var liveLock: PowerManager.WakeLock? = null
+
+    private fun liveKey(c: Context): ByteArray {
+        prefs(c).getString("liveKey", null)?.let { return android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+        val k = LiveLine.newKey()
+        prefs(c).edit().putString("liveKey", android.util.Base64.encodeToString(k, android.util.Base64.NO_WRAP)).apply()
+        return k
+    }
+
+    private fun startLive(c: Context) {
+        (c as XarvisApp).core.relay.onLive = { sealed -> scope.launch { runCatching { live(c, sealed) } } }
+    }
+
+    /** `live/<build>.json` in the private bridge repo: how Claude reaches this phone live. Rewritten when it changes. */
+    private fun shareLive(c: Context, gh: BridgeRepo) {
+        val relay = (c as XarvisApp).core.relay
+        val login = relay.login() ?: return
+        val o = org.json.JSONObject()
+            .put("phone", phoneName(c)).put("build", BuildConfig.FLAVOR).put("version", BuildConfig.VERSION_NAME)
+            .put("host", login.host).put("port", login.port).put("user", login.user).put("pass", login.pass)
+            .put("in", relay.liveIn).put("out", relay.liveOut)
+            .put("key", android.util.Base64.encodeToString(liveKey(c), android.util.Base64.NO_WRAP))
+        val text = o.toString(1)
+        val hash = text.hashCode().toString()
+        if (prefs(c).getString("liveHash", "") == hash) return
+        gh.put("live/${BuildConfig.FLAVOR}.json", text.toByteArray(), "XARVIS on ${phoneName(c)}: live line")
+        prefs(c).edit().putString("liveHash", hash).apply()
+        liveGh = gh
+    }
+
+    /** One live command: run its steps now and answer with the outcome and the screen after. */
+    private suspend fun live(c: Context, sealed: ByteArray) {
+        if (!on(c)) return
+        val key = liveKey(c)
+        val cmd = LiveLine.open(key, sealed)?.let { guard.accept(it, System.currentTimeMillis()) } ?: return
+        val relay = (c as XarvisApp).core.relay
+        val started = System.currentTimeMillis()
+        lastMission = started
+        val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
+        try {
+            running.withLock {
+                val why = liveReady(c)
+                if (why != null) {
+                    answer.put("ok", false).put("summary", why)
+                } else {
+                    keepAwake(c)
+                    val gh = liveGh ?: bridgeRepo(c)
+                    val phone = LocalPhone(c, phoneName(c), MAX_ELEMENTS)
+                    val report = MissionRunner(phone, io(c, gh, "live-${cmd.id}") {}).run(Mission.parse(cmd.steps))
+                    if (phone.stopped()) pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_STOP_MS
+                    answer.put("ok", report.finished).put("summary", report.summary)
+                        .put("lines", org.json.JSONArray(report.lines))
+                    if (cmd.shots) {
+                        val shots = org.json.JSONArray()
+                        report.looks.forEach { l -> l.jpeg?.let { shots.put(android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) } }
+                        if (shots.length() > 0) answer.put("shots", shots)
+                    }
+                    answer.put("screen", runCatching { MissionRunner.layout(phone.screen()) }.getOrDefault("(couldn't read the screen)"))
+                    _status.value = "⚡ Live: ${report.summary}"
+                }
+            }
+        } catch (e: Exception) {
+            answer.put("ok", false).put("summary", "⚠ ${e.message ?: e.javaClass.simpleName}")
+        }
+        answer.put("ms", System.currentTimeMillis() - started)
+        var out = answer.toString()
+        if (out.length > LIVE_MAX_CHARS) { answer.remove("shots"); answer.put("note", "screenshots left out: too big for the relay"); out = answer.toString() }
+        relay.publishRaw(relay.liveOut, LiveLine.seal(key, out))
+        lastMission = System.currentTimeMillis()
+    }
+
+    private fun bridgeRepo(c: Context): BridgeRepo? {
+        val token = (c as XarvisApp).core.githubKey() ?: return null
+        val (owner, name) = Mission.split(repo(c)) ?: return null
+        return BridgeRepo(token, owner, name).also { liveGh = it }
+    }
+
+    /** Null when a live command can run now; else why not (answered at once — Claude doesn't wait 10 minutes). */
+    private fun liveReady(c: Context): String? {
+        if (System.currentTimeMillis() < pausedUntil) return "Rex pressed STOP a moment ago: the live line is paused for a few minutes"
+        if (HandsBridge.service == null && runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() == null) {
+            return "XARVIS Hands is off on this phone"
+        }
+        if (com.xarvis.ai.task.TaskManager.busy()) return "XARVIS is busy with a task"
+        if (c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+            keepAwake(c)
+            return "the phone is locked (I never enter the pattern)"
+        }
+        return null
+    }
+
+    /** Keeps the screen on for a few minutes after each live command, so the next one finds it awake. */
+    @Suppress("DEPRECATION")
+    private fun keepAwake(c: Context) {
+        runCatching {
+            val lock = liveLock ?: c.getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:live")
+                .apply { setReferenceCounted(false) }
+                .also { liveLock = it }
+            lock.acquire(LIVE_AWAKE_MS)
+        }
+    }
+
+    private const val PAUSE_AFTER_STOP_MS = 5 * 60_000L
+    private const val LIVE_AWAKE_MS = 3 * 60_000L
+    /** EMQX takes at most 1 MB a message. */
+    private const val LIVE_MAX_CHARS = 900_000
 
     /**
      * A file from the bridge repo onto the phone: pictures into the Gallery (Pictures/XARVIS/Missions, so a

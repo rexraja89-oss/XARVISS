@@ -64,7 +64,9 @@ object RemoteHands {
             "read" -> reply(s, id) { putExtra("text", screenText(s)) }
             "tap" -> reply(s, id) { putExtra("ok", tapText(s, intent.getStringExtra("label").orEmpty())) }
             "selected" -> reply(s, id) { putExtra("text", selectedText(s)) }
-            "elements" -> reply(s, id) { putExtra("text", elements(s)) }
+            "elements" -> reply(s, id) { putExtra("text", elements(s, intent.getIntExtra("max", 60).coerceIn(10, 400))) }
+            // Puts exactly this text in the box at x,y (replacing what's there): Claude's "type … into" (Dec 2026).
+            "field" -> reply(s, id) { putExtra("ok", setField(s, intent.getIntExtra("x", 0), intent.getIntExtra("y", 0), intent.getStringExtra("text").orEmpty())) }
             "ask" -> ask(s, intent.getStringExtra("question").orEmpty()) { yes -> reply(s, id) { putExtra("yes", yes) } }
             "open" -> reply(s, id) {
                 val launch = s.packageManager.getLaunchIntentForPackage(intent.getStringExtra("pkg").orEmpty())
@@ -148,6 +150,26 @@ object RemoteHands {
         return true
     }
 
+    /** The text box at x,y (the smallest one holding that spot) gets exactly [text]; never a password box. */
+    private fun setField(s: HandsService, x: Int, y: Int, text: String): Boolean {
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = Int.MAX_VALUE
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40) return
+            if (n.isEditable && !n.isPassword && n.isVisibleToUser) {
+                val r = Rect().also { n.getBoundsInScreen(it) }
+                if (r.contains(x, y) && r.width() * r.height() < bestArea) { best = n; bestArea = r.width() * r.height() }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(s.rootInActiveWindow, 0)
+        val field = best ?: return false
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val b = Bundle()
+        b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)
+    }
+
     // ---- reading and tapping by label ----
 
     private fun label(n: AccessibilityNodeInfo): String =
@@ -202,14 +224,15 @@ object RemoteHands {
     }
 
     /** What's on the screen for XARVIS's brain: JSON {"app","w","h","els":[{"t","c","e","p","x","y"}]}. */
-    private fun elements(s: HandsService): String {
+    private fun elements(s: HandsService, max: Int = 60): String {
         val dm = android.util.DisplayMetrics()
         @Suppress("DEPRECATION")
         s.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.getRealMetrics(dm)
         val out = org.json.JSONObject().put("w", dm.widthPixels).put("h", dm.heightPixels)
         val root = s.rootInActiveWindow ?: return out.put("app", "").put("els", org.json.JSONArray()).toString()
-        class E(val r: Rect, val label: String, val tap: Boolean, val edit: Boolean, val pw: Boolean)
+        class E(val r: Rect, val label: String, val tap: Boolean, val edit: Boolean, val pw: Boolean, val hint: String = "", val value: String = "")
         val found = ArrayList<E>()
+        val walkLimit = maxOf(150, max * 2)
         fun tappable(n: AccessibilityNodeInfo): Boolean {
             var c: AccessibilityNodeInfo? = n
             var d = 0
@@ -221,7 +244,7 @@ object RemoteHands {
             return false
         }
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 40 || found.size > 150) return
+            if (n == null || depth > 40 || found.size > walkLimit) return
             if (n.isVisibleToUser) {
                 val text = n.text?.toString()?.trim().orEmpty()
                 val desc = n.contentDescription?.toString()?.trim().orEmpty()
@@ -233,7 +256,8 @@ object RemoteHands {
                 }
                 if (label.isNotEmpty() || n.isEditable) {
                     val r = Rect().also { n.getBoundsInScreen(it) }
-                    if (r.width() > 0 && r.height() > 0) found += E(r, label.replace('\n', ' ').take(80), tappable(n), n.isEditable, n.isPassword)
+                    val value = if (n.isEditable && !n.isShowingHintText && !n.isPassword) text.take(80) else ""
+                    if (r.width() > 0 && r.height() > 0) found += E(r, label.replace('\n', ' ').take(80), tappable(n), n.isEditable, n.isPassword, hint.take(80), value)
                 }
             }
             for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
@@ -244,10 +268,12 @@ object RemoteHands {
         }.orEmpty()
         val els = org.json.JSONArray()
         found.sortedWith(compareBy({ it.r.top }, { it.r.left })).distinctBy { it.label + it.r.centerX() / 20 + "," + it.r.centerY() / 20 }
-            .take(60).forEach { e ->
+            .take(max).forEach { e ->
                 els.put(
                     org.json.JSONObject().put("t", e.label).put("c", e.tap).put("e", e.edit).put("p", e.pw)
-                        .put("x", e.r.centerX()).put("y", e.r.centerY()),
+                        .put("x", e.r.centerX()).put("y", e.r.centerY()).apply {
+                            if (e.edit) { if (e.hint.isNotEmpty()) put("h", e.hint); if (e.value.isNotEmpty()) put("v", e.value) }
+                        },
                 )
             }
         return out.put("app", app).put("els", els).toString()

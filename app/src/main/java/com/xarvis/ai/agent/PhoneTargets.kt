@@ -28,7 +28,12 @@ internal fun screenFrom(json: String): PhoneAgent.Screen {
 }
 
 /** This phone, through its own Hands: built into XARVIS on the S22, the separate Hands app on the benco. */
-class LocalPhone(private val context: Context, override val name: String) : PhoneAgent.Target {
+class LocalPhone(
+    private val context: Context,
+    override val name: String,
+    /** How many things a screen listing may hold: 60 for the brain; Claude's missions ask for the whole screen. */
+    private val maxElements: Int = 60,
+) : PhoneAgent.Target {
     @Volatile private var stop = false
     private var width = 0
     private var height = 0
@@ -49,7 +54,7 @@ class LocalPhone(private val context: Context, override val name: String) : Phon
     override suspend fun end() = withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
 
     override suspend fun screen(): PhoneAgent.Screen = withContext(Dispatchers.IO) {
-        screenFrom(hands().screenElements()).also { width = it.width; height = it.height }
+        screenFrom(if (maxElements == 60) hands().screenElements() else hands().screenElements(maxElements)).also { width = it.width; height = it.height }
     }
 
     override suspend fun tap(x: Int, y: Int) = withContext(Dispatchers.IO) {
@@ -58,9 +63,14 @@ class LocalPhone(private val context: Context, override val name: String) : Phon
 
     override suspend fun openUrl(url: String): Boolean = withContext(Dispatchers.IO) { runCatching { hands().openUrl(url) }.getOrDefault(false) }
 
-    override suspend fun setText(x: Int, y: Int, text: String): Boolean = withContext(Dispatchers.Main) {
-        runCatching { hands().setField(x, y, text) }.getOrDefault(false)
-    }
+    // Built-in Hands works on the main thread; the Hands app answers by broadcast on the main thread, so asking it
+    // from there would wait on itself.
+    override suspend fun setText(x: Int, y: Int, text: String): Boolean =
+        withContext(if (HandsBridge.service != null) Dispatchers.Main else Dispatchers.IO) {
+            runCatching { hands().setField(x, y, text) }.getOrDefault(false)
+        }
+
+    override suspend fun enter(): Boolean = withContext(Dispatchers.IO) { runCatching { hands().typeText("", true) }.getOrDefault(false) }
 
     override suspend fun longPress(x: Int, y: Int) = withContext(Dispatchers.IO) {
         hands().gesture("long", x.toFloat(), y.toFloat(), x.toFloat(), y.toFloat(), 700).let { }

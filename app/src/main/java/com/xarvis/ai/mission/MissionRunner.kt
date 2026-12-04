@@ -116,7 +116,15 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                 Outcome(said.startsWith("opened"), said)
             }
         }
-        Mission.Kind.TAP, Mission.Kind.LONG -> tap(step.arg, long = step.kind == Mission.Kind.LONG, waitMs = if (step.optional || step.onlyIf.isNotBlank()) TRY_WAIT_MS else TAP_WAIT_MS)
+        Mission.Kind.TAP, Mission.Kind.LONG -> {
+            val quick = step.optional || step.onlyIf.isNotBlank()
+            tap(step.arg, long = step.kind == Mission.Kind.LONG, waitMs = if (quick) TRY_WAIT_MS else TAP_WAIT_MS, canScroll = !quick)
+        }
+        Mission.Kind.ENTER -> {
+            val ok = phone.enter()
+            io.pause(SETTLE_MS)
+            Outcome(ok, if (ok) "pressed Enter" else "no text box with the cursor (tap the box first)")
+        }
         Mission.Kind.TAPXY -> {
             val s = phone.screen()
             val x = (step.arg.toFloat() * s.width).toInt()
@@ -178,10 +186,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             val got = look(n, step.arg.ifBlank { "After step $n" })
             Outcome(true, if (got) "looked (screenshot + screen text below)" else "looked (screen text only: Android gave no screenshot)")
         }
-        Mission.Kind.READ -> {
-            val text = screenText(phone.screen())
-            Outcome(true, "screen: $text")
-        }
+        Mission.Kind.READ -> Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen()) + "\n```")
         Mission.Kind.NOTE -> Outcome(true, step.arg.ifBlank { "(note)" })
         Mission.Kind.URL -> {
             val ok = phone.openUrl(step.arg)
@@ -194,19 +199,40 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         }
     }
 
-    private suspend fun tap(label: String, long: Boolean, waitMs: Long): Outcome {
-        val until = io.now() + waitMs
+    /**
+     * Taps [label]. Not on screen: waits a moment, then (unless [canScroll] is off, for `try`/`if`) scrolls down to
+     * look for it, until the list stops moving — one step instead of Claude's scroll-and-look rounds.
+     */
+    private suspend fun tap(label: String, long: Boolean, waitMs: Long, canScroll: Boolean): Outcome {
+        val start = io.now()
         var el: PhoneAgent.Element? = null
+        var scrolls = 0
+        var last = ""
         while (!phone.stopped()) {
-            el = find(phone.screen(), label)
-            if (el != null || io.now() >= until) break
+            val s = phone.screen()
+            el = find(s, label)
+            if (el != null) break
+            val now = io.now()
+            if (canScroll && scrolls < MAX_SCROLLS && now - start >= SCROLL_AFTER_MS) {
+                val seen = screenText(s)
+                if (scrolls > 0 && seen == last) {
+                    scrolls = MAX_SCROLLS // the bottom: nothing moved
+                } else {
+                    last = seen
+                    phone.scroll(true)
+                    scrolls++
+                    io.pause(SCROLL_SETTLE_MS)
+                    continue
+                }
+            }
+            if (now - start >= waitMs && (!canScroll || scrolls >= MAX_SCROLLS)) break
             io.pause(POLL_MS)
         }
-        val e = el ?: return Outcome(false, "\"$label\" isn't on screen (waited ${waitMs / 1000} s)")
+        val e = el ?: return Outcome(false, "\"$label\" isn't on screen (waited ${waitMs / 1000} s" + (if (scrolls > 0) ", scrolled down $scrolls×" else "") + ")")
         if (never(e.label)) return Outcome(false, "\"${e.label}\" looks like money, a password or a code — I never press those", hardStop = true)
         if (long) phone.longPress(e.x, e.y) else phone.tap(e.x, e.y)
         io.pause(SETTLE_MS)
-        return Outcome(true, "${if (long) "pressed" else "tapped"} \"${e.label}\"")
+        return Outcome(true, "${if (long) "pressed" else "tapped"} \"${e.label}\"" + if (scrolls > 0) " (after scrolling down $scrolls×)" else "")
     }
 
     private suspend fun type(text: String, into: String): Outcome {
@@ -236,7 +262,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
     private suspend fun look(n: Int, title: String): Boolean {
         val s = runCatching { phone.screen() }.getOrNull()
         val jpeg = runCatching { phone.look() }.getOrNull()
-        looks += Look(looks.size + 1, n, title, jpeg, s?.let { screenText(it) } ?: "(couldn't read the screen)")
+        looks += Look(looks.size + 1, n, title, jpeg, s?.let { layout(it) } ?: "(couldn't read the screen)")
         return jpeg != null
     }
 
@@ -246,8 +272,12 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         /** A `try` or `if` tap: the label is probably there or not at all, so don't wait long. */
         const val TRY_WAIT_MS = 3_000L
         private val PROGRESS = Regex("""[▶🧹] \d+/\d+: |Claude's mission""")
-        const val POLL_MS = 600L
-        const val SETTLE_MS = 1_200L
+        const val POLL_MS = 500L
+        const val SETTLE_MS = 900L
+        /** A tap whose label isn't there: scroll to look for it after this long, at most [MAX_SCROLLS] times. */
+        const val SCROLL_AFTER_MS = 1_500L
+        const val MAX_SCROLLS = 6
+        const val SCROLL_SETTLE_MS = 700L
         private const val MAX_CRASH = 6_000
 
         private fun dist(x1: Int, y1: Int, x2: Int, y2: Int) = kotlin.math.sqrt(((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)).toDouble())
@@ -264,8 +294,24 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                 } }
                 .filter { it.isNotBlank() }
                 .distinct()
-                .take(150)
             return "[${s.app}] " + words.joinToString(" · ")
+        }
+
+        /**
+         * The whole screen, one thing a line, top to bottom, with its spot as parts of the screen ("43,76" = 43%
+         * across, 76% down — what `tapxy` takes): "[app]" then "43,76 Wi-Fi" / "50,12 Search [box: hello]" / "· " for
+         * things that can't be tapped.
+         */
+        fun layout(s: PhoneAgent.Screen): String = buildString {
+            append("[${s.app}]")
+            for (e in s.elements.sortedWith(compareBy({ it.y }, { it.x }))) {
+                val name = e.label.ifBlank { e.hint }.replace('\n', ' ').trim()
+                if (name.isBlank() && !e.editable) continue
+                val x = if (s.width > 0) e.x * 100 / s.width else e.x
+                val y = if (s.height > 0) e.y * 100 / s.height else e.y
+                append('\n').append(x).append(',').append(y).append(if (e.tappable || e.editable) " " else " · ").append(name)
+                if (e.editable) append(if (e.password) " [password box]" else if (e.value.isNotBlank()) " [box: ${e.value.take(60)}]" else " [box]")
+            }
         }
 
         /** The element called [label]: same words, then whole words inside a longer label, then any part of it. */
@@ -310,7 +356,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                 appendLine("## Look ${l.n}: ${l.title} (after step ${l.afterStep})")
                 if (l.jpeg != null) appendLine("![shot ${l.n}](shot-${l.n}.jpg)")
                 appendLine()
-                appendLine("Screen: ${l.text}")
+                appendLine("Screen (x%,y% label):")
+                appendLine()
+                appendLine("```")
+                appendLine(l.text)
+                appendLine("```")
             }
         }
     }

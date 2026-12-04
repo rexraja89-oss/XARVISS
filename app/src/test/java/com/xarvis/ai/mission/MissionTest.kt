@@ -28,7 +28,8 @@ class MissionTest {
             screens[hit.label]?.let { now = it }
         }
         override suspend fun type(text: String): Boolean { typed = text; did += "type $text"; return true }
-        override suspend fun scroll(down: Boolean) { did += "scroll" }
+        override suspend fun scroll(down: Boolean) { did += "scroll"; screens[if (down) "down" else "up"]?.let { now = it } }
+        override suspend fun enter(): Boolean { did += "enter"; return true }
         override suspend fun key(name: String) { did += "key $name"; screens[name]?.let { now = it } }
         override suspend fun open(app: String): String { did += "open $app"; screens[app]?.let { now = it }; return "opened $app" }
         override suspend fun stopped() = false
@@ -98,7 +99,7 @@ class MissionTest {
         assertTrue(r.summary, r.finished)
         assertEquals(listOf("open Settings", "tap Galaxy AI", "tap Live translate"), phone.did)
         assertEquals(1, r.looks.size)
-        assertTrue(r.looks[0].text.contains("Call assist · Live translate"))
+        assertTrue(r.looks[0].text, Regex("""\d+,\d+ Call assist\n\d+,\d+ Live translate""").containsMatchIn(r.looks[0].text))
         assertTrue(r.lines[3].startsWith("4. ➖")) // the "try" that missed didn't stop it
         val md = MissionRunner.markdown(r, "m1", "Rex's S22", "1.0.371", "2026-11-24 10:00")
         assertTrue(md.contains("![shot 1](shot-1.jpg)"))
@@ -165,12 +166,38 @@ class MissionTest {
         val phone = Phone(mapOf("home" to screen), "home")
         val clock = Clock()
         val r = MissionRunner(phone, clock).run(m)
-        assertEquals(listOf("tap Connect"), phone.did) // the absent "Skip ad" was skipped without a tap
+        // The absent "Skip ad" was skipped without a tap; the plain "tap Missing" scrolled once and saw nothing move.
+        assertEquals(listOf("tap Connect", "scroll"), phone.did)
         assertTrue(r.lines[0], r.lines[0].contains("skipped"))
         assertTrue(r.lines[2], r.lines[2].contains("waited 3 s"))
         assertTrue(r.lines[3], r.lines[3].contains("waited 8 s"))
         assertFalse(r.finished)
         assertTrue(clock.t < 16_000) // skipped step 1 cost no wait at all
+    }
+
+    @Test fun tapScrollsDownToFindItsLabel() = runBlocking {
+        val top = PhoneAgent.Screen("Settings", listOf(el(1, "Wi-Fi", 300)), 1080, 2316)
+        val below = PhoneAgent.Screen("Settings", listOf(el(1, "Missions panel", 1800)), 1080, 2316)
+        val phone = Phone(mapOf("home" to top, "down" to below), "home")
+        val clock = Clock()
+        val r = MissionRunner(phone, clock).run(Mission.parse("tap Missions panel\nenter"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(listOf("scroll", "tap Missions panel", "enter"), phone.did)
+        assertTrue(r.lines[0], r.lines[0].contains("after scrolling down 1×"))
+        assertTrue(clock.t < 6_000) // no 8-second wait first
+        assertEquals(Mission.Kind.ENTER, Mission.parse("enter").steps.single().kind)
+        assertNull(Mission.step(1, "enter the room"))
+    }
+
+    @Test fun layoutGivesEverySpot() {
+        val s = PhoneAgent.Screen(
+            "Chrome",
+            listOf(el(1, "Search", 1158, editable = true, hint = "Search").copy(value = "hello"), el(2, "Done", 2200), el(3, "Title", 100).copy(tappable = false)),
+            1000, 2316,
+        )
+        assertEquals("[Chrome]\n50,4 · Title\n50,50 Search [box: hello]\n50,94 Done", MissionRunner.layout(s))
+        val many = PhoneAgent.Screen("x", (1..300).map { el(it, "Item $it", it * 7) }, 1080, 2316)
+        assertTrue(MissionRunner.screenText(many).contains("Item 300")) // no cap: the bottom of a long list is there
     }
 
     @Test fun swipesSidewaysAndUploads() = runBlocking {
@@ -209,7 +236,7 @@ class MissionTest {
         val phone = Phone(mapOf("home" to screen), "home")
         val r = MissionRunner(phone, Clock()).run(m)
         assertFalse(r.finished)
-        assertEquals(listOf("tap Connect", "tap Connect", "key back"), phone.did)
+        assertEquals(listOf("tap Connect", "scroll", "tap Connect", "key back"), phone.did)
         assertTrue(r.lines.any { it.startsWith("4. 🧹✅") })
     }
 }

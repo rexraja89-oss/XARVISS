@@ -47,6 +47,8 @@ class PhoneAgent(
         suspend fun swipe(x: Float, y: Float, x2: Float, y2: Float): Boolean = false
         /** Opens a web address in the browser; false when this phone can't. */
         suspend fun openUrl(url: String): Boolean = false
+        /** Presses the keyboard's Enter/Send/Search in the box with the cursor; false when not possible. */
+        suspend fun enter(): Boolean = false
     }
 
     data class Element(

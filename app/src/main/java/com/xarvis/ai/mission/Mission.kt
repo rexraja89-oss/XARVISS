@@ -10,7 +10,7 @@ package com.xarvis.ai.mission
  * MISSION: Check Galaxy AI call features      (optional title)
  * PHONE: benco                                (optional; without it the S22 runs it)
  * open Settings
- * tap Galaxy AI                               (quotes optional: tap "Call assist")
+ * tap Galaxy AI                               (quotes optional: tap "Call assist"; scrolls down to find it)
  * try tap Call assist                         ("try" = a miss doesn't stop the mission; waits only 3 s)
  * if Skip ad: tap Skip ad                     (runs the step only if "Skip ad" is on screen right now; no waiting)
  * long Photo 1                                (long press)
@@ -18,6 +18,7 @@ package com.xarvis.ai.mission
  * type hello                                  (into the box with the cursor)
  * type hello into Search                      (REPLACES what's in the box labelled/hinted "Search")
  * clear Search                                (empties that box)
+ * enter                                       (the keyboard's Enter/Send/Search in the box with the cursor)
  * download channel/logo.png                   (a file from this repo → the phone's Pictures/XARVIS/Missions)
  * scroll down | scroll up
  * swipe left | swipe right [at 30%]          (sideways, e.g. the quick panel's pages; at = height, middle by default)
@@ -27,7 +28,7 @@ package com.xarvis.ai.mission
  * wait 5                                      (seconds)
  * wait for Connected 30                       (until it's on screen, at most 30 s; 15 by default)
  * look Galaxy AI page                         (screenshot + screen text into the report)
- * read                                        (screen text only)
+ * read                                        (screen layout only: every label with its x%,y% spot)
  * note any words                              (a line in the report)
  * url https://example.com                     (opens it in the browser)
  * crashes                                     (XARVIS's own saved crash reports)
@@ -39,7 +40,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES }
 
     companion object {
         const val MAX_STEPS = 80
@@ -125,6 +126,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                         if (into != null) s(Kind.TYPE, unquote(into.groupValues[1]), unquote(into.groupValues[2])) else s(Kind.TYPE, unquote(rest))
                     }
                 }
+                "enter" -> if (rest.isBlank()) s(Kind.ENTER) else null
                 "clear" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.CLEAR, unquote(it)) }
                 "download" -> unquote(rest).takeIf { Regex("""^[A-Za-z0-9._/-]{1,200}$""").matches(it) && ".." !in it }?.let { s(Kind.DOWNLOAD, it) }
                 "scroll", "swipe" -> when (rest.lowercase()) {

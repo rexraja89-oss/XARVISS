@@ -76,6 +76,8 @@ object HandsBridge {
          * "p":password,"x","y" (centre, px)}]}, top to bottom.
          */
         fun screenElements(): String
+        /** Like [screenElements] with up to [max] things listed (Claude's missions want the whole screen). */
+        fun screenElements(max: Int): String = screenElements()
         /** A yes/no question shown on top of whatever app is open; [onAnswer] gets Rex's tap (no after 60 s). */
         fun ask(question: String, onAnswer: (Boolean) -> Unit)
     }

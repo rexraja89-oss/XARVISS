@@ -96,8 +96,20 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
 
     override fun selectedText(): String? = ask("selected", 3_000)?.getStringExtra("text")
 
-    override fun screenElements(): String =
-        ask("elements", 4_000)?.getStringExtra("text") ?: """{"app":"","w":0,"h":0,"els":[]}"""
+    override fun screenElements(): String = screenElements(60)
+
+    override fun screenElements(max: Int): String =
+        ask("elements", 4_000) { putExtra("max", max) }?.getStringExtra("text") ?: """{"app":"","w":0,"h":0,"els":[]}"""
+
+    /** Hands apps before Dec 2026 don't know "field": after one unanswered try, stop asking (until XARVIS restarts). */
+    @Volatile private var noField = false
+
+    override fun setField(x: Int, y: Int, text: String): Boolean {
+        if (noField) return false
+        val answer = ask("field", 2_000) { putExtra("x", x); putExtra("y", y); putExtra("text", text) }
+        if (answer == null) { noField = true; return false }
+        return answer.getBooleanExtra("ok", false)
+    }
 
     override fun ask(question: String, onAnswer: (Boolean) -> Unit) {
         val id = ids.getAndIncrement()

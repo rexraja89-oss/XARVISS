@@ -60,6 +60,22 @@ class Relay(context: Context, private val deviceId: String) {
 
     val myMailbox = mailbox(deviceId)
 
+    /** Claude's live line (Dec 2026, Rex: "I want live performance"): sealed commands arrive on [liveIn]. */
+    val liveIn = "$myMailbox/live"
+    val liveOut = "$myMailbox/live/out"
+
+    /** Gets each message on [liveIn] (still sealed; com.xarvis.ai.mission.LiveLine opens it). */
+    @Volatile var onLive: ((ByteArray) -> Unit)? = null
+
+    /** The relay login, for the live line's setup file in Rex's private bridge repo. */
+    fun login(): Config? = config()
+
+    /** Publishes [payload] as it is to [topic] (the live line's answers); throws when offline. */
+    fun publishRaw(topic: String, payload: ByteArray) {
+        val m = mqtt?.takeIf { !it.closed } ?: throw LinkException("the relay isn't connected")
+        m.publish(topic, payload, qos = 1)
+    }
+
     // ---- settings ----
 
     fun config(): Config? {
@@ -129,7 +145,7 @@ class Relay(context: Context, private val deviceId: String) {
                     override fun onClosed(why: String) { closedSignal.complete(why) }
                 })
                 mqtt = m
-                m.subscribe(listOf(myMailbox) + peers.map { mailbox(it) + "/p" })
+                m.subscribe(listOf(myMailbox, liveIn) + peers.map { mailbox(it) + "/p" })
                 m.publish("$myMailbox/p", "1".toByteArray(), qos = 1, retain = true)
                 if (pendingResend.isNotEmpty()) { m.resend(pendingResend); pendingResend = emptyList() }
                 _status.value = Status(State.CONNECTED, cfg.host)
@@ -207,6 +223,10 @@ class Relay(context: Context, private val deviceId: String) {
     private fun handle(topic: String, payload: ByteArray) {
         if (topic.endsWith("/p")) {
             presence[topic.removeSuffix("/p")] = payload.decodeToString() == "1"
+            return
+        }
+        if (topic == liveIn) {
+            onLive?.let { cb -> runCatching { cb(payload) } }
             return
         }
         if (topic != myMailbox) return

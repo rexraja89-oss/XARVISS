@@ -1084,6 +1084,9 @@ class XarvisCore(context: Context) {
     fun githubHasKey(): Boolean = searchKeys.has(com.xarvis.ai.llm.BrainKeys.GITHUB)
     fun saveGithubKey(key: String) { searchKeys.save(com.xarvis.ai.llm.BrainKeys.GITHUB, key) }
     fun clearGithubKey() { searchKeys.clear(com.xarvis.ai.llm.BrainKeys.GITHUB) }
+    /** The relay, for Claude's live line (mission.LiveLine). */
+    val relay: com.xarvis.ai.net.Relay get() = link.relay
+
     fun githubKey(): String? = searchKeys.get(com.xarvis.ai.llm.BrainKeys.GITHUB)
 
     /** Gives Rex's other linked phones this phone's missions setup (GitHub key + bridge repo); a line per phone. */
