@@ -22,6 +22,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         suspend fun crashes(): String
         /** Copies [path] from the bridge repo onto the phone; says where it went. Throws when it can't. */
         suspend fun download(path: String): String = throw IllegalStateException("downloads aren't possible here")
+        /** Saves a key found on screen inside XARVIS (never into a report); a line saying what was kept. */
+        suspend fun keep(name: String, value: String): String = throw IllegalStateException("keys can't be kept here")
         /** Sends the phone's newest recording/video/picture to the bridge repo; a line saying where it went. */
         suspend fun upload(what: String, nth: Int = 1): String = throw IllegalStateException("uploads aren't possible here")
     }
@@ -67,13 +69,13 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                     continue
                 }
                 val result = runCatching { act(n, step) }.getOrElse { Outcome(false, it.message ?: it.javaClass.simpleName) }
-                lines += "$n. ${if (result.ok) "✅" else if (step.optional) "➖" else "❌"} `${step.text}` — ${result.detail}"
+                lines += "$n. ${if (result.ok) "✅" else if (step.optional) "➖" else "❌"} `${step.text}` — ${hide(result.detail)}"
                 if (result.hardStop) {
-                    finished = false; summary = "Stopped at step $n: ${result.detail}"; break
+                    finished = false; summary = "Stopped at step $n: ${hide(result.detail)}"; break
                 }
                 if (!result.ok && !step.optional) {
                     finished = false
-                    summary = "Stopped at step $n (`${step.text}`): ${result.detail}"
+                    summary = "Stopped at step $n (`${step.text}`): ${hide(result.detail)}"
                     look(n, "Where it stopped (step $n)")
                     cleanupFrom = i + 1
                     break
@@ -95,7 +97,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                     val n = i + 1
                     io.progress("🧹 $n/${mission.steps.size}: ${step.text}")
                     val result = runCatching { act(n, step) }.getOrElse { Outcome(false, it.message ?: it.javaClass.simpleName) }
-                    lines += "$n. 🧹${if (result.ok) "✅" else "➖"} `${step.text}` — ${result.detail}"
+                    lines += "$n. 🧹${if (result.ok) "✅" else "➖"} `${step.text}` — ${hide(result.detail)}"
                     if (result.hardStop) break
                 }
             }
@@ -193,6 +195,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             io.pause(SETTLE_MS * 2)
             Outcome(ok, if (ok) "opened ${step.arg}" else "couldn't open the browser")
         }
+        Mission.Kind.KEEP -> {
+            val s = phone.screen()
+            val found = s.elements.asSequence().flatMap { sequenceOf(it.label, it.value) }.mapNotNull { KEY.find(it)?.value }.firstOrNull()
+            if (found == null) Outcome(false, "no API key in sight (show it on screen first)") else Outcome(true, io.keep(step.arg, found))
+        }
         Mission.Kind.CRASHES -> {
             val c = io.crashes()
             Outcome(true, if (c.isBlank()) "no saved crashes" else "crash reports:\n\n```\n${c.take(MAX_CRASH)}\n```")
@@ -261,7 +268,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
     /** Screenshot + screen words into the report; whether a picture came. */
     private suspend fun look(n: Int, title: String): Boolean {
         val s = runCatching { phone.screen() }.getOrNull()
-        val jpeg = runCatching { phone.look() }.getOrNull()
+        // A secret key on screen: no picture (it would show it), and the words hide it.
+        val secret = s?.elements?.any { KEY.containsMatchIn(it.label) || KEY.containsMatchIn(it.value) } == true
+        val jpeg = if (secret) null else runCatching { phone.look() }.getOrNull()
         looks += Look(looks.size + 1, n, title, jpeg, s?.let { layout(it) } ?: "(couldn't read the screen)")
         return jpeg != null
     }
@@ -280,6 +289,10 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         const val SCROLL_SETTLE_MS = 700L
         private const val MAX_CRASH = 6_000
 
+        /** An API key like Ably's ("appId.keyId:secret"): never written into a report or answer. */
+        val KEY = Regex("""[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}:[A-Za-z0-9_+/=-]{20,}""")
+        fun hide(t: String) = KEY.replace(t, "[🔑 key hidden]")
+
         private fun dist(x1: Int, y1: Int, x2: Int, y2: Int) = kotlin.math.sqrt(((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)).toDouble())
         private fun pct(f: String) = "${((f.toFloatOrNull() ?: 0f) * 100).toInt()}%"
 
@@ -289,8 +302,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         fun screenText(s: PhoneAgent.Screen): String {
             val words = s.elements.sortedWith(compareBy({ it.y }, { it.x }))
                 .map { e -> buildString {
-                    append(e.label.ifBlank { e.hint }.replace('\n', ' ').trim())
-                    if (e.editable) append(if (e.value.isNotBlank()) " [box: ${e.value.take(40)}]" else " [box]")
+                    append(hide(e.label.ifBlank { e.hint }.replace('\n', ' ').trim()))
+                    if (e.editable) append(if (e.value.isNotBlank()) " [box: ${hide(e.value).take(40)}]" else " [box]")
                 } }
                 .filter { it.isNotBlank() }
                 .distinct()
@@ -305,12 +318,12 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         fun layout(s: PhoneAgent.Screen): String = buildString {
             append("[${s.app}]")
             for (e in s.elements.sortedWith(compareBy({ it.y }, { it.x }))) {
-                val name = e.label.ifBlank { e.hint }.replace('\n', ' ').trim()
+                val name = hide(e.label.ifBlank { e.hint }.replace('\n', ' ').trim())
                 if (name.isBlank() && !e.editable) continue
                 val x = if (s.width > 0) e.x * 100 / s.width else e.x
                 val y = if (s.height > 0) e.y * 100 / s.height else e.y
                 append('\n').append(x).append(',').append(y).append(if (e.tappable || e.editable) " " else " · ").append(name)
-                if (e.editable) append(if (e.password) " [password box]" else if (e.value.isNotBlank()) " [box: ${e.value.take(60)}]" else " [box]")
+                if (e.editable) append(if (e.password) " [password box]" else if (e.value.isNotBlank()) " [box: ${hide(e.value).take(60)}]" else " [box]")
             }
         }
 

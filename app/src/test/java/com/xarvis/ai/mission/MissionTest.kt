@@ -189,6 +189,24 @@ class MissionTest {
         assertNull(Mission.step(1, "enter the room"))
     }
 
+    @Test fun keysAreKeptButNeverReported() = runBlocking {
+        val secret = "AbCdE1.FgHiJ2:abcdefghijklmnopqrstuvwxyz0123"
+        val s = PhoneAgent.Screen("Chrome", listOf(el(1, "Root key", 300), el(2, secret, 400), el(3, "Copy", 500)), 1080, 2316)
+        val phone = Phone(mapOf("home" to s), "home")
+        var kept = ""
+        val io = object : MissionRunner.Io by Clock() {
+            override suspend fun keep(name: String, value: String): String { kept = value; return "kept the $name key" }
+        }
+        val r = MissionRunner(phone, io).run(Mission.parse("read\nkeep ably\nlook keys page"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(secret, kept)
+        val md = MissionRunner.markdown(r, "t", "G-Tab", "1", "now")
+        assertFalse(md, md.contains(secret))
+        assertTrue(md.contains("key hidden"))
+        assertNull(r.looks.single().jpeg) // no picture of a screen with a key on it
+        assertNull(Mission.step(1, "keep my password"))
+    }
+
     @Test fun layoutGivesEverySpot() {
         val s = PhoneAgent.Screen(
             "Chrome",

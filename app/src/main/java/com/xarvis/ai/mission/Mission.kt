@@ -32,6 +32,7 @@ package com.xarvis.ai.mission
  * note any words                              (a line in the report)
  * url https://example.com                     (opens it in the browser)
  * crashes                                     (XARVIS's own saved crash reports)
+ * keep ably                                   (saves the API key shown on screen inside XARVIS; never reported)
  * FINALLY:                                    (the steps after it always run, even when a step before failed —
  *                                              to switch back off what the mission switched on; not after STOP)
  * ```
@@ -40,7 +41,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP }
 
     companion object {
         const val MAX_STEPS = 80
@@ -158,6 +159,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 "note" -> s(Kind.NOTE, rest)
                 "url" -> rest.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { s(Kind.URL, it) }
                 "crashes" -> s(Kind.CRASHES)
+                "keep" -> if (rest.lowercase() == "ably") s(Kind.KEEP, "ably") else null
                 else -> null
             }
         }

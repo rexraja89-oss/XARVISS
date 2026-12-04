@@ -68,7 +68,7 @@ object MissionBridge {
 
     fun setOn(c: Context, value: Boolean) {
         prefs(c).edit().putBoolean("on", value).putBoolean("announced", false).apply()
-        if (value) start(c) else { loop?.cancel(); loop = null; ntfy?.stop(); _status.value = "Off" }
+        if (value) start(c) else { loop?.cancel(); loop = null; ntfy?.stop(); ably?.stop(); ably = null; _status.value = "Off" }
     }
 
     /** The last few lines of what happened (newest first). */
@@ -216,6 +216,13 @@ object MissionBridge {
             onProgress(line)
         }
         override suspend fun crashes() = CrashLog.read(c)
+        override suspend fun keep(name: String, value: String): String {
+            if (name != "ably") throw IllegalStateException("I only keep the Ably key")
+            prefs(c).edit().putString("ablyKey", value).apply()
+            startAbly(c)
+            gh?.let { g -> runCatching { shareLive(c, g) } }
+            return "kept the Ably key inside XARVIS (not shown here); the live line now uses Ably too"
+        }
         override suspend fun download(path: String): String =
             withContext(Dispatchers.IO) { saveFromRepo(c, gh ?: throw IllegalStateException("no bridge repo"), path) }
         override suspend fun upload(what: String, nth: Int): String =
@@ -255,6 +262,18 @@ object MissionBridge {
         val n = ntfy ?: LiveNtfy(topic(c, "ntfyIn"), topic(c, "ntfyOut")) { sealed -> live(c, sealed) { out -> ntfy?.answer(out) } }
             .also { ntfy = it }
         n.start(scope) { on(c) }
+        startAbly(c)
+    }
+
+    @Volatile private var ably: LiveAbly? = null
+
+    /** Road 3: Ably on 443, once its key is kept (`keep ably`). */
+    private fun startAbly(c: Context) {
+        val key = prefs(c).getString("ablyKey", null) ?: return
+        if (ably != null) return
+        val a = LiveAbly(key, "live-" + topic(c, "ntfyIn"), "live-" + topic(c, "ntfyOut")) { sealed -> live(c, sealed) { out -> ably?.answer(out) } }
+        ably = a
+        a.start(scope) { on(c) }
     }
 
     /** `live/<build>.json` in the private bridge repo: how Claude reaches this phone live. Rewritten when it changes. */
@@ -263,6 +282,9 @@ object MissionBridge {
             .put("phone", phoneName(c)).put("build", BuildConfig.FLAVOR).put("version", BuildConfig.VERSION_NAME)
             .put("key", android.util.Base64.encodeToString(liveKey(c), android.util.Base64.NO_WRAP))
             .put("ntfy", org.json.JSONObject().put("base", LiveNtfy.BASE).put("in", topic(c, "ntfyIn")).put("out", topic(c, "ntfyOut")))
+        prefs(c).getString("ablyKey", null)?.let { k ->
+            o.put("ably", org.json.JSONObject().put("key", k).put("in", "live-" + topic(c, "ntfyIn")).put("out", "live-" + topic(c, "ntfyOut")))
+        }
         val relay = relay(c)
         relay.login()?.let { login ->
             o.put("host", login.host).put("port", login.port).put("user", login.user).put("pass", login.pass)
