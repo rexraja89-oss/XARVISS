@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The one sensitive permission: the microphone, to hear "Xarvis" and what Rex says next. There is no
-         INTERNET permission on purpose: this app can't send anything anywhere. Like XARVIS on the S22 it leaves out
-         FOREGROUND_SERVICE_MICROPHONE (the S22 refused that pair), which Android only checks from 14; both of
-         Rex's phones are on 13. -->
+         INTERNET permission on purpose: this app can't send anything anywhere. Ears runs on the phone without XARVIS's
+         own listener — since Dec 2026 the G-Tab Model S on Android 16 — so it declares FOREGROUND_SERVICE_MICROPHONE,
+         which Android checks from 14 (without it the ears stopped the moment they started). The S22 never installs
+         Ears (XARVIS listens there itself), so its old refusal of that permission doesn't matter here. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- Listening with the screen off: a foreground service, its notification, and the processor kept awake. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

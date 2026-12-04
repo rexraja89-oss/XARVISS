@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Handler
@@ -212,6 +213,9 @@ object EarsSwitch {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in STARTS) return
+        // Android 15+ forbids starting a microphone service from a restart (it throws); there the ears come back
+        // when XARVIS is opened once (it nudges Ears) or the notification is tapped.
+        if (Build.VERSION.SDK_INT >= 35 && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         if (EarsSwitch.isOn(context)) EarsService.start(context)
     }
 
