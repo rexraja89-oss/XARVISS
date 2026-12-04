@@ -561,7 +561,9 @@ class XarvisCore(context: Context) {
         com.xarvis.ai.hands.ScreenHost.onSession = { by -> controlNote(by) }
         scope.launch { reportUpdate() }
         board.start()
-        com.xarvis.ai.mission.MissionBridge.start(appContext) // Claude's missions, when Rex switched them on
+        // Claude's missions, when Rex switched them on. The relay is handed over here: asking XarvisApp.core for it
+        // while this core is still being built made a new core, which did the same, forever (v1.0.409 stuck on its logo).
+        com.xarvis.ai.mission.MissionBridge.start(appContext, link.relay)
         scope.launch {
             _state.update { it.copy(memoryCount = memory.factCount()) }
         }

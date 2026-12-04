@@ -85,8 +85,9 @@ object MissionBridge {
     }
 
     /** Starts the look-every-30-seconds loop (from XarvisCore at start-up, and when Rex switches it on). */
-    fun start(context: Context) {
+    fun start(context: Context, relay: com.xarvis.ai.net.Relay? = null) {
         val c = context.applicationContext
+        if (relay != null) this.relay = relay
         if (!on(c) || loop?.isActive == true) return
         lastMission = System.currentTimeMillis() // just switched on / restarted (e.g. after an update): Claude is likely waiting
         startLive(c)
@@ -235,13 +236,19 @@ object MissionBridge {
         return k
     }
 
+    /** XARVIS's relay, given by XarvisCore as it starts (never ask XarvisApp.core for it from start-up). */
+    @Volatile private var relay: com.xarvis.ai.net.Relay? = null
+
+    private fun relay(c: Context): com.xarvis.ai.net.Relay = relay ?: (c as XarvisApp).core.relay.also { relay = it }
+
     private fun startLive(c: Context) {
-        (c as XarvisApp).core.relay.onLive = { sealed -> scope.launch { runCatching { live(c, sealed) } } }
+        val r = relay ?: return // the core gives it when it starts; started from a screen, the core already did
+        r.onLive = { sealed -> scope.launch { runCatching { live(c, sealed) } } }
     }
 
     /** `live/<build>.json` in the private bridge repo: how Claude reaches this phone live. Rewritten when it changes. */
     private fun shareLive(c: Context, gh: BridgeRepo) {
-        val relay = (c as XarvisApp).core.relay
+        val relay = relay(c)
         val login = relay.login() ?: return
         val o = org.json.JSONObject()
             .put("phone", phoneName(c)).put("build", BuildConfig.FLAVOR).put("version", BuildConfig.VERSION_NAME)
@@ -261,7 +268,7 @@ object MissionBridge {
         if (!on(c)) return
         val key = liveKey(c)
         val cmd = LiveLine.open(key, sealed)?.let { guard.accept(it, System.currentTimeMillis()) } ?: return
-        val relay = (c as XarvisApp).core.relay
+        val relay = relay(c)
         val started = System.currentTimeMillis()
         lastMission = started
         val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
