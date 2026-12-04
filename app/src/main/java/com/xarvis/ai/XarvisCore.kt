@@ -1092,10 +1092,16 @@ class XarvisCore(context: Context) {
         val repo = com.xarvis.ai.mission.MissionBridge.repo(appContext).ifBlank { return "Set the bridge repo here first." }
         val peers = link.pairedPeers()
         if (peers.isEmpty()) return "No other phone is linked."
-        return peers.joinToString("\n") { p ->
-            runCatching { link.remoteTask(p, org.json.JSONObject().put("action", "missions_cfg").put("key", key).put("repo", repo)) }
-                .fold({ "✓ ${p.name}: ${it.ifBlank { "done" }}" }, { "✗ ${p.name}: ${it.message ?: "didn't answer"}" })
+        val lines = ArrayList<String>()
+        for (p in peers) {
+            lines += try {
+                val said = link.remoteTask(p, org.json.JSONObject().put("action", "missions_cfg").put("key", key).put("repo", repo))
+                "✓ ${p.name}: ${said.ifBlank { "done" }}"
+            } catch (e: Exception) {
+                "✗ ${p.name}: ${e.message ?: "didn't answer"}"
+            }
         }
+        return lines.joinToString("\n")
     }
 
     /** XARVIS Code needs a cloud brain to write code (Gemma on-device is too small for this). */
