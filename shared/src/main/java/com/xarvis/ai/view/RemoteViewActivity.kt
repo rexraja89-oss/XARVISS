@@ -90,6 +90,9 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     private var shown: Bitmap? = null
     private var tracking = false
     private var lastMoveAt = 0L
+    /** The finger's path on a locked screen, sent whole when it lifts ({x, y, ms since down}). */
+    private var drawn: org.json.JSONArray? = null
+    private var drawnAt = 0L
     // Older-XARVIS mode: the whole touch is sent when the finger lifts.
     private var downX = 0f
     private var downY = 0f
@@ -477,6 +480,10 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         val nx = ((e.x - r.left) / r.width()).coerceIn(0f, 1f).toDouble()
         val ny = ((e.y - r.top) / r.height()).coerceIn(0f, 1f).toDouble()
         if (mode == "poll") return pollTouch(e, nx, ny)
+        // A locked screen (pattern, PIN pad): the pattern only counts as one unbroken swipe, and sent piece by piece
+        // over the network the gaps broke it (Rex, 5 Dec 2026: four tries, "too slow to draw it correctly"). So the
+        // drawing is kept here and sent whole when the finger lifts; the other phone replays it as one smooth gesture.
+        if (remoteLocked || padView.pad != null) return drawWhole(e, r, nx, ny)
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Taps always go through, even while the picture is still (Rex, 12 Nov 2026: the "frozen" pause got in
@@ -495,6 +502,34 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
                 tracking = false
                 finger("up", nx, ny)
             }
+        }
+        return true
+    }
+
+    private fun drawWhole(e: MotionEvent, r: RectF, nx: Double, ny: Double): Boolean {
+        val now = System.currentTimeMillis()
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!r.contains(e.x, e.y)) return true
+                drawnAt = now
+                drawn = org.json.JSONArray().put(org.json.JSONArray().put(nx).put(ny).put(0))
+                padView.trail = listOf(nx to ny)
+            }
+            MotionEvent.ACTION_MOVE -> drawn?.let { pts ->
+                if (now - lastMoveAt >= MOVE_EVERY_MS) {
+                    lastMoveAt = now
+                    pts.put(org.json.JSONArray().put(nx).put(ny).put(now - drawnAt))
+                    padView.trail = padView.trail + (nx to ny)
+                }
+            }
+            MotionEvent.ACTION_UP -> drawn?.let { pts ->
+                drawn = null
+                pts.put(org.json.JSONArray().put(nx).put(ny).put(now - drawnAt))
+                command(JSONObject().put("kind", "path").put("pts", pts))
+                // Keep the line on screen a moment so it's clear what was sent.
+                padView.postDelayed({ if (drawn == null) padView.trail = emptyList() }, 900)
+            }
+            MotionEvent.ACTION_CANCEL -> { drawn = null; padView.trail = emptyList() }
         }
         return true
     }

@@ -33,9 +33,29 @@ class PadOverlay(context: Context, private val area: () -> RectF?) : View(contex
         setWillNotDraw(false)
     }
 
+    /** The line Rex is drawing on a locked screen (0–1 of the picture), shown until it's sent. */
+    var trail: List<Pair<Double, Double>> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = Color.argb(230, 0, 229, 255); strokeWidth = 6 * d
+        strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+    }
+
     override fun onDraw(canvas: Canvas) {
-        val p = pad ?: return
         val r = area() ?: return
+        if (trail.size > 1) {
+            val path = android.graphics.Path()
+            trail.forEachIndexed { i, (x, y) ->
+                val px = r.left + (x * r.width()).toFloat()
+                val py = r.top + (y * r.height()).toFloat()
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            canvas.drawPath(path, line)
+        }
+        val p = pad ?: return
         val dots = p.cells.map { (x, y) -> r.left + (x * r.width()).toFloat() to r.top + (y * r.height()).toFloat() }
         // Each dot's ring: a little under half the gap to its neighbour, so the dots are easy to hit.
         val gap = if (dots.size >= 2) Math.hypot((dots[1].first - dots[0].first).toDouble(), (dots[1].second - dots[0].second).toDouble()).toFloat() else 60 * d

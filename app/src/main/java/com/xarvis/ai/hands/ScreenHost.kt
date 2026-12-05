@@ -105,6 +105,15 @@ object ScreenHost {
                 val to = ScreenMap.toScreen(cmd.optDouble("x2", 0.5), cmd.optDouble("y2", 0.5), w, h, videoW, videoH, clamp = true)!!
                 hands.gesture(kind, from.first, from.second, to.first, to.second, cmd.optLong("ms", 300))
             }
+            "path" -> {
+                val pts = cmd.optJSONArray("pts") ?: return false
+                val points = (0 until pts.length()).mapNotNull { i ->
+                    val p = pts.optJSONArray(i) ?: return@mapNotNull null
+                    ScreenMap.toScreen(p.optDouble(0), p.optDouble(1), w, h, videoW, videoH, clamp = i > 0)
+                        ?.let { (x, y) -> Triple(x, y, p.optLong(2)) }
+                }
+                if (points.isEmpty()) false else hands.stroke(points)
+            }
             "key" -> hands.globalAction(cmd.optString("name"))
             "text" -> hands.typeText(cmd.optString("text"), cmd.optBoolean("enter"))
             // Smooth mode: show Android's screen-sharing prompt here, for Rex to tap "Start now" himself.

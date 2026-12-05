@@ -320,6 +320,16 @@ object RemoteHost {
                 val to = ScreenMap.toScreen(cmd.optDouble("x2", 0.5), cmd.optDouble("y2", 0.5), w, h, enc?.width ?: 0, enc?.height ?: 0, clamp = true)!!
                 hands.gesture(kind, from.first, from.second, to.first, to.second, cmd.optLong("ms", 300))
             }
+            // A whole drawing from a locked screen (the pattern): replayed as one gesture at Rex's own pace.
+            "path" -> {
+                val pts = cmd.optJSONArray("pts") ?: return false
+                val points = (0 until pts.length()).mapNotNull { i ->
+                    val p = pts.optJSONArray(i) ?: return@mapNotNull null
+                    ScreenMap.toScreen(p.optDouble(0), p.optDouble(1), w, h, enc?.width ?: 0, enc?.height ?: 0, clamp = i > 0)
+                        ?.let { (x, y) -> Triple(x, y, p.optLong(2)) }
+                }
+                if (points.isEmpty()) false else hands.stroke(points)
+            }
             "key" -> hands.globalAction(cmd.optString("name"))
             "text" -> hands.typeText(cmd.optString("text"), cmd.optBoolean("enter"))
             "paste" -> {

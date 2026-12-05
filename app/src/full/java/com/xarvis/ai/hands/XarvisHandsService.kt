@@ -184,6 +184,18 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         })
     }
 
+    override fun stroke(points: List<Triple<Float, Float, Long>>): Boolean {
+        val first = points.first()
+        val ms = points.last().third.coerceIn(60L, 10_000L)
+        val moved = points.any { Math.hypot((it.first - first.first).toDouble(), (it.second - first.second).toDouble()) > 20.0 }
+        if (!moved) return gesture(if (ms > 600) "long" else "tap", first.first, first.second, first.first, first.second, ms)
+        val path = android.graphics.Path().apply {
+            moveTo(first.first, first.second)
+            points.drop(1).forEach { lineTo(it.first, it.second) }
+        }
+        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build(), null, null)
+    }
+
     override fun gesture(kind: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean {
         val path = Path().apply {
             moveTo(x, y)

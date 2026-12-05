@@ -60,6 +60,23 @@ class RemoteHands : AccessibilityService() {
         return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, duration)).build(), null, null)
     }
 
+    /**
+     * A whole finger path (x, y in screen px, ms since the finger went down) as ONE gesture: a lock pattern only counts
+     * as one unbroken swipe. A short touch that didn't move is a tap (or a long press).
+     */
+    fun stroke(points: List<Triple<Float, Float, Long>>): Boolean {
+        val first = points.first()
+        val last = points.last()
+        val ms = last.third.coerceIn(60L, 10_000L)
+        val moved = points.any { Math.hypot((it.first - first.first).toDouble(), (it.second - first.second).toDouble()) > 20.0 }
+        if (!moved) return gesture(if (ms > 600) "long" else "tap", first.first, first.second, first.first, first.second, ms)
+        val path = Path().apply {
+            moveTo(first.first, first.second)
+            points.drop(1).forEach { lineTo(it.first, it.second) }
+        }
+        return dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build(), null, null)
+    }
+
     fun globalAction(name: String): Boolean {
         val action = when (name) {
             "back" -> GLOBAL_ACTION_BACK

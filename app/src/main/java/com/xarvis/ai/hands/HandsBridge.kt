@@ -27,6 +27,12 @@ object HandsBridge {
         fun screenshot(onFrame: (android.graphics.Bitmap?) -> Unit)
         /** "tap" / "long" at ([x],[y]), or "swipe" to ([x2],[y2]) over [ms]; screen pixels. */
         fun gesture(kind: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean
+        /** A whole finger path (x, y in px, ms since down) as one gesture — a lock pattern; default: a swipe end to end. */
+        fun stroke(points: List<Triple<Float, Float, Long>>): Boolean {
+            val a = points.first()
+            val b = points.last()
+            return gesture(if (points.size > 1) "swipe" else "tap", a.first, a.second, b.first, b.second, b.third.coerceIn(60L, 3_000L))
+        }
         /** "back", "home", "recents", "notifications", "quick", "lock", "power" (the power menu). */
         fun globalAction(name: String): Boolean
         /** Types [text] into the field that has the cursor (and presses Enter if [enter]). */
