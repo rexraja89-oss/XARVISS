@@ -6,7 +6,7 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 
 ## Standing rules (Rex's)
 
-- **Release every change without asking** (4 Dec 2026). **Push straight to `main`** (5 Dec 2026): CI on main runs the tests and the build, and publishes the release only if they pass — a broken build is never released. Run the scratch JVM test harness for logic you changed first (see "Local checks"). Notes-only commits ride along. Use `test-*` branches only for install experiments (new permissions). No need to rebuild `test-shield` after each release any more.
+- **Release every change without asking** (4 Dec 2026). **Push straight to `main`** (5 Dec 2026): CI on main runs the tests and the build, and publishes the release only if they pass — a broken build is never released. Run the scratch JVM test harness for logic you changed first (see "Local checks"). Notes-only commits (CLAUDE.md, docs/) are pushed on their own: they build nothing. Use `test-*` branches only for install experiments (new permissions). No need to rebuild `test-shield` after each release any more.
 - **Engage Rex minimally**: do steps yourself through missions / the live line; ask only for what only he can do (taps Android reserves for a person, reCAPTCHA, passwords, his decisions).
 - **Never** enter patterns, PINs, passwords or codes; nothing with money or banking apps; keys never pasted into chat or reports (`keep ably`-style handovers instead); free brains only (no paid API for XARVIS Code).
 - Don't drive the S22's screen while Rex is using it (check with a `read` first; screen-free missions — `QUIET` steps — are fine). To update the S22 while he uses it: type "update my S22" in the G-Tab's XARVIS chat.
@@ -16,7 +16,7 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 
 ## How a change ships
 
-1. Edit on `test-direct`, check locally (below), commit, `git push origin HEAD:main` (and keep test-direct in step).
+1. Work on `main` (test-direct is retired: pushing it built a second time for nothing), check locally (below), commit, `git push origin HEAD:main`. Commits that only touch CLAUDE.md or docs/ don't build or release (paths-ignore).
 2. Wait for "Build XARVIS APK" on main (~4 min), then "Make update patches" (~5 min; `patches.json` appears last in the release).
 3. Update the phones: S22 → the G-Tab's XARVIS chat "update my S22" (quiet) or the live line on the S22's XARVIS Updater; G-Tab → live line: `open XARVIS Updater` / `try tap Update all` / `if Update — download: tap Update — download`. XARVIS restarts itself; `status/<build>.md` in the bridge repo shows the new version.
 - Use the REST API (`gh api …`); GraphQL (`gh run watch`, `gh release list`) is blocked here. CI errors: `gh api repos/rexraja89-oss/XARVISS/check-runs/<job>/annotations`.

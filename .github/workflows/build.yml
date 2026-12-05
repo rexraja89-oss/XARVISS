@@ -3,6 +3,8 @@ name: Build XARVIS APK
 on:
   push:
     branches: [ main, master, 'test-*' ]
+    # Notes only (Claude's notes): no build, no release.
+    paths-ignore: [ 'CLAUDE.md', 'docs/**' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
