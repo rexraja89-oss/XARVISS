@@ -166,8 +166,9 @@ def release_cmd(repo: str, tag: str, dry_run: bool = False, back: int = 0) -> No
     tests = []
     for r in releases:
         m = re.fullmatch(r"(test-[\w.-]+)-v1\.0\.(\d+)", r["tag_name"])
-        # Not test-direct: every push there is a pre-release too, but Rex never installs those.
-        if r["prerelease"] and not r["draft"] and m and m.group(1) != "test-direct" and int(m.group(2)) < target:
+        # Not test-direct or test-shield: they're rebuilt all the time and no phone runs them (making their patches
+        # took ~2 of the ~7 minutes, Dec 2026). A real install experiment on another test-* branch still gets one.
+        if r["prerelease"] and not r["draft"] and m and m.group(1) not in ("test-direct", "test-shield") and int(m.group(2)) < target:
             tests.append((int(m.group(2)), r, m.group(1)))
     tests = [(r, branch) for _, r, branch in sorted(tests, key=lambda t: t[0], reverse=True)[:2]]
     work = tempfile.mkdtemp(prefix="patches-")
