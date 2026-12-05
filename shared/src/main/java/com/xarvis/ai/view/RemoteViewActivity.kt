@@ -73,6 +73,44 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var padView: PadOverlay
     private lateinit var smoothButton: Button
     private lateinit var lockButton: Button
+    private lateinit var topBar: LinearLayout
+    private lateinit var bottomBar: LinearLayout
+    private lateinit var exitFull: TextView
+
+    /** Full screen: only the other phone's screen (this phone's own bars hidden too); "⋯" in the corner undoes it. */
+    private fun setFull(on: Boolean) {
+        topBar.visibility = if (on) View.GONE else View.VISIBLE
+        bottomBar.visibility = if (on) View.GONE else View.VISIBLE
+        exitFull.visibility = if (on) View.VISIBLE else View.GONE
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.let { c ->
+            if (on) {
+                c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                c.hide(android.view.WindowInsets.Type.systemBars())
+            } else {
+                c.show(android.view.WindowInsets.Type.systemBars())
+            }
+        }
+        runCatching { getSharedPreferences("remote_view", MODE_PRIVATE).edit().putBoolean("full", on).apply() }
+    }
+
+    /** The less-used buttons. */
+    private fun moreMenu(anchor: View) {
+        val m = android.widget.PopupMenu(this, anchor)
+        m.menu.add(0, 1, 0, "📋 Paste to it")
+        m.menu.add(0, 2, 1, "📋 Copy from it")
+        if (canSendFiles) m.menu.add(0, 3, 2, "📁 Send file")
+        m.menu.add(0, 4, 3, "⛶ Full screen")
+        m.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> pasteToIt()
+                2 -> copyFromIt()
+                3 -> pickFile()
+                4 -> setFull(true)
+            }
+            true
+        }
+        m.show()
+    }
     @Volatile private var remoteLocked = false
 
     private var peer: Peer? = null
@@ -108,49 +146,70 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val d = resources.displayMetrics.density
+        // Small, icon-only buttons in one row: the other phone's screen gets the room (Rex, 5 Dec 2026: "increase the
+        // screen area by reducing controls & info… I can easily read and tap small information").
         fun button(t: String, onClick: () -> Unit) = Button(this).apply {
-            text = t; isAllCaps = false; textSize = 13f; setOnClickListener { onClick() }
+            text = t; isAllCaps = false; textSize = 15f; setOnClickListener { onClick() }
+            minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
+            setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
         }
         fun row(vararg views: View) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            views.forEach { addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+            views.forEach { addView(it, LinearLayout.LayoutParams(0, (40 * d).toInt(), 1f)) }
         }
         status = TextView(this).apply {
-            text = "Connecting…"; textSize = 13f; setTextColor(Color.WHITE)
-            setPadding((12 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
+            text = "Connecting…"; textSize = 11f; setTextColor(Color.WHITE)
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding((10 * d).toInt(), (3 * d).toInt(), (6 * d).toInt(), (3 * d).toInt())
             // Tap the line to try again now (while waiting to reconnect, or after the other phone said no).
             setOnClickListener { tryNow() }
         }
         video = SurfaceView(this).apply { holder.addCallback(this@RemoteViewActivity) }
         picture = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         padView = PadOverlay(this) { content() }
+        // Full screen: a small see-through button in the corner brings the controls back.
+        exitFull = TextView(this).apply {
+            text = "⋯"; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setBackgroundColor(Color.argb(110, 0, 0, 0)); visibility = View.GONE
+            setOnClickListener { setFull(false) }
+        }
         stage = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(picture, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(video, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
             addView(padView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(exitFull, FrameLayout.LayoutParams((44 * d).toInt(), (44 * d).toInt(), Gravity.TOP or Gravity.END))
             setOnTouchListener { _, e -> onTouch(e) }
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 fitVideo()
                 padView.invalidate()
             }
         }
-        smoothButton = button("⚡ Make it smooth (live video)") { makeSmooth() }.apply { visibility = View.GONE }
+        smoothButton = button("⚡ Live") { makeSmooth() }.apply { visibility = View.GONE; textSize = 12f; setPadding((8 * d).toInt(), 0, (8 * d).toInt(), 0) }
+        topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(smoothButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (32 * d).toInt()))
+            addView(button("⛶") { setFull(true) }.apply { textSize = 14f }, LinearLayout.LayoutParams((40 * d).toInt(), (32 * d).toInt()))
+        }
+        lockButton = button("🔒") { if (remoteLocked) unlock() else confirmLock() }
+        lateinit var more: Button
+        more = button("⋯") { moreMenu(more) }
+        bottomBar = row(
+            button("◀") { key("back") }, button("⬤") { key("home") }, button("▢") { key("recents") },
+            button("🔔") { key("notifications") }, button("⚙") { key("quick") }, button("⌨") { type() },
+            lockButton, more, button("✖") { finish() },
+        )
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#101418"))
-            addView(status)
-            addView(smoothButton)
+            addView(topBar)
             addView(stage, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(row(button("◀ Back") { key("back") }, button("⬤ Home") { key("home") }, button("▢ Apps") { key("recents") }, button("🔔") { key("notifications") }))
-            lockButton = button("🔒 Lock") { if (remoteLocked) unlock() else confirmLock() }
-            addView(row(button("⌨ Type") { type() }, button("⚙ Quick") { key("quick") }, lockButton, button("✖ End") { finish() }))
-            addView(
-                if (canSendFiles) row(button("📋 Paste to it") { pasteToIt() }, button("📋 Copy from it") { copyFromIt() }, button("📁 Send file") { pickFile() })
-                else row(button("📋 Paste to it") { pasteToIt() }, button("📋 Copy from it") { copyFromIt() }),
-            )
+            addView(bottomBar)
         }
         setContentView(col)
+        if (runCatching { getSharedPreferences("remote_view", MODE_PRIVATE).getBoolean("full", false) }.getOrDefault(false)) setFull(true)
         scope.launch { run() }
         ui.postDelayed(ticker, 1000)
         watchNetwork()
@@ -563,7 +622,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
 
     private fun setLocked(locked: Boolean) {
         remoteLocked = locked
-        lockButton.text = if (locked) "🔓 Unlock" else "🔒 Lock"
+        lockButton.text = if (locked) "🔓" else "🔒"
     }
 
     private fun makeSmooth() {
@@ -721,7 +780,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
                 val line = lockedNote() ?: when (mode) {
                     "video" -> "⚡ ${p.name} · live · $fps fps$delay${routeLabel()}" +
                         if (viewOnly) "\n👀 View only: to let you tap, they use \"✋ Allow tapping\" in XARVIS Helper" else ""
-                    "jpeg" -> "🖥 ${p.name} · $fps pictures/s$delay${routeLabel()}" + if (smoothButton.visibility == View.VISIBLE) " · tap ⚡ for live video" else ""
+                    "jpeg" -> "🖥 ${p.name} · $fps pictures/s$delay${routeLabel()}" 
                     else -> null
                 }
                 if (line != null) {
