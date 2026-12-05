@@ -40,6 +40,9 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .dice i.on{opacity:1}
 .dice:disabled{cursor:default}
 .dice.ready{animation:bob 1.1s ease-in-out infinite}
+.dice{transition:transform .05s linear}
+.dice.land{animation:land .26s ease-out}
+@keyframes land{40%{transform:scale(1.14)}100%{transform:scale(1)}}
 .dice.shake{animation:rattle .12s linear infinite}
 @keyframes bob{50%{transform:translateY(-5px)}}
 @keyframes rattle{0%{transform:rotate(-9deg) translate(-2px,1px)}50%{transform:rotate(8deg) translate(2px,-2px)}100%{transform:rotate(-9deg) translate(-2px,1px)}}
@@ -184,16 +187,30 @@ document.querySelectorAll('.dice').forEach(d=>{
     try{d.setPointerCapture(e.pointerId)}catch(_){}
     d.classList.remove('ready');d.classList.add('shake');startFlicker(c);
   });
-  d.addEventListener('pointerup',release);
-  d.addEventListener('pointercancel',release);
+  // Android may cancel a long touch (its long-press handling): that must not count as letting go, so the press
+  // ends only when the finger really lifts, and the dice blocks the long-press behaviour itself.
+  d.addEventListener('touchstart',e=>{e.preventDefault();if(holding==null&&!d.disabled&&c==cur()){holding=c;downAt=performance.now();d.classList.remove('ready');d.classList.add('shake');startFlicker(c)}},{passive:false});
   d.addEventListener('keydown',e=>{if((e.key==' '||e.key=='Enter')&&!d.disabled&&holding==null){e.preventDefault();holding=c;downAt=performance.now()-50;d.classList.add('shake');startFlicker(c);setTimeout(release,300)}});
 });
+['pointerup','touchend','mouseup'].forEach(t=>document.addEventListener(t,release,true));
+setInterval(()=>{if(holding!=null&&performance.now()-downAt>12000)release()},1000); // a lost touch never freezes the game
 function release(){
   if(holding==null)return;const c=holding;holding=null;
   const held=performance.now()-downAt;
   const v=held>=1000&&held<7000?Math.floor(held/1000):1+Math.floor(Math.random()*6);
   busy=true;render();
-  setTimeout(()=>{clearInterval(flick);$('pad'+c).querySelector('.dice').classList.remove('shake');showFace(c,v);busy=false;afterRoll(v)},650);
+  clearInterval(flick);
+  const d=$('pad'+c).querySelector('.dice');d.classList.remove('shake');
+  // The roll after letting go: the dice tumbles, slowing down, then lands.
+  const gaps=[50,55,60,70,80,95,110,130,155,185,220];let k=0,last=faces[c];
+  const step=()=>{
+    if(k<gaps.length){let f;do{f=1+Math.floor(Math.random()*6)}while(f==last);last=f;showFace(c,f);
+      d.style.transform=`rotate(${(Math.random()*50-25).toFixed(0)}deg) translate(${(Math.random()*8-4).toFixed(0)}px,${(-Math.random()*8).toFixed(0)}px)`;
+      setTimeout(step,gaps[k++]);return}
+    d.style.transform='';showFace(c,v);d.classList.add('land');setTimeout(()=>d.classList.remove('land'),260);
+    busy=false;afterRoll(v);
+  };
+  step();
 }
 
 /* ---- the rules ---- */
