@@ -45,4 +45,16 @@ class VideoPacerTest {
         // Their answers never came: after 6 s they count as lost and a key frame restarts the view.
         assertTrue(p.shouldSend(true, 7_000))
     }
+
+    @Test fun learnsTheRouteAndAllowsOnlyALittleBacklog() {
+        val p = VideoPacer(maxFrames = 1000, maxLagMs = 1_200, extraMs = 300)
+        // A calm line with a 350 ms round trip: each frame answered 350 ms after it went.
+        var t = 0L
+        repeat(20) { p.sent(t); p.shown(t + 350); t += 100 }
+        assertEquals(350L, p.baseline)
+        // Now the screen changes and frames pile up: nothing answered for a while.
+        p.sent(t)
+        assertTrue(p.shouldSend(false, t + 500)) // 500 ms: within 350 + 300
+        assertFalse(p.shouldSend(false, t + 700)) // 700 ms: over it, held back (the old rule waited till 1.2 s)
+    }
 }

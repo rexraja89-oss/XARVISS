@@ -212,7 +212,7 @@ object ScreenHost {
                                 }
                                 StreamMsg.PING -> ch.send(StreamMsg.PONG, payload)
                                 StreamMsg.SHOWN -> window.shown()
-                                StreamMsg.VIDEO_SHOWN -> pacer.shown()
+                                StreamMsg.VIDEO_SHOWN -> pacer.shown(System.currentTimeMillis())
                                 StreamMsg.KEY_FRAME -> video?.let { v ->
                                     v.config?.let { ch.send(StreamMsg.VIDEO_CONFIG, it) }
                                     v.keyFrame()

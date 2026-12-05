@@ -177,7 +177,7 @@ object RemoteHost {
                                 }
                                 StreamMsg.PING -> ch.send(StreamMsg.PONG, payload)
                                 StreamMsg.SHOWN -> window.shown()
-                                StreamMsg.VIDEO_SHOWN -> pacer.shown()
+                                StreamMsg.VIDEO_SHOWN -> pacer.shown(System.currentTimeMillis())
                                 StreamMsg.KEY_FRAME -> enc?.let { e ->
                                     e.config?.let { ch.send(StreamMsg.VIDEO_CONFIG, it) }
                                     e.keyFrame()

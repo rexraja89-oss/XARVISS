@@ -12,12 +12,24 @@ package com.xarvis.ai.hands
  * pause instead of a growing delay.
  *
  * Older viewers never answer; until the first answer arrives, every frame goes out as before.
+ *
+ * The line's own delay is learnt from the answers (the quickest of the last ones = the route's round trip with nothing
+ * queued), and only [extraMs] of backlog is allowed on top of it, with [maxLagMs] as the ceiling (Rex, 5 Dec 2026:
+ * G-Tab → S22 over the internet, ~350 ms idle but 0.9–1.3 s after each screen change).
  */
 class VideoPacer(
-    private val maxFrames: Int = 45,
+    private val maxFrames: Int = 30,
     private val maxLagMs: Long = 1_200,
     private val staleMs: Long = 6_000,
+    private val extraMs: Long = 300,
 ) {
+    private val recentAges = ArrayDeque<Long>()
+
+    /** The route's round trip with nothing queued (ms), once answers have come in; null before. */
+    val baseline: Long? @Synchronized get() = recentAges.minOrNull()
+
+    private fun lagLimit(): Long = baseline?.let { minOf(maxLagMs, it + extraMs) } ?: maxLagMs
+
     private val onTheWay = ArrayDeque<Long>()
     private var answering = false
     private var dropping = false
@@ -32,7 +44,7 @@ class VideoPacer(
         if (!answering) return true
         while (onTheWay.isNotEmpty() && now - onTheWay.first() > staleMs) onTheWay.removeFirst()
         if (!dropping) {
-            val behind = onTheWay.size >= maxFrames || (onTheWay.isNotEmpty() && now - onTheWay.first() > maxLagMs)
+            val behind = onTheWay.size >= maxFrames || (onTheWay.isNotEmpty() && now - onTheWay.first() > lagLimit())
             if (!behind) return true
             dropping = true
             keyAsked = false
@@ -57,8 +69,13 @@ class VideoPacer(
         onTheWay.addLast(now)
     }
 
-    @Synchronized fun shown() {
+    /** The viewer showed a frame; with [now] (the time it was answered) the route's delay is learnt too. */
+    @Synchronized fun shown(now: Long? = null) {
         answering = true
-        onTheWay.removeFirstOrNull()
+        val sentAt = onTheWay.removeFirstOrNull()
+        if (now != null && sentAt != null) {
+            recentAges.addLast(now - sentAt)
+            while (recentAges.size > 90) recentAges.removeFirst() // ~1.5 s of video at 60 fps, a few s when calm
+        }
     }
 }
