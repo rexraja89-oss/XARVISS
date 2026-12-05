@@ -109,6 +109,20 @@ object HandsBridge {
 
     fun isRunning(): Boolean = service != null
 
+    /** Why Android refused the last screenshot (null after one came), for mission reports. */
+    @Volatile var shotProblem: String? = null
+
+    /** Android's TakeScreenshotCallback error codes in plain words. */
+    fun shotError(code: Int): String = when (code) {
+        1 -> "Android's internal error (code 1)"
+        2 -> "XARVIS Hands isn't allowed to take screenshots (code 2): switch Hands off and on again"
+        3 -> "asked again too soon (code 3)"
+        4 -> "no such display (code 4)"
+        5 -> "no such window (code 5)"
+        6 -> "the app on screen blocks screenshots (code 6)"
+        else -> "code $code"
+    }
+
     /** Whether XARVIS's own Accessibility service is switched on in Settings (any app can read this). */
     fun switchedOn(context: Context): Boolean = runCatching {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)

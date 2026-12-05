@@ -168,7 +168,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
     }
 
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.R)
-    private fun shoot(onFrame: (android.graphics.Bitmap?) -> Unit) {
+    private fun shoot(onFrame: (android.graphics.Bitmap?) -> Unit, retried: Boolean = false) {
         takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
             override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                 val buffer = result.hardwareBuffer
@@ -177,10 +177,20 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                         ?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
                 }.getOrNull()
                 buffer.close()
+                HandsBridge.shotProblem = if (frame == null) "the picture couldn't be copied" else null
                 onFrame(frame)
             }
 
-            override fun onFailure(errorCode: Int) = onFrame(null)
+            override fun onFailure(errorCode: Int) {
+                // Android allows one screenshot a third of a second (the remote view takes them too): try once more.
+                if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && !retried) {
+                    Handler(Looper.getMainLooper()).postDelayed({ shoot(onFrame, retried = true) }, 400)
+                    return
+                }
+                HandsBridge.shotProblem = HandsBridge.shotError(errorCode)
+                HandsBridge.log("screenshot refused: ${HandsBridge.shotProblem}")
+                onFrame(null)
+            }
         })
     }
 

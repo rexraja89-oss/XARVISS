@@ -191,7 +191,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         }
         Mission.Kind.LOOK -> {
             val got = look(n, step.arg.ifBlank { "After step $n" })
-            Outcome(true, if (got) "looked (screenshot + screen text below)" else "looked (screen text only: Android gave no screenshot)")
+            Outcome(true, if (got) "looked (screenshot + screen text below)" else "looked (screen text only: " + noShot + ")")
         }
         Mission.Kind.READ -> Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen()) + "\n```")
         Mission.Kind.NOTE -> Outcome(true, step.arg.ifBlank { "(note)" })
@@ -272,11 +272,14 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
     }
 
     /** Screenshot + screen words into the report; whether a picture came. */
+    private var noShot = ""
+
     private suspend fun look(n: Int, title: String): Boolean {
         val s = runCatching { phone.screen() }.getOrNull()
         // A secret key on screen: no picture (it would show it), and the words hide it.
         val secret = s?.elements?.any { KEY.containsMatchIn(it.label) || KEY.containsMatchIn(it.value) } == true
         val jpeg = if (secret) null else runCatching { phone.look() }.getOrNull()
+        noShot = if (secret) "no picture while a key is on screen" else "Android gave no screenshot" + (phone.lookProblem()?.let { ": $it" } ?: "")
         looks += Look(looks.size + 1, n, title, jpeg, s?.let { layout(it) } ?: "(couldn't read the screen)")
         return jpeg != null
     }

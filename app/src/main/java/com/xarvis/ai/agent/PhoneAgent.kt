@@ -39,6 +39,8 @@ class PhoneAgent(
         suspend fun stopped(): Boolean
         /** A JPEG of the screen, when this phone can take one. */
         suspend fun look(): ByteArray? = null
+        /** Why the last [look] got no picture, when the phone knows. */
+        fun lookProblem(): String? = null
         /** A long press; a plain tap where the phone can't hold. */
         suspend fun longPress(x: Int, y: Int) = tap(x, y)
         /** Puts exactly [text] in the text box at x,y (replacing what's there); false where the phone can't. */

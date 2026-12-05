@@ -87,8 +87,11 @@ class LocalPhone(
         hands().gesture("long", x.toFloat(), y.toFloat(), x.toFloat(), y.toFloat(), 700).let { }
     }
 
+    override fun lookProblem(): String? = if (HandsBridge.service != null) HandsBridge.shotProblem else null
+
     /** The screen as a JPEG (max 1080 px wide), for the brain that sees; null when Android won't give one. */
     override suspend fun look(): ByteArray? {
+        if (HandsBridge.service != null) HandsBridge.shotProblem = "no answer from Android within 4 s"
         val frame = withTimeoutOrNull(4_000) {
             suspendCancellableCoroutine<android.graphics.Bitmap?> { cont ->
                 runCatching { hands().screenshot { cont.resumeWith(Result.success(it)) } }.onFailure { cont.resumeWith(Result.success(null)) }
