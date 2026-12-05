@@ -17,7 +17,7 @@ object UpdateCommands {
         """(?i)^(?:(?:hey\s+)?[xj]arvis[,\s]+)?(?:please\s+|can\s+you\s+|could\s+you\s+|now\s+)*(?:update|upgrade)\s+""" +
             """(.{2,45}?)(?:\s+(?:now|please|for\s+me))?[\s.!?]*$""",
     )
-    private const val ON = """(?:\s+on\s+(?:my\s+|the\s+)?([\p{L}\p{N}' ]{2,25}?))?"""
+    private const val ON = """(?:\s+on\s+(?:my\s+|the\s+)?([\p{L}\p{N}' -]{2,25}?))?"""
     private val EVERYTHING = Regex(
         """(?i)^(?:all\s+)?(?:the\s+|my\s+)?(?:xarvis(?:\s+apps?)?|apps|everything|all(?:\s+(?:the\s+|my\s+)?(?:xarvis\s+)?apps)?)$ON$""",
     )
@@ -25,8 +25,8 @@ object UpdateCommands {
         """(?i)^(?:(?:the\s+|my\s+)?(?:both\s+(?:my\s+|the\s+)?phones|all\s+(?:my\s+|the\s+)?phones|phones)|(?:everything|xarvis|all)\s+on\s+(?:both|all)(?:\s+(?:my\s+)?phones)?)$""",
     )
     private val HERE = Regex("""(?i)^(?:my\s+|this\s+|the\s+)?phone$""")
-    /** A phone's name: up to three words ("S22", "s22 ultra", "Rex's S22 Ultra"). */
-    private val NAME = Regex("""(?i)^(?:my\s+|the\s+)?([\p{L}\p{N}']{2,25}(?:\s+[\p{L}\p{N}']{1,25}){0,2})$""")
+    /** A phone's name: up to three words ("S22", "s22 ultra", "Rex's S22 Ultra", "G-tab"). */
+    private val NAME = Regex("""(?i)^(?:my\s+|the\s+)?([\p{L}\p{N}'-]{2,25}(?:\s+[\p{L}\p{N}'-]{1,25}){0,2})$""")
 
     fun parse(message: String): Cmd? {
         val what = UPDATE.matchEntire(message.trim())?.groupValues?.get(1)?.trim() ?: return null

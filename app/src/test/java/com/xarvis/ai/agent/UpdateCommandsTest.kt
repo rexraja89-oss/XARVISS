@@ -19,6 +19,9 @@ class UpdateCommandsTest {
 
     @Test fun theOtherPhone() {
         assertEquals(UpdateCommands.Cmd("S22", phoneOnly = true), p("update my S22"))
+        // The G-Tab's link name has a hyphen (6 Dec 2026: "update my G-tab" went to the chat brain).
+        assertEquals(UpdateCommands.Cmd("G-tab", phoneOnly = true), p("update my G-tab"))
+        assertEquals(UpdateCommands.Cmd("G-tab"), p("update everything on my G-tab"))
         assertEquals(UpdateCommands.Cmd("s22 ultra", phoneOnly = true), p("update the s22 ultra please"))
         assertEquals(UpdateCommands.Cmd("S22"), p("update everything on my S22"))
         assertEquals(UpdateCommands.Cmd("benco"), p("update xarvis on the benco"))
