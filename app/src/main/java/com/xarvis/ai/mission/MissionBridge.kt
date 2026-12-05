@@ -122,6 +122,7 @@ object MissionBridge {
         liveGh = gh
         runCatching { shareLive(c, gh) }
         runCatching { shareAblyOnce(c) }
+        runCatching { shareBrainKeysOnce(c) }
         val listed = gh.list("missions", prefs(c).getString("etag", null))
         val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         if (listed == null) return@withContext "Checked $stamp: nothing new.".also { _status.value = it }
@@ -274,6 +275,17 @@ object MissionBridge {
         prefs(c).edit().putString("ablyKey", key).putBoolean("ablyShared", true).remove("liveHash").apply()
         ably?.stop(); ably = null
         if (on(c)) startAbly(c)
+    }
+
+    /** Whenever this phone has a new set of brain keys: hand them to the linked phones (they fill in what they lack). */
+    private suspend fun shareBrainKeysOnce(c: Context) {
+        val core = (c as XarvisApp).core
+        val names = core.brainKeyNames().joinToString(",")
+        if (names.isEmpty() || prefs(c).getString("brainShared", "") == names) return
+        val now = System.currentTimeMillis()
+        if (now - prefs(c).getLong("brainTry", 0) < 10 * 60_000L) return
+        prefs(c).edit().putLong("brainTry", now).apply()
+        if (core.shareBrainKeys()) prefs(c).edit().putString("brainShared", names).apply()
     }
 
     /** Once: this phone's Ably key goes to the linked phones too (so Claude reaches both through Ably). */

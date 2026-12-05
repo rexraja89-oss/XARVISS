@@ -404,6 +404,17 @@ class XarvisCore(context: Context) {
                     com.xarvis.ai.mission.MissionBridge.setOn(appContext, true)
                     "Claude's missions are on here now ($repo)."
                 }
+                // The other phone's brain keys (Gemini, the backup brains, search), sealed by the link: only the ones
+                // missing here are filled in, nothing is replaced (Rex, 5 Dec 2026: the G-Tab's Gemini had no key).
+                "brain_keys" -> {
+                    val got = req.optJSONObject("keys") ?: throw com.xarvis.ai.net.LinkException("no keys")
+                    val added = ArrayList<String>()
+                    for (id in SHARED_KEYS) {
+                        val v = got.optString(id).trim()
+                        if (v.length >= 8 && !searchKeys.has(id)) { searchKeys.save(id, v); added += id }
+                    }
+                    if (added.isEmpty()) "Nothing missing here." else "Added here: ${added.joinToString()}"
+                }
                 // The other phone hands over the Ably key for Claude's live line (sealed by the link, 5 Dec 2026).
                 "ably_cfg" -> {
                     val key = req.optString("key").trim()
@@ -1116,6 +1127,21 @@ class XarvisCore(context: Context) {
         return lines.joinToString("\n")
     }
 
+    /** Which brain/search keys this phone has (names only), for knowing when there's something new to hand over. */
+    fun brainKeyNames(): List<String> = SHARED_KEYS.filter { searchKeys.has(it) }
+
+    /** Gives this phone's brain keys to every linked phone (they keep only what they lack); true when one answered. */
+    suspend fun shareBrainKeys(): Boolean {
+        val keys = org.json.JSONObject()
+        for (id in SHARED_KEYS) searchKeys.get(id)?.let { keys.put(id, it) }
+        if (keys.length() == 0) return false
+        var any = false
+        for (p in link.pairedPeers()) {
+            runCatching { link.remoteTask(p, org.json.JSONObject().put("action", "brain_keys").put("keys", keys)) }.onSuccess { any = true }
+        }
+        return any
+    }
+
     /** Gives this phone's Ably key (Claude's live line) to every linked phone; true when at least one took it. */
     suspend fun shareAbly(key: String): Boolean {
         var any = false
@@ -1302,6 +1328,9 @@ class XarvisCore(context: Context) {
     }
 
     private companion object {
+        /** Brain and search keys one phone hands to the other (not GitHub: missions_cfg does that; not email). */
+        val SHARED_KEYS = listOf("gemini", "groq", "deepseek", "mistral", "together", "openrouter", "openai", "brave", "tavily", "jooble")
+
         /** A remote-control session counts as over when nobody reconnects for this long. */
         const val CONTROL_END_QUIET_MS = 90_000L
 
