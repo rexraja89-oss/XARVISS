@@ -168,16 +168,24 @@ object MissionBridge {
     /** Once per switch-on or version: status/<phone>.md says the bridge is alive, so Claude can see it before sending. */
     private fun announce(c: Context, gh: BridgeRepo) {
         val key = "announced"
-        if (prefs(c).getBoolean(key, false) && prefs(c).getString("announcedVersion", "") == BuildConfig.VERSION_NAME) return
+        // Built-in Hands (S22) or the separate Hands app (G-Tab); the status said "OFF" on the G-Tab, and on both
+        // phones right after a start, before Accessibility had connected — so it's rewritten when this changes.
+        val handsOn = HandsBridge.service != null || runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() != null
+        if (prefs(c).getBoolean(key, false) && prefs(c).getString("announcedVersion", "") == BuildConfig.VERSION_NAME &&
+            prefs(c).getBoolean("announcedHands", false) == handsOn) return
         gh.checkRepo()?.let { throw IllegalStateException(it) }
         val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-        val hands = if (HandsBridge.service != null) "on" else "OFF (missions will fail until it's on)"
+        val hands = when {
+            HandsBridge.service != null -> "on (built in)"
+            handsOn -> "on (XARVIS Hands app)"
+            else -> "OFF (missions will fail until it's on)"
+        }
         gh.put(
             "status/${BuildConfig.FLAVOR}.md",
             "# ${phoneName(c)}\n\n- XARVIS ${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR} build)\n- Missions on since $now, checked every ${POLL_MS / 1000} s (every ${FAST_POLL_MS / 1000} s for ${BUSY_MS / 60_000} min after a mission)\n- XARVIS Hands: $hands\n".toByteArray(),
             "XARVIS on ${phoneName(c)}: missions on",
         )
-        prefs(c).edit().putBoolean(key, true).putString("announcedVersion", BuildConfig.VERSION_NAME).apply()
+        prefs(c).edit().putBoolean(key, true).putString("announcedVersion", BuildConfig.VERSION_NAME).putBoolean("announcedHands", handsOn).apply()
         log(c, "Bridge connected to ${gh.owner}/${gh.repo}")
     }
 

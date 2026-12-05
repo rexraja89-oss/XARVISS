@@ -48,9 +48,13 @@ import javax.crypto.spec.SecretKeySpec
  * that Rex helps: it may only ask for help) or [KIND_OWNER] (on a Helper: the phone that helps it).
  */
 class Peer(
-    val id: String, val name: String, val key: ByteArray, var host: String?, var port: Int,
+    val id: String, name: String, val key: ByteArray, var host: String?, var port: Int,
     var tailnetHost: String? = null, val kind: String = KIND_PHONE,
 ) {
+    /** The phone's own name; follows renames (each ping answer carries the current one). */
+    @Volatile var name: String = name
+        internal set
+
     companion object {
         const val KIND_PHONE = "phone"
         const val KIND_HELPER = "helper"
@@ -183,7 +187,8 @@ class DeviceLink(
 
     val deviceId: String = prefs.getString("id", null)
         ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
-    val deviceName: String = Settings.Global.getString(appContext.contentResolver, "device_name")
+    /** Read fresh each time: Rex renamed his G-Tab after pairing and the S22 kept the old name (Dec 2026). */
+    val deviceName: String get() = Settings.Global.getString(appContext.contentResolver, "device_name")
         ?.takeIf { it.isNotBlank() } ?: "${Build.MANUFACTURER} ${Build.MODEL}"
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 32)
@@ -662,7 +667,15 @@ class DeviceLink(
         val link = open(peer, timeoutMs, op)
             ?: return@withContext JSONObject().put("ok", true).put("queued", true) // waits at the relay for that phone
         val answer = exchange(link, peer, body)
-        if (op == "ping") shareRelay(peer, answer)
+        if (op == "ping") {
+            shareRelay(peer, answer)
+            // The other phone was renamed: remember its new name.
+            answer.optString("name").trim().takeIf { it.isNotEmpty() && it.length <= 60 && it != peer.name }?.let { renamed ->
+                peers[peer.id]?.name = renamed
+                peer.name = renamed
+                savePeers()
+            }
+        }
         answer
     }
 

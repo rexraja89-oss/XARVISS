@@ -166,7 +166,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         Mission.Kind.UPLOAD -> Outcome(true, io.upload(step.arg, step.arg2.toIntOrNull() ?: 1))
         Mission.Kind.KEY -> {
             phone.key(step.arg)
-            io.pause(SETTLE_MS)
+            io.pause(KEY_SETTLE_MS)
             Outcome(true, "pressed ${step.arg}")
         }
         Mission.Kind.WAIT -> {
@@ -282,7 +282,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         const val TRY_WAIT_MS = 3_000L
         private val PROGRESS = Regex("""[▶🧹] \d+/\d+: |Claude's mission""")
         const val POLL_MS = 500L
-        const val SETTLE_MS = 900L
+        const val SETTLE_MS = 700L
+        /** Back/Home/Recents: Android's own quick animations (live line, 5 Dec 2026: each round waited 0.9 s). */
+        const val KEY_SETTLE_MS = 500L
         /** A tap whose label isn't there: scroll to look for it after this long, at most [MAX_SCROLLS] times. */
         const val SCROLL_AFTER_MS = 1_500L
         const val MAX_SCROLLS = 6
