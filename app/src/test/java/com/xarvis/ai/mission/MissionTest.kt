@@ -207,6 +207,22 @@ class MissionTest {
         assertNull(Mission.step(1, "keep my password"))
     }
 
+    @Test fun quietStepsDontTouchTheScreen() = runBlocking {
+        var began = false
+        val phone = object : PhoneAgent.Target by Phone(mapOf("home" to PhoneAgent.Screen("x", emptyList(), 1080, 2316)), "home") {
+            override suspend fun begin() { began = true }
+        }
+        var gone = ""
+        val io = object : MissionRunner.Io by Clock() {
+            override suspend fun unlink(name: String): String { gone = name; return "unlinked $name" }
+        }
+        val r = MissionRunner(phone, io).run(Mission.parse("unlink benco\nnote done"))
+        assertTrue(r.summary, r.finished)
+        assertEquals("benco", gone)
+        assertFalse(began) // no banner over what Rex is doing
+        assertNull(Mission.step(1, "unlink ab"))
+    }
+
     @Test fun layoutGivesEverySpot() {
         val s = PhoneAgent.Screen(
             "Chrome",

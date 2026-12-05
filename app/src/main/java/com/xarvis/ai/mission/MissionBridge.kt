@@ -226,6 +226,7 @@ object MissionBridge {
             onProgress(line)
         }
         override suspend fun crashes() = CrashLog.read(c)
+        override suspend fun unlink(name: String): String = (c as XarvisApp).core.unlinkPeer(name)
         override suspend fun keep(name: String, value: String): String {
             if (name != "ably") throw IllegalStateException("I only keep the Ably key")
             prefs(c).edit().putString("ablyKey", value).apply()

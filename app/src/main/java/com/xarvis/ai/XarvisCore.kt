@@ -1127,6 +1127,19 @@ class XarvisCore(context: Context) {
         return lines.joinToString("\n")
     }
 
+    /** Forgets the linked phone whose name contains [name] (Claude's `unlink` step: the dead benco, Dec 2026). */
+    fun unlinkPeer(name: String): String {
+        val want = name.trim().lowercase()
+        val all = link.pairedPeers()
+        val hits = all.filter { it.name.lowercase().contains(want) }
+        return when {
+            want.length < 3 -> throw IllegalStateException("say at least 3 letters of the phone's name")
+            hits.isEmpty() -> throw IllegalStateException("no linked phone called \"$name\" (linked: ${all.joinToString { it.name }.ifBlank { "none" }})")
+            hits.size > 1 -> throw IllegalStateException("\"$name\" fits ${hits.size} phones: ${hits.joinToString { it.name }}")
+            else -> { link.unpair(hits[0]); "unlinked ${hits[0].name} (still linked: ${link.pairedPeers().joinToString { it.name }.ifBlank { "none" }})" }
+        }
+    }
+
     /** Which brain/search keys this phone has (names only), for knowing when there's something new to hand over. */
     fun brainKeyNames(): List<String> = SHARED_KEYS.filter { searchKeys.has(it) }
 

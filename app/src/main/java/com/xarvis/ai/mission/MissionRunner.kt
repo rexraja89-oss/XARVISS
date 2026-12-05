@@ -22,6 +22,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         suspend fun crashes(): String
         /** Copies [path] from the bridge repo onto the phone; says where it went. Throws when it can't. */
         suspend fun download(path: String): String = throw IllegalStateException("downloads aren't possible here")
+        /** Forgets the linked phone called [name] (exactly one must match); a line saying what happened. */
+        suspend fun unlink(name: String): String = throw IllegalStateException("unlinking isn't possible here")
         /** Saves a key found on screen inside XARVIS (never into a report); a line saying what was kept. */
         suspend fun keep(name: String, value: String): String = throw IllegalStateException("keys can't be kept here")
         /** Sends the phone's newest recording/video/picture to the bridge repo; a line saying where it went. */
@@ -53,8 +55,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         var finished = true
         var summary = "All ${mission.steps.size} steps done"
         var cleanupFrom = -1 // a failure before the FINALLY steps: they still run
+        // Steps that don't use the screen (unlink, note, crashes, download, wait) don't show the "controlling this phone"
+        // banner, so Rex isn't interrupted while he uses the phone.
+        val screenless = mission.steps.all { it.kind in QUIET }
         try {
-            phone.begin()
+            if (!screenless) phone.begin()
             for ((i, step) in mission.steps.withIndex()) {
                 val n = i + 1
                 if (phone.stopped()) {
@@ -102,7 +107,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                 }
             }
         } finally {
-            runCatching { phone.end() }
+            if (!screenless) runCatching { phone.end() }
         }
         return Report(mission, finished, summary, lines.toList(), looks.toList(), (io.now() - start) / 1000)
     }
@@ -195,6 +200,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             io.pause(SETTLE_MS * 2)
             Outcome(ok, if (ok) "opened ${step.arg}" else "couldn't open the browser")
         }
+        Mission.Kind.UNLINK -> Outcome(true, io.unlink(step.arg))
         Mission.Kind.KEEP -> {
             val s = phone.screen()
             val found = s.elements.asSequence().flatMap { sequenceOf(it.label, it.value) }.mapNotNull { KEY.find(it)?.value }.firstOrNull()
@@ -277,6 +283,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
 
     companion object {
         const val MAX_MS = 15 * 60_000L
+        private val QUIET = setOf(Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT)
         const val TAP_WAIT_MS = 8_000L
         /** A `try` or `if` tap: the label is probably there or not at all, so don't wait long. */
         const val TRY_WAIT_MS = 3_000L
