@@ -117,6 +117,11 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var channel: DeviceLink.Channel? = null
     @Volatile private var mode = "" // "video", "jpeg", or "poll" (older XARVIS on the other phone)
     @Volatile private var leaving = false
+    /** In the background: the session is closed (no data, the other phone's screen is free) until it's shown again. */
+    @Volatile private var hidden = false
+    @Volatile private var shownAgain: CompletableDeferred<Unit>? = null
+    /** Choosing a file to send: only a moment away, so the session stays. */
+    @Volatile private var picking = false
     private var screenW = 0
     private var screenH = 0
     private var videoW = 0
@@ -258,6 +263,15 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         peer = p
         var fails = 0
         while (scope.isActive && !leaving) {
+            if (hidden) {
+                status.text = "⏸ Paused while this screen is hidden"
+                val back = CompletableDeferred<Unit>()
+                shownAgain = back
+                if (hidden) back.await()
+                shownAgain = null
+                fails = 0
+                if (leaving) return
+            }
             when (session(p, fails)) {
                 End.VIDEO -> {
                     status.text = "⚡ Switching to live video…"
@@ -283,6 +297,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var retryNow: CompletableDeferred<Unit>? = null
 
     private suspend fun waitToRetry(n: Int) {
+        if (hidden) return
         val kick = CompletableDeferred<Unit>()
         retryNow = kick
         withTimeoutOrNull(Reconnect.waitMs(n)) { kick.await() }
@@ -328,7 +343,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
             val why = e.message ?: e.javaClass.simpleName
             if (why.contains("unknown request", ignoreCase = true)) {
                 pollLoop(p) // the other phone has an older XARVIS
-                return End.STOP
+                return if (hidden && !leaving) End.LOST else End.STOP
             }
             return if (Reconnect.isRefusal(why)) {
                 status.text = "⚠ ${p.name}: $why\n(Tap here to try again.)"
@@ -337,6 +352,10 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
                 status.text = "🔄 ${p.name}: $why. Trying again… ${Reconnect.hint(attempt + 1)}".trimEnd()
                 End.DROPPED
             }
+        }
+        if (hidden) { // hidden while it was connecting
+            runCatching { sender.execute { runCatching { ch.send(StreamMsg.BYE) }; runCatching { ch.close() } } }
+            return End.LOST
         }
         channel = ch
         lastFrameAt = System.currentTimeMillis()
@@ -405,6 +424,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
             }
         } catch (e: Exception) {
             if (leaving) return End.STOP
+            if (hidden) return End.LOST
             val why = e.message ?: "disconnected"
             if (Reconnect.isRefusal(why)) {
                 runOnUiThread { status.text = "⚠ ${p.name}: $why\n(Tap here to try again.)" }
@@ -702,11 +722,12 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     private fun pickFile() {
         val pick = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*")
-        runCatching { startActivityForResult(pick, PICK_FILE) }
+        picking = runCatching { startActivityForResult(pick, PICK_FILE) }.isSuccess
     }
 
     @Deprecated("A plain Activity's result callback; this screen has no Compose")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode == PICK_FILE) picking = false
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
         if (requestCode != PICK_FILE || resultCode != RESULT_OK || uri == null) return
@@ -797,7 +818,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         mode = "poll"
         picture.visibility = View.VISIBLE
         var fails = 0
-        while (scope.isActive && !leaving) {
+        while (scope.isActive && !leaving && !hidden) {
             try {
                 val f = withContext(Dispatchers.IO) { link.remoteScreen(p, POLL_MAX_SIDE) }
                 val bmp = withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(f.jpeg, 0, f.jpeg.size) }
@@ -836,8 +857,33 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
+    /** Hidden (another app, the home screen, the screen off): end the session so it costs nothing meanwhile. */
+    override fun onStop() {
+        super.onStop()
+        if (leaving || isChangingConfigurations || isFinishing || picking) return
+        hidden = true
+        retryNow?.complete(Unit)
+        val ch = channel
+        runCatching {
+            sender.execute {
+                runCatching { ch?.send(StreamMsg.BYE) }
+                runCatching { ch?.close() }
+            }
+        }
+        if (mode == "poll") peer?.let { p -> CoroutineScope(Dispatchers.IO).launch { runCatching { link.remoteScreenStop(p) } } }
+    }
+
+    /** Shown again: reconnect at once. */
+    override fun onStart() {
+        super.onStart()
+        if (!hidden) return
+        hidden = false
+        shownAgain?.complete(Unit)
+    }
+
     override fun onDestroy() {
         leaving = true
+        shownAgain?.complete(Unit)
         ui.removeCallbacks(ticker)
         networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         networkCallback = null
