@@ -53,26 +53,37 @@ class LocalPhone(
 
     override suspend fun end() = withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
 
+    // The same screen asked for again with nothing done in between (a step, the money check, the answer): reuse it.
+    // On the G-Tab each listing is a round trip to the Hands app, so a live "read" listed the screen three times.
+    @Volatile private var cached: PhoneAgent.Screen? = null
+    @Volatile private var cachedAt = 0L
+    private fun acted() { cached = null }
+
     override suspend fun screen(): PhoneAgent.Screen = withContext(Dispatchers.IO) {
-        screenFrom(if (maxElements == 60) hands().screenElements() else hands().screenElements(maxElements)).also { width = it.width; height = it.height }
+        cached?.takeIf { System.currentTimeMillis() - cachedAt < SCREEN_REUSE_MS }?.let { return@withContext it }
+        screenFrom(if (maxElements == 60) hands().screenElements() else hands().screenElements(maxElements)).also {
+            width = it.width; height = it.height
+            cached = it; cachedAt = System.currentTimeMillis()
+        }
     }
 
-    override suspend fun tap(x: Int, y: Int) = withContext(Dispatchers.IO) {
+    override suspend fun tap(x: Int, y: Int) = withContext(Dispatchers.IO) { acted();
         hands().gesture("tap", x.toFloat(), y.toFloat(), x.toFloat(), y.toFloat(), 60).let { }
     }
 
-    override suspend fun openUrl(url: String): Boolean = withContext(Dispatchers.IO) { runCatching { hands().openUrl(url) }.getOrDefault(false) }
+    override suspend fun openUrl(url: String): Boolean = withContext(Dispatchers.IO) { acted(); runCatching { hands().openUrl(url) }.getOrDefault(false) }
 
     // Built-in Hands works on the main thread; the Hands app answers by broadcast on the main thread, so asking it
     // from there would wait on itself.
     override suspend fun setText(x: Int, y: Int, text: String): Boolean =
         withContext(if (HandsBridge.service != null) Dispatchers.Main else Dispatchers.IO) {
+            acted()
             runCatching { hands().setField(x, y, text) }.getOrDefault(false)
         }
 
-    override suspend fun enter(): Boolean = withContext(Dispatchers.IO) { runCatching { hands().typeText("", true) }.getOrDefault(false) }
+    override suspend fun enter(): Boolean = withContext(Dispatchers.IO) { acted(); runCatching { hands().typeText("", true) }.getOrDefault(false) }
 
-    override suspend fun longPress(x: Int, y: Int) = withContext(Dispatchers.IO) {
+    override suspend fun longPress(x: Int, y: Int) = withContext(Dispatchers.IO) { acted();
         hands().gesture("long", x.toFloat(), y.toFloat(), x.toFloat(), y.toFloat(), 700).let { }
     }
 
@@ -91,29 +102,33 @@ class LocalPhone(
         }
     }
 
-    override suspend fun type(text: String): Boolean = withContext(Dispatchers.IO) { hands().typeText(text, false) }
+    override suspend fun type(text: String): Boolean = withContext(Dispatchers.IO) { acted(); hands().typeText(text, false) }
 
-    override suspend fun swipe(x: Float, y: Float, x2: Float, y2: Float): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun swipe(x: Float, y: Float, x2: Float, y2: Float): Boolean = withContext(Dispatchers.IO) { acted();
         val w = width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
         val h = height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
         runCatching { hands().gesture("swipe", w * x, h * y, w * x2, h * y2, 350) }.getOrDefault(false)
     }
 
-    override suspend fun scroll(down: Boolean) = withContext(Dispatchers.IO) {
+    override suspend fun scroll(down: Boolean) = withContext(Dispatchers.IO) { acted();
         val w = width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
         val h = height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
         hands().gesture("swipe", w / 2f, h * if (down) 0.72f else 0.30f, w / 2f, h * if (down) 0.30f else 0.72f, 350).let { }
     }
 
-    override suspend fun key(name: String) = withContext(Dispatchers.IO) { hands().globalAction(name).let { } }
+    override suspend fun key(name: String) = withContext(Dispatchers.IO) { acted(); hands().globalAction(name).let { } }
 
-    override suspend fun open(app: String): String = withContext(Dispatchers.IO) {
+    override suspend fun open(app: String): String = withContext(Dispatchers.IO) { acted();
         val found = com.xarvis.ai.device.DeviceCapabilityManager(context).findApp(app)
             ?: return@withContext "there's no app called \"$app\" on this phone"
         if (hands().openApp(found.packageName)) "opened ${found.label}" else "couldn't open ${found.label}"
     }
 
     override suspend fun stopped(): Boolean = stop
+
+    private companion object {
+        const val SCREEN_REUSE_MS = 400L
+    }
 
     /** A yes/no question on top of whatever app is open (Rex may be looking at WhatsApp, not XARVIS). */
     suspend fun ask(question: String): Boolean = suspendCancellableCoroutine { cont ->

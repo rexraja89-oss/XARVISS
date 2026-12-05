@@ -121,6 +121,7 @@ object MissionBridge {
         announce(c, gh)
         liveGh = gh
         runCatching { shareLive(c, gh) }
+        runCatching { shareAblyOnce(c) }
         val listed = gh.list("missions", prefs(c).getString("etag", null))
         val stamp = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         if (listed == null) return@withContext "Checked $stamp: nothing new.".also { _status.value = it }
@@ -266,6 +267,24 @@ object MissionBridge {
     }
 
     @Volatile private var ably: LiveAbly? = null
+
+    /** The Ably key from the other phone (XarvisCore "ably_cfg"): keep it and start that road. */
+    fun takeAblyKey(context: Context, key: String) {
+        val c = context.applicationContext
+        prefs(c).edit().putString("ablyKey", key).putBoolean("ablyShared", true).remove("liveHash").apply()
+        ably?.stop(); ably = null
+        if (on(c)) startAbly(c)
+    }
+
+    /** Once: this phone's Ably key goes to the linked phones too (so Claude reaches both through Ably). */
+    private suspend fun shareAblyOnce(c: Context) {
+        val key = prefs(c).getString("ablyKey", null) ?: return
+        if (prefs(c).getBoolean("ablyShared", false)) return
+        val now = System.currentTimeMillis()
+        if (now - prefs(c).getLong("ablyTry", 0) < 10 * 60_000L) return // an offline phone mustn't slow every check
+        prefs(c).edit().putLong("ablyTry", now).apply()
+        if ((c as XarvisApp).core.shareAbly(key)) prefs(c).edit().putBoolean("ablyShared", true).apply()
+    }
 
     /** Road 3: Ably on 443, once its key is kept (`keep ably`). */
     private fun startAbly(c: Context) {

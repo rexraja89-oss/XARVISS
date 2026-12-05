@@ -404,6 +404,13 @@ class XarvisCore(context: Context) {
                     com.xarvis.ai.mission.MissionBridge.setOn(appContext, true)
                     "Claude's missions are on here now ($repo)."
                 }
+                // The other phone hands over the Ably key for Claude's live line (sealed by the link, 5 Dec 2026).
+                "ably_cfg" -> {
+                    val key = req.optString("key").trim()
+                    if (!com.xarvis.ai.mission.MissionRunner.KEY.matches(key)) throw com.xarvis.ai.net.LinkException("bad Ably key")
+                    com.xarvis.ai.mission.MissionBridge.takeAblyKey(appContext, key)
+                    "Claude's live line uses Ably here now."
+                }
                 // "update my S22" from the other phone: XARVIS Updater updates everything here in the background.
                 "update" -> {
                     val news = taskNewsTo(peer)
@@ -1107,6 +1114,15 @@ class XarvisCore(context: Context) {
             }
         }
         return lines.joinToString("\n")
+    }
+
+    /** Gives this phone's Ably key (Claude's live line) to every linked phone; true when at least one took it. */
+    suspend fun shareAbly(key: String): Boolean {
+        var any = false
+        for (p in link.pairedPeers()) {
+            runCatching { link.remoteTask(p, org.json.JSONObject().put("action", "ably_cfg").put("key", key)) }.onSuccess { any = true }
+        }
+        return any
     }
 
     /** XARVIS Code needs a cloud brain to write code (Gemma on-device is too small for this). */
