@@ -193,7 +193,12 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             val got = look(n, step.arg.ifBlank { "After step $n" })
             Outcome(true, if (got) "looked (screenshot + screen text below)" else "looked (screen text only: " + noShot + ")")
         }
-        Mission.Kind.READ -> Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen()) + "\n```")
+        Mission.Kind.READ -> if (step.arg == "full") {
+            val text = phone.fullText()
+            if (text == null) Outcome(false, "this phone can't give the whole text") else Outcome(true, "all the text on screen:\n\n```\n" + hide(text) + "\n```")
+        } else {
+            Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen()) + "\n```")
+        }
         Mission.Kind.NOTE -> Outcome(true, step.arg.ifBlank { "(note)" })
         Mission.Kind.URL -> {
             val ok = phone.openUrl(step.arg)

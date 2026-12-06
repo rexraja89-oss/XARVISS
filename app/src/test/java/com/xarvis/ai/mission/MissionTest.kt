@@ -34,6 +34,7 @@ class MissionTest {
         override suspend fun open(app: String): String { did += "open $app"; screens[app]?.let { now = it }; return "opened $app" }
         override suspend fun stopped() = false
         override suspend fun look(): ByteArray = byteArrayOf(1, 2, 3)
+        override suspend fun fullText(): String = "[Samsung Notes]\n" + "RCU blueprint line ".repeat(500)
     }
 
     private class Clock : MissionRunner.Io {
@@ -88,6 +89,17 @@ class MissionTest {
         assertEquals("Connected", m.steps[10].arg); assertEquals(20, m.steps[10].seconds)
         assertEquals("2026-11-24-galaxy", Mission.missionId("2026-11-24-galaxy.txt"))
         assertNull(Mission.missionId("../evil.sh"))
+    }
+
+    // 6 Dec 2026: Rex's 56-page RCU note came back cut at 80 characters a line.
+    @Test fun readFullGivesTheWholeText() = runBlocking {
+        val m = Mission.parse("read full")
+        assertEquals(Mission.Kind.READ, m.steps.single().kind)
+        assertEquals("full", m.steps.single().arg)
+        val home = PhoneAgent.Screen("Samsung Notes", emptyList(), 1080, 2316)
+        val r = MissionRunner(Phone(mapOf("home" to home), "home"), Clock()).run(m)
+        assertTrue(r.finished)
+        assertTrue(r.lines.joinToString("\n").contains("RCU blueprint line ".repeat(500).trim()))
     }
 
     @Test fun runsTheStepsAndReports() = runBlocking {

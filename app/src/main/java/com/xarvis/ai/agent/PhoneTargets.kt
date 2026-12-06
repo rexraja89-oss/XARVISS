@@ -87,6 +87,8 @@ class LocalPhone(
         hands().gesture("long", x.toFloat(), y.toFloat(), x.toFloat(), y.toFloat(), 700).let { }
     }
 
+    override suspend fun fullText(): String? = withContext(Dispatchers.IO) { runCatching { hands().fullText(FULL_TEXT_MAX) }.getOrNull() }
+
     override fun lookProblem(): String? = if (HandsBridge.service != null) HandsBridge.shotProblem else null
 
     /** The screen as a JPEG (max 1080 px wide), for the brain that sees; null when Android won't give one. */
@@ -131,6 +133,8 @@ class LocalPhone(
 
     private companion object {
         const val SCREEN_REUSE_MS = 400L
+        /** `read full`: a 56-page note fits; the live line's answer holds ~900 KB. */
+        const val FULL_TEXT_MAX = 300_000
     }
 
     /** A yes/no question on top of whatever app is open (Rex may be looking at WhatsApp, not XARVIS). */

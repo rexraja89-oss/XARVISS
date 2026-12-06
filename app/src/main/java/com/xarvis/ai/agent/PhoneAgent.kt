@@ -39,6 +39,8 @@ class PhoneAgent(
         suspend fun stopped(): Boolean
         /** A JPEG of the screen, when this phone can take one. */
         suspend fun look(): ByteArray? = null
+        /** Every text on screen in full (a long note, a page), for `read full`; null where the phone can't. */
+        suspend fun fullText(): String? = null
         /** Why the last [look] got no picture, when the phone knows. */
         fun lookProblem(): String? = null
         /** A long press; a plain tap where the phone can't hold. */

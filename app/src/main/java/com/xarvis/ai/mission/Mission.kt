@@ -29,6 +29,7 @@ package com.xarvis.ai.mission
  * wait for Connected 30                       (until it's on screen, at most 30 s; 15 by default)
  * look Galaxy AI page                         (screenshot + screen text into the report)
  * read                                        (screen layout only: every label with its x%,y% spot)
+ * read full                                   (all the text on screen, uncut: a long note or page)
  * note any words                              (a line in the report)
  * url https://example.com                     (opens it in the browser)
  * crashes                                     (XARVIS's own saved crash reports)
@@ -156,7 +157,11 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                     }
                 }
                 "look", "report", "screenshot" -> s(Kind.LOOK, unquote(rest))
-                "read" -> if (rest.isBlank()) s(Kind.READ) else null
+                "read" -> when (rest.lowercase()) {
+                    "" -> s(Kind.READ)
+                    "full", "all", "everything" -> s(Kind.READ, "full")
+                    else -> null
+                }
                 "note" -> s(Kind.NOTE, rest)
                 "url" -> rest.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { s(Kind.URL, it) }
                 "crashes" -> s(Kind.CRASHES)

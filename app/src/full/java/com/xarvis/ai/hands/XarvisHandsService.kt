@@ -331,6 +331,27 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         return ok
     }
 
+    override fun fullText(max: Int): String {
+        val root = rootInActiveWindow ?: return ""
+        val items = ArrayList<Pair<Rect, String>>()
+        var size = 0
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 60 || size > max) return
+            if (n.isVisibleToUser && !n.isPassword) {
+                val t = (n.text ?: n.contentDescription)?.toString()?.trim()
+                if (!t.isNullOrEmpty()) { items += Rect().also { n.getBoundsInScreen(it) } to t; size += t.length }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        val app = root.packageName?.toString()?.let { pkg ->
+            runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+        }.orEmpty()
+        val lines = items.sortedWith(compareBy({ it.first.top }, { it.first.left })).map { it.second }.distinct()
+        log("read all the text of $app: ${lines.sumOf { it.length }} characters")
+        return ("[$app]\n" + lines.joinToString("\n")).take(max)
+    }
+
     override fun allText(): String {
         val roots = runCatching { windows.mapNotNull { it.root } }.getOrDefault(emptyList()).ifEmpty { listOfNotNull(rootInActiveWindow) }
         val lines = ArrayList<String>()

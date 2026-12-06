@@ -52,6 +52,8 @@ object HandsBridge {
         fun setField(x: Int, y: Int, text: String): Boolean = false
         /** Clicks the visible item whose label is exactly [label] (any window); the lowest on screen when [last]. */
         fun pressExact(label: String, last: Boolean): Boolean = false
+        /** Every text on screen uncut (a long note's whole text box), at most [max] characters. */
+        fun fullText(max: Int): String = screenText()
         /** Like [screenText] but from every window on screen (the lock screen and Samsung's overlays too). */
         fun allText(): String = screenText()
         /** Taps the visible thing labelled [label] (never payments, passwords, OTPs…); whether it did. */
