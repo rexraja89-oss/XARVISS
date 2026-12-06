@@ -51,6 +51,28 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         if (event != null && teach != null) runCatching { teachEvent(event)?.let(teach) }
         // Awareness (aware/Board): notifications and the app in front, for Rex's other phones.
         if (event != null) runCatching { awareEvent(event) }
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) runCatching { bannerStepAside() }
+    }
+
+    /**
+     * Android's folder picker and permission screens ignore every touch while any other window covers even a corner
+     * of them (tapjacking guard) — the red ✱ did, so neither Rex nor his remote taps could pick a folder (6 Dec 2026,
+     * at the plant, controlling the S22 from the G-Tab). The ✱ steps aside while one of them is in front.
+     */
+    private fun bannerStepAside() {
+        val v = banner ?: return
+        val front = rootInActiveWindow?.packageName?.toString() ?: return
+        val shy = front in TOUCH_GUARDED
+        if (shy == bannerOut) return
+        val wm = getSystemService(android.view.WindowManager::class.java) ?: return
+        if (shy) {
+            runCatching { wm.removeView(v) }
+            bannerOut = true
+        } else {
+            val params = bannerParams ?: return
+            bannerOut = false
+            runCatching { wm.addView(v, params) }.onFailure { banner = null }
+        }
     }
 
     private fun awareEvent(event: AccessibilityEvent) {
@@ -600,14 +622,18 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
     }
 
     private var banner: android.view.View? = null
+    private var bannerParams: android.view.WindowManager.LayoutParams? = null
+    /** The ✱ is taken off the screen for a touch-guarded system screen ([bannerStepAside]). */
+    private var bannerOut = false
 
     private var bannerShrink: Runnable? = null
 
     override fun controlBanner(by: String?, onStop: () -> Unit) {
         handler.post {
             val wm = getSystemService(android.view.WindowManager::class.java) ?: return@post
-            banner?.let { runCatching { wm.removeView(it) } }
+            banner?.let { if (!bannerOut) runCatching { wm.removeView(it) } }
             banner = null
+            bannerOut = false
             bannerShrink?.let { handler.removeCallbacks(it) }
             bannerShrink = null
             if (by == null) return@post
@@ -664,7 +690,9 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                 y = 0
                 layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
+            bannerParams = params
             runCatching { wm.addView(pill, params); banner = pill }.onFailure { log("Couldn't show the control banner: ${it.message}") }
+            bannerStepAside()
         }
     }
 
@@ -852,6 +880,12 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
     private fun isDangerous(s: String): Boolean = DANGER.containsMatchIn(s)
 
     companion object {
+        /** System screens that refuse touches while another window covers part of them. */
+        private val TOUCH_GUARDED = setOf(
+            "com.google.android.documentsui", "com.android.documentsui", // the folder/file picker ("Use this folder", Allow)
+            "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+            "com.google.android.packageinstaller", "com.android.packageinstaller",
+        )
         private val DANGER = Regex(
             "pay|otp|password|passcode|upi|send money|signature|bank|card number|cvv|pin\\b",
             RegexOption.IGNORE_CASE,

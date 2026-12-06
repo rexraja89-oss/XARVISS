@@ -19,3 +19,5 @@
 - Gemma E2B ignores instructions as the prompt grows (it answered "I don't have access to your location" with the location in its prompt). Keep the prompt short, prefer few-shot examples, and show tool data directly.
 - When a fix "doesn't work", first check the version on the phone's screen. An update restarts XARVIS and opens a new chat.
 - Anything Android 13 related: the notification permission prompt arrives after the service's first notification, so `MainActivity` re-posts it once granted.
+
+- **Android's folder picker (DocumentsUI), permission and install screens refuse ALL touches while any overlay covers part of them** (tapjacking guard) — 6 Dec 2026 the red ✱ control banner (an accessibility overlay in the status bar) blocked "Use this folder" for Rex's own fingers and for his remote taps from the G-Tab. Since v1.0.458 the ✱ steps aside (`XarvisHandsService.bannerStepAside`, `TOUCH_GUARDED`) while one of those is in front. ☰ → Search folders → ADD FOLDER must still be tapped by a person (accessibility clicks don't open folders there).
