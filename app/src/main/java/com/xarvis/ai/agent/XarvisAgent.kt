@@ -375,6 +375,8 @@ class XarvisAgent(
                 ?: com.xarvis.ai.aware.AwareCommands.parse(message)?.let { awareCommand(it, onPartial) }
                 // Before "open X on my S22 and …": a job with real actions in it is for Task mode.
                 ?: com.xarvis.ai.task.TaskCommands.parse(message)?.takeIf { taskPlausible(it) }?.let { taskCommand(it) }
+                // Before "show … from my S22" reads its screen: a file asked for by name comes over the link.
+                ?: FileFromPhone.parse(message, otherPhoneWords())?.let { fileFromPhone(it, message, onPartial) }
                 ?: OtherPhoneCommands.parse(message, otherPhoneWords())?.let { onOtherPhone(it, onPartial) }
                 ?: PhoneTask.parse(message, otherPhoneWords())?.let { runPhoneTask(it, onPartial) }
                 ?: (if (OPEN_EYES.matches(message.trim().trimEnd('.', '!', '?'))) run(listOf(Step.OpenEyes)) else null)
@@ -758,6 +760,35 @@ class XarvisAgent(
             else "I got ${peer.name}'s photos but couldn't save them here.",
             saved,
         )
+    }
+
+    /** "Send me the ComicsVerse blueprint from my S22": the other phone finds it by name and sends it here. */
+    private suspend fun fileFromPhone(query: String, message: String, onPartial: (String) -> Unit): Reply {
+        val peers = link.pairedPeers()
+        val peer = DeviceLink.namedIn(message, peers.map { it.name })?.let { n -> peers.firstOrNull { it.name == n } }
+            ?: peers.firstOrNull()
+            ?: return Reply("📁 I'm not linked to another phone yet, sir. Type \"devices\" to check.")
+        onPartial("📁 Asking ${peer.name} for “$query”…")
+        val found = try {
+            link.remoteFindFiles(peer, query)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val why = e.message ?: e.javaClass.simpleName
+            return Reply(
+                if (why.contains("unknown request", ignoreCase = true)) "📁 ${peer.name}'s XARVIS is too old to send files by name, sir — update it first (\"update my ${DeviceLink.shortName(peer.name)}\")."
+                else "📁 I couldn't reach ${peer.name}: $why. XARVIS must be running on it, and ☰ → 🌐 Always connected must say Connected on both phones.",
+            )
+        }
+        if (found.files.isEmpty()) return Reply("📁 ${peer.name}: ${found.note.ifBlank { "nothing found for “$query”." }}")
+        onPartial("📁 Saving ${found.files.size} file(s) from ${peer.name}…")
+        val store = com.xarvis.ai.files.FileStore(appContext)
+        val saved = found.files.map { f ->
+            val clean = f.name.replace(Regex("""[\\/:*?"<>|]"""), "_").take(120).ifBlank { "file" }
+            store.saveBytes(clean, f.mime.ifBlank { "application/octet-stream" }, f.bytes, "from-" + DeviceLink.shortName(peer.name))
+        }
+        val text = "📁 From ${peer.name} (Downloads › XARVIS): " + saved.joinToString(", ") { it.name } + "." +
+            (if (found.note.isNotBlank()) "\n" + found.note else "")
+        return Reply(text, saved)
     }
 
     /** Searches Rex's folders; the message is what Gemma reads to answer. */

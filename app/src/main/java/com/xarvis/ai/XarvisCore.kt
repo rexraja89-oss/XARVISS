@@ -244,6 +244,11 @@ class XarvisCore(context: Context) {
             return saved.name
         }
 
+        override suspend fun findFiles(query: String): DeviceLink.FoundFiles {
+            val found = phoneSearch.forPeer(query, deviceLink.deviceName)
+            return DeviceLink.FoundFiles(found.files.map { DeviceLink.PeerFile(it.name, it.mime, it.bytes) }, found.note)
+        }
+
         override suspend fun receiveClip(from: String, text: String) {
             withContext(Dispatchers.Main) {
                 appContext.getSystemService(android.content.ClipboardManager::class.java)

@@ -143,6 +143,9 @@ class DeviceLink(
         /** A file sent from linked phone [from]: save it here and say so; returns the saved name. */
         suspend fun receiveFile(from: String, name: String, mime: String, bytes: ByteArray): String
 
+        /** Files on this phone a linked phone asked for by name ("send me … from my S22"). */
+        suspend fun findFiles(query: String): FoundFiles = FoundFiles(emptyList(), "this app can't look for files — ask XARVIS")
+
         /** Text sent from linked phone [from] for this phone's clipboard. */
         suspend fun receiveClip(from: String, text: String)
 
@@ -582,6 +585,23 @@ class DeviceLink(
             peer, "file", JSONObject().put("name", name).put("mime", mime).put("data", b64(bytes)),
             timeoutMs = FILE_READ_TIMEOUT_MS,
         ).optString("saved", name)
+
+    /** A file found on a linked phone. */
+    class PeerFile(val name: String, val mime: String, val bytes: ByteArray)
+
+    /** Files found on a linked phone, and a line about them (what was left out, or why none came). */
+    class FoundFiles(val files: List<PeerFile>, val note: String)
+
+    /** Asks [peer] for its files named like [query] (in the folders Rex shared with its XARVIS). */
+    suspend fun remoteFindFiles(peer: Peer, query: String): FoundFiles {
+        val reply = request(peer, "find_file", JSONObject().put("query", query), timeoutMs = FILE_READ_TIMEOUT_MS)
+        val arr = reply.optJSONArray("files") ?: JSONArray()
+        val files = (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            PeerFile(o.getString("name"), o.optString("mime"), unb64(o.getString("data")))
+        }
+        return FoundFiles(files, reply.optString("note"))
+    }
 
     /** Puts [text] on [peer]'s clipboard. */
     suspend fun sendClip(peer: Peer, text: String) {
@@ -1199,6 +1219,12 @@ class DeviceLink(
                 "saved",
                 handler.receiveFile(peer.name, req.getString("name"), req.optString("mime"), unb64(req.getString("data"))),
             )
+            "find_file" -> {
+                val found = handler.findFiles(req.getString("query"))
+                val arr = JSONArray()
+                found.files.forEach { f -> arr.put(JSONObject().put("name", f.name).put("mime", f.mime).put("data", b64(f.bytes))) }
+                reply.put("files", arr).put("note", found.note)
+            }
             "clip" -> {
                 handler.receiveClip(peer.name, req.getString("text"))
                 reply.put("ok", true)

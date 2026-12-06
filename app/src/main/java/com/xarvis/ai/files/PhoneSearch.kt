@@ -28,7 +28,14 @@ class PhoneSearch(context: Context) {
 
     data class Found(val files: List<SavedFile>, val snippets: List<String>, val scanned: Int)
 
-    private class Entry(val uri: Uri, val name: String, val mime: String, val size: Long, val modified: Long)
+    /** [path]: the folders it's in, from the shared folder down ("Rex Comicsverse/RCU Blue Print"). */
+    private class Entry(val uri: Uri, val name: String, val mime: String, val size: Long, val modified: Long, val path: String = "")
+
+    /** A file for the linked phone that asked for it ("send me … from my S22"). */
+    class Sent(val name: String, val mime: String, val bytes: ByteArray)
+
+    /** What the linked phone gets: the files, and a line about them (what was left out, or why nothing came). */
+    class ForPeer(val files: List<Sent>, val note: String)
 
     fun folders(): List<Folder> = prefs.getStringSet("uris", emptySet()).orEmpty().map { Folder(it, folderName(Uri.parse(it))) }
         .sortedBy { it.name.lowercase() }
@@ -87,18 +94,68 @@ class PhoneSearch(context: Context) {
             .map { it.uri to it.name }
     }
 
-    /** Every file under [tree], depth-first, up to [MAX_LISTED]. */
-    private fun list(tree: Uri): List<Entry> {
+    /**
+     * Files for a linked phone that asked for [query]: by file and folder names first (Rex names folders, e.g.
+     * "Rex Comicsverse/RCU Blue Print", more than files), else files that mention it. At most [MAX_PEER_FILES]
+     * and [MAX_PEER_BYTES] in all; the note says what was left out.
+     */
+    suspend fun forPeer(query: String, here: String): ForPeer = withContext(Dispatchers.IO) {
+        val folders = folders()
+        if (folders.isEmpty()) return@withContext ForPeer(
+            emptyList(), "XARVIS on $here may only look in folders you've shared with it, and there aren't any yet. " +
+                "On $here, open ☰ → Search folders → ADD FOLDER and pick the folder it's in (once).",
+        )
+        val words = words(query)
+        if (words.isEmpty()) return@withContext ForPeer(emptyList(), "say what the file is called, sir.")
+        val all = folders.flatMap { f -> list(Uri.parse(f.uri), f.name) }
+        var picked = all.filter { pathMatches(it.path, it.name, words) }
+            .sortedWith(compareBy<Entry>({ if (nameMatches(it.name, words)) 0 else 1 }, { it.path.count { c -> c == '/' } }, { it.path.lowercase() }, { it.name.lowercase() }))
+        if (picked.isEmpty() && words.size >= 2) {
+            // The shared folder may sit below some of the words ("RCU Blue Print" shared, not "Rex Comicsverse").
+            val scored = all.map { it to matchCount(it.path, it.name, words) }
+            val best = scored.maxOfOrNull { it.second } ?: 0
+            if (best * 5 >= words.size * 3) picked = scored.filter { it.second == best }.map { it.first }
+                .sortedWith(compareBy<Entry>({ it.path.count { c -> c == '/' } }, { it.path.lowercase() }, { it.name.lowercase() }))
+        }
+        if (picked.isEmpty()) {
+            val inside = search(query).files.map { it.uri }.toSet()
+            picked = all.filter { it.uri.toString() in inside }
+        }
+        if (picked.isEmpty()) return@withContext ForPeer(
+            emptyList(), "nothing called \"$query\" in the folders shared with XARVIS (" + folders.joinToString(", ") { it.name } + ").",
+        )
+        val out = mutableListOf<Sent>()
+        var bytes = 0L
+        var tooBig = 0
+        for (e in picked) {
+            if (out.size >= MAX_PEER_FILES) break
+            if (e.size > MAX_PEER_BYTES || bytes + e.size > MAX_PEER_BYTES) { tooBig++; continue }
+            val data = runCatching { appContext.contentResolver.openInputStream(e.uri)?.use { it.readBytes() } }.getOrNull() ?: continue
+            bytes += data.size
+            out += Sent(e.name, e.mime.ifBlank { "application/octet-stream" }, data)
+        }
+        val left = picked.size - out.size
+        val note = when {
+            out.isEmpty() && tooBig > 0 -> "the matching files are too big to send over the link (over ${MAX_PEER_BYTES / 1_000_000} MB)."
+            out.isEmpty() -> "I found the files but couldn't read them."
+            left > 0 -> "$left more matched but weren't sent (at most $MAX_PEER_FILES files / ${MAX_PEER_BYTES / 1_000_000} MB at a time) — ask with more of the name."
+            else -> ""
+        }
+        ForPeer(out, note)
+    }
+
+    /** Every file under [tree], depth-first, up to [MAX_LISTED]; [rootName] starts each file's folder path. */
+    private fun list(tree: Uri, rootName: String = ""): List<Entry> {
         val out = mutableListOf<Entry>()
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return out
-        val pending = ArrayDeque(listOf(rootId to 0))
+        val pending = ArrayDeque(listOf(Triple(rootId, 0, rootName)))
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         while (pending.isNotEmpty() && out.size < MAX_LISTED) {
-            val (id, depth) = pending.removeFirst()
+            val (id, depth, path) = pending.removeFirst()
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
             try {
                 appContext.contentResolver.query(children, cols, null, null, null)?.use { c ->
@@ -107,9 +164,9 @@ class PhoneSearch(context: Context) {
                         val name = c.getString(1) ?: continue
                         val mime = c.getString(2).orEmpty()
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            if (depth < MAX_DEPTH && !name.startsWith(".")) pending += childId to depth + 1
+                            if (depth < MAX_DEPTH && !name.startsWith(".")) pending += Triple(childId, depth + 1, if (path.isEmpty()) name else "$path/$name")
                         } else {
-                            out += Entry(DocumentsContract.buildDocumentUriUsingTree(tree, childId), name, mime, c.getLong(3), c.getLong(4))
+                            out += Entry(DocumentsContract.buildDocumentUriUsingTree(tree, childId), name, mime, c.getLong(3), c.getLong(4), path)
                         }
                     }
                 }
@@ -145,6 +202,9 @@ class PhoneSearch(context: Context) {
         private const val MAX_READ_BYTES = 8L * 1024 * 1024
         private const val MAX_FILE_CARDS = 8
         private const val MAX_SNIPPETS = 8
+        const val MAX_PEER_FILES = 10
+        /** Over the link in one answer (the relay and Tailscale on mobile data); a single file is capped at 25 MB elsewhere. */
+        const val MAX_PEER_BYTES = 15_000_000L
 
         private val FILLER = setOf(
             "the", "a", "an", "my", "in", "on", "of", "for", "to", "and", "or", "file", "files", "folder", "phone",
@@ -158,6 +218,25 @@ class PhoneSearch(context: Context) {
         fun nameMatches(name: String, words: List<String>): Boolean {
             val n = name.lowercase()
             return words.all { n.contains(it) }
+        }
+
+        /**
+         * Every word is in the file's name or the folders it's in ([path]); "blueprint" also finds "Blue Print"
+         * and the other way round (spaces, dots and underscores don't count).
+         */
+        fun pathMatches(path: String, name: String, words: List<String>): Boolean {
+            if (words.isEmpty()) return false
+            val hay = "$path/$name".lowercase()
+            val squashed = hay.replace(Regex("""[^\p{L}\p{N}]+"""), "")
+            val joined = words.joinToString("")
+            return words.all { hay.contains(it) || squashed.contains(it) } || (words.size > 1 && squashed.contains(joined))
+        }
+
+        /** How many of [words] are in the file's name or folders. */
+        fun matchCount(path: String, name: String, words: List<String>): Int {
+            val hay = "$path/$name".lowercase()
+            val squashed = hay.replace(Regex("""[^\p{L}\p{N}]+"""), "")
+            return words.count { hay.contains(it) || squashed.contains(it) }
         }
 
         fun readableKind(name: String): Boolean =
