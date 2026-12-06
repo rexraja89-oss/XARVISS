@@ -148,6 +148,9 @@ object ScreenHost {
         context.getSystemService(PowerManager::class.java)?.isInteractive == false ||
             context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
 
+    private fun keyguardShowing(context: Context): Boolean =
+        context.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+
     /** The screen's size now (it changes when the phone turns: a game going landscape). */
     private fun size(context: Context): Pair<Int, Int> = ScreenVideo.realSize(context)
 
@@ -237,7 +240,10 @@ object ScreenHost {
                             last = now
                         }
                         val (sw, sh) = size(context)
-                        val pad = runCatching { hands.lockPad(sw, sh) }.getOrNull()
+                        // Only on the lock screen: anywhere else, ten digits on screen (the keyboard's number row, a calculator,
+                        // the dialer) looked like a PIN pad, and the viewer then held every touch until the finger lifted
+                        // (Rex, 6 Dec 2026: "why this touch is misbehaving… it was not like that before").
+                        val pad = if (!keyguardShowing(context)) null else runCatching { hands.lockPad(sw, sh) }.getOrNull()
                         if (pad != lastPad) {
                             ch.send(StreamMsg.INFO, JSONObject().put("pad", pad?.let { JSONObject(it) } ?: JSONObject.NULL).toString().toByteArray())
                             lastPad = pad

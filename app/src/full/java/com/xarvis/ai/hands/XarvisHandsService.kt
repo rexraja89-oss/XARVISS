@@ -503,7 +503,10 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
     override fun lockPad(w: Int, h: Int): String? = runCatching {
         val roots = ArrayList<AccessibilityNodeInfo>()
         rootInActiveWindow?.let { roots += it }
-        runCatching { windows }.getOrNull()?.forEach { win -> win.root?.let { roots += it } }
+        // Not the keyboard: its number row is ten digits, which looked like a PIN pad.
+        runCatching { windows }.getOrNull()?.forEach { win ->
+            if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD) win.root?.let { roots += it }
+        }
         com.xarvis.ai.hands.LockPad.scan(roots, w, h)?.toString()
     }.getOrNull()
 
