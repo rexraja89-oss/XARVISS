@@ -52,6 +52,8 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 @keyframes rattle{0%{transform:translate(-2px,1px)}50%{transform:translate(2px,-2px)}100%{transform:translate(-2px,1px)}}
 .tk{transition:transform .15s ease-out;cursor:pointer}
 .tk .ring{fill:none;stroke:#fff;stroke-width:.1;opacity:0}
+.pawn.jump{animation:jump .15s ease-out}
+@keyframes jump{50%{transform:translateY(-.3px)}}
 .tk.can .ring{opacity:1;animation:pulse .9s ease-in-out infinite}
 @keyframes pulse{50%{stroke-width:.2;stroke:#24170e}}
 .base.on{animation:glow 1.2s ease-in-out infinite}
@@ -143,7 +145,16 @@ function drawBoard(){
   COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${HEX[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
   $('static').innerHTML=s;
   let t='';
-  COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".62" fill="transparent"/><ellipse cy=".3" rx=".34" ry=".12" fill="rgba(0,0,0,.25)"/><circle class="ring" r=".48"/><circle r=".36" fill="${HEX[c]}" stroke="${DARK[c]}" stroke-width=".09"/><circle r=".17" fill="#fffaf0" opacity=".9"/><circle cx="-.1" cy="-.13" r=".07" fill="#fff"/></g>`});
+  // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
+  const LIGHT={red:'#ff9a8f',green:'#7fe3a8',yellow:'#ffe58a',blue:'#95c6ff'};
+  t+='<defs>'+COL.map(c=>`<radialGradient id="hd-${c}" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="${LIGHT[c]}"/><stop offset=".6" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></radialGradient>`+
+    `<linearGradient id="bd-${c}" x1="0" x2="1"><stop offset="0" stop-color="${LIGHT[c]}"/><stop offset=".35" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></linearGradient>`).join('')+'</defs>';
+  COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".62" fill="transparent"/>`+
+    `<ellipse cy=".3" rx=".36" ry=".12" fill="rgba(0,0,0,.3)"/><ellipse class="ring" cy=".22" rx=".44" ry=".17"/>`+
+    `<g transform="scale(1.15)"><g class="pawn"><ellipse cy=".22" rx=".33" ry=".12" fill="${DARK[c]}"/><ellipse cy=".17" rx=".33" ry=".12" fill="url(#bd-${c})"/>`+
+    `<path d="M-.27 .17 Q-.2 -.04 -.09 -.12 L.09 -.12 Q.2 -.04 .27 .17 Q0 .27 -.27 .17Z" fill="url(#bd-${c})"/>`+
+    `<ellipse cy="-.12" rx=".15" ry=".055" fill="${DARK[c]}"/><circle cy="-.3" r=".19" fill="url(#hd-${c})"/>`+
+    `<ellipse cx="-.07" cy="-.37" rx=".06" ry=".04" fill="#fff" opacity=".85"/></g></g></g>`});
   $('tokens').innerHTML=t;
 }
 
@@ -254,7 +265,8 @@ $('tokens').addEventListener('click',e=>{
 function move(c,i,v){
   busy=true;pick=[];
   const t=S.tok[c];let steps=t[i]<0?1:v;
-  const hop=()=>{t[i]=t[i]<0?0:t[i]+1;steps--;render();if(steps>0)setTimeout(hop,150);else setTimeout(()=>land(c,i,v),170)};
+  const hop=()=>{t[i]=t[i]<0?0:t[i]+1;steps--;render();
+    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,150);else setTimeout(()=>land(c,i,v),170)};
   hop();
 }
 function land(c,i,v){
