@@ -375,6 +375,7 @@ class XarvisAgent(
                 ?: com.xarvis.ai.aware.AwareCommands.parse(message)?.let { awareCommand(it, onPartial) }
                 // Before "open X on my S22 and …": a job with real actions in it is for Task mode.
                 ?: com.xarvis.ai.task.TaskCommands.parse(message)?.takeIf { taskPlausible(it) }?.let { taskCommand(it) }
+                ?: CallOnOtherPhone.parse(message, otherPhoneWords())?.let { callOnOtherPhone(it, message) }
                 // Before "show … from my S22" reads its screen: a file asked for by name comes over the link.
                 ?: FileFromPhone.parse(message, otherPhoneWords())?.let { fileFromPhone(it, message, onPartial) }
                 ?: OtherPhoneCommands.parse(message, otherPhoneWords())?.let { onOtherPhone(it, onPartial) }
@@ -760,6 +761,20 @@ class XarvisAgent(
             else "I got ${peer.name}'s photos but couldn't save them here.",
             saved,
         )
+    }
+
+    /** "Receive this call on my G-tab" / "end the call on my S22": that phone's XARVIS does it. */
+    private suspend fun callOnOtherPhone(answer: Boolean, message: String): Reply {
+        val peers = link.pairedPeers()
+        val peer = DeviceLink.namedIn(message, peers.map { it.name })?.let { n -> peers.firstOrNull { it.name == n } }
+            ?: peers.firstOrNull()
+            ?: return Reply("📞 I'm not linked to another phone yet, sir.")
+        return try {
+            Reply("📞 ${peer.name}: " + link.remoteTask(peer, org.json.JSONObject().put("action", "call").put("answer", answer)))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Reply("📞 I couldn't reach ${peer.name}: ${e.message ?: e.javaClass.simpleName}.")
+        }
     }
 
     /** "Send me the ComicsVerse blueprint from my S22": the other phone finds it by name and sends it here. */

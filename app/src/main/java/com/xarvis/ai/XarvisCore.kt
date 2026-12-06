@@ -339,6 +339,8 @@ class XarvisCore(context: Context) {
                     "Stopping the task."
                 }
                 "status" -> tasks.statusLine()
+                // "Receive this call on my G-tab", typed on the other phone: the same as saying it here.
+                "call" -> agent.handle(if (req.optBoolean("answer")) "answer the call" else "end the call").text.let { if (it == "📞") "answered ✅" else it }
                 "skill" -> {
                     val name = req.optString("name").trim()
                     val cmd = com.xarvis.ai.task.TaskCommands.Cmd.Skill(name, req.optString("value").ifBlank { null }, null, req.optString("raw").ifBlank { name })
