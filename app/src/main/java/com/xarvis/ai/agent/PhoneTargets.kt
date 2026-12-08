@@ -7,6 +7,7 @@ import com.xarvis.ai.net.DeviceLink
 import com.xarvis.ai.net.Peer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
@@ -113,6 +114,26 @@ class LocalPhone(
         val w = width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
         val h = height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
         runCatching { hands().gesture("swipe", w * x, h * y, w * x2, h * y2, 350) }.getOrDefault(false)
+    }
+
+    /** A held finger (the live-touch path): down, still for 0.9 s so it counts as a long press, then carried and let go. */
+    override suspend fun drag(x: Int, y: Int, x2: Float, y2: Float): Boolean = withContext(Dispatchers.IO) { acted();
+        val w = width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
+        val h = height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
+        runCatching {
+            val hands = hands()
+            val tx = w * x2
+            val ty = h * y2
+            hands.touchDown(x.toFloat(), y.toFloat())
+            delay(900)
+            for (i in 1..12) {
+                hands.touchMove(x + (tx - x) * i / 12f, y + (ty - y) * i / 12f)
+                delay(60)
+            }
+            delay(700) // the home screen settles under the finger
+            hands.touchUp(tx, ty)
+            true
+        }.getOrDefault(false)
     }
 
     override suspend fun scroll(down: Boolean) = withContext(Dispatchers.IO) { acted();

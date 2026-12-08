@@ -161,6 +161,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             io.pause(SETTLE_MS)
             Outcome(true, "scrolled ${step.arg}")
         }
+        Mission.Kind.DRAG -> tap(step.arg, long = false, waitMs = TAP_WAIT_MS, canScroll = true, dragTo = step.arg2)
         Mission.Kind.SWIPE -> {
             val (x, y) = step.arg.split(",").map { it.toFloat() }
             val (x2, y2) = step.arg2.split(",").map { it.toFloat() }
@@ -221,7 +222,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
      * Taps [label]. Not on screen: waits a moment, then (unless [canScroll] is off, for `try`/`if`) scrolls down to
      * look for it, until the list stops moving — one step instead of Claude's scroll-and-look rounds.
      */
-    private suspend fun tap(label: String, long: Boolean, waitMs: Long, canScroll: Boolean): Outcome {
+    private suspend fun tap(label: String, long: Boolean, waitMs: Long, canScroll: Boolean, dragTo: String = ""): Outcome {
         val start = io.now()
         var el: PhoneAgent.Element? = null
         var scrolls = 0
@@ -248,6 +249,12 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         }
         val e = el ?: return Outcome(false, "\"$label\" isn't on screen (waited ${waitMs / 1000} s" + (if (scrolls > 0) ", scrolled down $scrolls×" else "") + ")")
         if (never(e.label)) return Outcome(false, "\"${e.label}\" looks like money, a password or a code — I never press those", hardStop = true)
+        if (dragTo.isNotBlank()) {
+            val (x2, y2) = dragTo.split(",").map { it.toFloat() }
+            val ok = phone.drag(e.x, e.y, x2, y2)
+            io.pause(SETTLE_MS)
+            return Outcome(ok, if (ok) "dragged \"${e.label}\" to ${pct(x2.toString())}, ${pct(y2.toString())}" else "this phone can't drag")
+        }
         if (long) phone.longPress(e.x, e.y) else phone.tap(e.x, e.y)
         io.pause(SETTLE_MS)
         return Outcome(true, "${if (long) "pressed" else "tapped"} \"${e.label}\"" + if (scrolls > 0) " (after scrolling down $scrolls×)" else "")

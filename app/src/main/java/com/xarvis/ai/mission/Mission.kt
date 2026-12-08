@@ -43,7 +43,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG }
 
     companion object {
         const val MAX_STEPS = 80
@@ -116,6 +116,12 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 "open" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.OPEN, unquote(it)) }
                 "tap", "click", "press" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.TAP, unquote(it)) }
                 "long" -> rest.removePrefix("press ").takeIf { it.isNotBlank() }?.let { s(Kind.LONG, unquote(it)) }
+                // "drag King Ludo to 50% 60%": hold the thing, then carry it there (an app icon onto the home screen).
+                "drag" -> Regex("""^(.+?)\s+to\s+(\S+?)[\s,]+(\S+)$""", RegexOption.IGNORE_CASE).find(rest.trim())?.let { m ->
+                    val x = frac(m.groupValues[2]) ?: return@let null
+                    val y = frac(m.groupValues[3]) ?: return@let null
+                    s(Kind.DRAG, unquote(m.groupValues[1]), "$x,$y")
+                }
                 "tapxy" -> {
                     val nums = rest.split(Regex("""[\s,]+""")).mapNotNull { it.removeSuffix("%").toFloatOrNull() }
                     if (nums.size != 2) null else {

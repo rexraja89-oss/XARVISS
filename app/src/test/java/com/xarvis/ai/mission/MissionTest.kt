@@ -267,6 +267,20 @@ class MissionTest {
         assertTrue(r.lines[1].contains("uploaded the newest recording #2"))
     }
 
+    @Test fun dragsAnIconOntoTheHomeScreen() = runBlocking {
+        val m = Mission.parse("drag King Ludo to 50% 60%\ndrag nowhere")
+        assertEquals(listOf("line 2: I don't understand \"drag nowhere\""), m.problems)
+        assertEquals("King Ludo", m.steps[0].arg); assertEquals("0.5,0.6", m.steps[0].arg2)
+        val dragged = ArrayList<String>()
+        val phone = object : PhoneAgent.Target by Phone(mapOf("apps" to PhoneAgent.Screen("Quickstep", listOf(el(1, "King Ludo", 700)), 1080, 2316)), "apps") {
+            override suspend fun drag(x: Int, y: Int, x2: Float, y2: Float): Boolean { dragged += "$x,$y>$x2,$y2"; return true }
+        }
+        val r = MissionRunner(phone, Clock()).run(Mission.parse("drag King Ludo to 50% 60%"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(listOf("500,700>0.5,0.6"), dragged)
+        assertTrue(r.lines[0].contains("dragged \"King Ludo\""))
+    }
+
     @Test fun neverTapsItsOwnProgressLine() {
         val s = PhoneAgent.Screen("com.xarvis.ai", listOf(el(1, "🟢 On — looking every 30 s. ▶ 3/12: tap Edit", 200), el(2, "Edit", 900)), 1080, 2316)
         assertEquals(900, MissionRunner.find(s, "Edit")!!.y)
