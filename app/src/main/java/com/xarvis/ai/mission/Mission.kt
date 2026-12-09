@@ -16,7 +16,7 @@ package com.xarvis.ai.mission
  * long Photo 1                                (long press)
  * tapxy 0.5 0.3                               (a spot, as parts of the screen width/height)
  * type hello                                  (into the box with the cursor)
- * type hello into Search                      (REPLACES what's in the box labelled/hinted "Search")
+ * type hello into Search                      (REPLACES what's in the box labelled/hinted "Search"; the last " into " counts, \n = new line)
  * clear Search                                (empties that box)
  * enter                                       (the keyboard's Enter/Send/Search in the box with the cursor)
  * download channel/logo.png                   (a file from this repo → the phone's Pictures/XARVIS/Missions)
@@ -99,6 +99,8 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
             return if (t.length >= 2 && (t.first() == '"' && t.last() == '"' || t.first() == '\'' && t.last() == '\'')) t.substring(1, t.length - 1) else t
         }
 
+        private fun lines(t: String) = t.replace("\\n", "\n")
+
         fun step(n: Int, original: String): Step? {
             var line = original
             var optional = false
@@ -131,8 +133,9 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 }
                 "type" -> {
                     if (rest.isBlank()) null else {
-                        val into = Regex("""^(.*?)\s+into\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest)
-                        if (into != null) s(Kind.TYPE, unquote(into.groupValues[1]), unquote(into.groupValues[2])) else s(Kind.TYPE, unquote(rest))
+                        // The LAST " into " names the box, so the text itself may say "into"; "\n" in the text = a new line.
+                        val into = Regex("""^(.*)\s+into\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest)
+                        if (into != null) s(Kind.TYPE, lines(unquote(into.groupValues[1])), unquote(into.groupValues[2])) else s(Kind.TYPE, lines(unquote(rest)))
                     }
                 }
                 "enter" -> if (rest.isBlank()) s(Kind.ENTER) else null

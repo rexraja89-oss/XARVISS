@@ -299,4 +299,11 @@ class MissionTest {
         assertEquals(listOf("tap Connect", "scroll", "tap Connect", "key back"), phone.did)
         assertTrue(r.lines.any { it.startsWith("4. 🧹✅") })
     }
+
+    @Test fun typeTakesTheLastIntoAndNewLines() {
+        val st = Mission.parse("type grief turning into resolve\\nnext line into text box").steps.single()
+        assertEquals(Mission.Kind.TYPE, st.kind)
+        assertEquals("grief turning into resolve\nnext line", st.arg)
+        assertEquals("text box", st.arg2)
+    }
 }

@@ -207,4 +207,22 @@ class JobLetterTest {
         assertTrue(body.trimEnd().endsWith("rexraja89@gmail.com"))
         assertNotNull(JobLetter.highlights(p, "training of blasters").firstOrNull { it.contains("toolbox") })
     }
+
+    @Test fun cleansJobSiteTitles() {
+        assertEquals("ES/IIS Supervisor -Hydro Blasting", JobLetter.cleanTitle("ES/IIS Supervisor -Hydro Blasting at EnerMech — Houston, TX | LinkedIn Jobs", "EnerMech"))
+        assertEquals("Painting & Blasting Instructor", JobLetter.cleanTitle("Painting & Blasting Instructor - Technical Training - Africarrieres", "Technical Training"))
+        assertEquals("Artisan Head Trainer - Painting", JobLetter.cleanTitle("Artisan Head Trainer - Painting at Bincike International", "Bincike International"))
+        assertEquals("Blasting & Painting Crew Supervisor – Aramco Certified", JobLetter.cleanTitle("Blasting & Painting Crew Supervisor – Aramco Certified", "Gulfnest"))
+        assertEquals("linkedin.com", JobLetter.cleanSource("linkedin.com + company site"))
+    }
+
+    @Test fun letterReadsLikeALetter() {
+        val p = JobLetter.profileFrom(cv)
+        val job = JobItem(id = "2", title = "Painting & Blasting Instructor - Technical Training - Africarrieres", company = "Technical Training", country = "Mauritania", source = "africarrieres.com + company site", email = "a@b.co.uk")
+        val (subject, body) = JobLetter.write(job, "painting blasting instructor training", p)
+        assertEquals("Application: Painting & Blasting Instructor – Sajjad Raja", subject)
+        assertTrue(body.contains("as advertised on africarrieres.com."))
+        assertTrue(body.contains("About me: Blasting and painting senior supervisor"))
+        assertTrue(!body.contains("·."))
+    }
 }

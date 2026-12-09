@@ -91,8 +91,25 @@ object JobLetter {
     }
 
     /** The subject and body for [job] ([adText]: the ad, for the highlights). */
+    private val SITES = Regex("""(?i)linkedin|indeed|bayt|jooble|jobleads|myjobmag|naukri|gulftalent|africarrieres|glassdoor|monster|jobrapido|getqatarjobs|founditgulf|facebook""")
+
+    /** The ad's title without the job site's decorations: "X at Co — City, TX | LinkedIn Jobs" → "X". */
+    fun cleanTitle(raw: String, company: String = ""): String {
+        var t = raw.replace(Regex("\\s+"), " ").trim().substringBefore(" | ").substringBefore(" — ").trim()
+        if (company.isNotBlank()) t = t.replace(Regex("(?i)\\s+at\\s+" + Regex.escape(company) + ".*$"), "").trim()
+        while (true) {
+            val m = Regex("""^(.+?)\s+[-–]\s+([^-–]+)$""").find(t) ?: break
+            val tail = m.groupValues[2]
+            if (SITES.containsMatchIn(tail) || (company.isNotBlank() && tail.contains(company, ignoreCase = true))) t = m.groupValues[1].trim() else break
+        }
+        return t.trim(' ', '-', '–', '|', ':', '.').ifBlank { raw.trim() }.take(90)
+    }
+
+    /** Where the ad was seen, as a reader would say it ("linkedin.com + company site" → "linkedin.com"). */
+    fun cleanSource(source: String): String = source.substringBefore(" + ").trim()
+
     fun write(job: JobItem, adText: String, profile: Profile): Pair<String, String> {
-        val title = job.title.replace(Regex("\\s+"), " ").trim().take(90)
+        val title = cleanTitle(job.title, job.company)
         val name = profile.name.ifBlank { "Applicant" }
         val subject = "Application: $title – $name"
         val where = buildString {
@@ -100,15 +117,20 @@ object JobLetter {
             val place = job.location.ifBlank { job.country }
             if (place.isNotBlank() && place != "Europe") append(" in $place")
         }
-        val seen = job.source.takeIf { it.isNotBlank() && !it.startsWith("Web") }?.let { ", as advertised on $it" }.orEmpty()
+        val seen = cleanSource(job.source).takeIf { it.isNotBlank() && !it.startsWith("Web") }?.let { ", as advertised on $it" }.orEmpty()
         val hl = highlights(profile, adText)
         val body = buildString {
             append("Dear Hiring Manager,\n\n")
             append("I would like to apply for the $title position$where$seen.\n\n")
-            if (profile.summary.isNotBlank()) append(profile.summary.trim()).append("\n\n")
+            if (profile.summary.isNotBlank()) {
+                val sum = profile.summary.trim()
+                // A CV's profile is written without "I"; in a letter it reads better introduced.
+                if (Regex("""^(I|I'm|My)\b""").containsMatchIn(sum)) append(sum) else append("About me: ").append(sum)
+                append("\n\n")
+            }
             if (hl.isNotEmpty()) {
                 append("Relevant to this role:\n")
-                hl.forEach { append("• ").append(it.trimEnd('.')).append(".\n") }
+                hl.forEach { append("• ").append(it.trimEnd('.', '·', ' ', ',', ';')).append(".\n") }
                 append('\n')
             }
             append("I am open to rotation or long-term assignments, onshore or offshore, and can discuss joining dates at your convenience. ")
