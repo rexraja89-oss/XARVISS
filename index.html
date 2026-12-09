@@ -152,7 +152,7 @@ const $=id=>document.getElementById(id);
 const homeCell=(c,k)=>[[7,k],[k,7],[7,14-k],[14-k,7]][c];
 const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 
-let S=null,busy=false,pick=[],faces={},rolled=null;
+let S=null,busy=false,pick=[],faces={},rolled=null,gid=0; // gid: which game a pending timer belongs to
 const names=store.get('ludo-names')||{red:'Red',green:'Green',yellow:'Yellow',blue:'Blue'};
 let setupN=4;
 
@@ -299,12 +299,13 @@ function release(){
   const r=rot[c]||{x:0,y:0,z:0};const [bx,by]=BASE[v];
   const fx=bx+360*Math.ceil((r.x+540-bx)/360),fy=by+360*Math.ceil((r.y+720-by)/360);
   const fz=Math.round(Math.random()*24-12);
-  rolling[c]=true;
+  rolling[c]=true;const g=gid;
   setRot(c,{x:fx,y:fy,z:fz},1250,'cubic-bezier(.12,.72,.24,1)');
   setTimeout(()=>{
     // Same picture, smaller angles (so the next throw starts from here).
     setRot(c,{x:((fx%360)+360)%360,y:((fy%360)+360)%360,z:fz});rolling[c]=false;faces[c]=v;
     d.classList.add('land');setTimeout(()=>d.classList.remove('land'),260);
+    if(g!=gid)return; // a new game was started during the throw
     busy=false;afterRoll(v);
   },1280);
 }
@@ -320,7 +321,7 @@ function afterRoll(v){
   if(can.length==1||sameSpot){S.msg=`${nameOf(c)} rolled ${v}.`;render();return later(()=>move(c,can[0],v),230)}
   pick=can.map(i=>[c,i]);S.msg=`${nameOf(c)} rolled ${v}. Tap a token.`;render();
 }
-function later(f,ms){busy=true;render();setTimeout(()=>{busy=false;f()},ms)}
+function later(f,ms){busy=true;render();const g=gid;setTimeout(()=>{if(g!=gid)return;busy=false;f()},ms)}
 // A tap picks the movable token nearest the finger, so one under a pile (or under another colour) is easy to move.
 // Any other tap on a colour's corner box is counted quietly: 2–6 quick taps (under 1 s apart) set that colour's
 // next throw, any time and whoever's turn it is; one tap changes nothing, more than six cancels it. Nothing shows.
@@ -342,9 +343,9 @@ $('board').addEventListener('pointerdown',e=>{
 });
 function move(c,i,v){
   busy=true;pick=[];
-  const t=S.tok[c];let steps=t[i]<0?1:v;
-  const hop=()=>{t[i]=t[i]<0?0:t[i]+1;steps--;render();stepSound();
-    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,118);else setTimeout(()=>land(c,i,v),130)};
+  const t=S.tok[c],g=gid;let steps=t[i]<0?1:v;
+  const hop=()=>{if(g!=gid)return;t[i]=t[i]<0?0:t[i]+1;steps--;render();stepSound();
+    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,118);else setTimeout(()=>{if(g==gid)land(c,i,v)},130)};
   hop();
 }
 function land(c,i,v){
@@ -377,7 +378,8 @@ function setupOpen(){
 }
 $('count').addEventListener('click',e=>{const b=e.target.closest('button');if(b){saveNames();setupN=+b.dataset.n;setupOpen()}});
 function saveNames(){document.querySelectorAll('#names input').forEach(inp=>{const k=inp.id.slice(5);names[k]=inp.value.trim()||LABEL[k]});store.set('ludo-names',names)}
-$('startBtn').onclick=()=>{saveNames();S=fresh(setupN);pick=[];busy=false;$('setup').hidden=true;faces={};render()};
+$('startBtn').onclick=()=>{saveNames();gid++;if(holding!=null){holding=null;cancelAnimationFrame(flick);stopRattle();document.querySelectorAll('.dice').forEach(d=>d.classList.remove('shake'))}
+  for(const k in rolling)rolling[k]=false;S=fresh(setupN);pick=[];busy=false;$('setup').hidden=true;faces={};render()};
 $('newBtn').onclick=setupOpen;
 $('againBtn').onclick=()=>{$('end').hidden=true;setupOpen()};
 function showEnd(){
