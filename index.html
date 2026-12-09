@@ -158,7 +158,7 @@ let setupN=4;
 function fresh(n){
   const players=n==2?[0,2]:n==3?[0,1,2]:[0,1,2,3];
   const tok={};players.forEach(c=>tok[c]=[-1,-1,-1,-1]);
-  return {players,tok,turn:0,sixes:0,ranks:[],over:false,msg:'Tap the dice to roll.',names:{...names}};
+  return {players,tok,dry:{},turn:0,sixes:0,ranks:[],over:false,msg:'Tap the dice to roll.',names:{...names}};
 }
 const cur=()=>S.players[S.turn];
 const nameOf=c=>S.names[COL[c]]||LABEL[COL[c]];
@@ -263,7 +263,13 @@ setInterval(()=>{if(holding!=null&&performance.now()-downAt>12000)release()},100
 function release(){
   if(holding==null)return;const c=holding;holding=null;
   const held=performance.now()-downAt;
-  const v=held>=1000&&held<7000?Math.floor(held/1000):1+Math.floor(Math.random()*6);
+  let v;
+  if(held>=1000&&held<7000)v=Math.floor(held/1000);
+  else{v=1+Math.floor(Math.random()*6);
+    // Nobody waits too long for a 6: within 9 throws while all their tokens are still at home base, 15 after that.
+    const lim=S.tok[c].every(p=>p<0||p==56)?9:15;
+    if(v!=6&&(S.dry[c]||0)+1>=lim)v=6;}
+  S.dry[c]=v==6?0:(S.dry[c]||0)+1;
   busy=true;render();
   cancelAnimationFrame(flick);
   const d=$('pad'+c).querySelector('.dice');d.classList.remove('shake');
@@ -285,18 +291,22 @@ function release(){
 function movable(c,v){return [0,1,2,3].filter(i=>{const p=S.tok[c][i];return p<0?v==6:p<56&&p+v<=56})}
 function afterRoll(v){
   const c=cur();rolled=v;
-  if(v==6){S.sixes++;if(S.sixes==3){S.msg=`${nameOf(c)} rolled three 6s. Turn lost.`;render();return later(nextTurn,1100)}}
+  if(v==6){S.sixes++;if(S.sixes==3){S.msg=`${nameOf(c)} rolled three 6s. Turn lost.`;render();return later(nextTurn,700)}}
   const can=movable(c,v);
-  if(!can.length){S.msg=`${nameOf(c)} rolled ${v}. No move.`;render();return later(nextTurn,1000)}
+  if(!can.length){S.msg=`${nameOf(c)} rolled ${v}. No move.`;render();return later(nextTurn,550)}
   const sameSpot=can.every(i=>S.tok[c][i]==S.tok[c][can[0]]);
   if(can.length==1||sameSpot){S.msg=`${nameOf(c)} rolled ${v}.`;render();return later(()=>move(c,can[0],v),230)}
   pick=can.map(i=>[c,i]);S.msg=`${nameOf(c)} rolled ${v}. Tap a token.`;render();
 }
 function later(f,ms){busy=true;render();setTimeout(()=>{busy=false;f()},ms)}
-$('tokens').addEventListener('pointerdown',e=>{
-  const g=e.target.closest('.tk');if(!g||!pick.length)return;
-  const c=+g.dataset.c,i=+g.dataset.i;
-  if(pick.some(([a,b])=>a==c&&b==i)){pick=[];move(c,i,rolled)}
+// A tap picks the movable token nearest the finger, so one under a pile (or under another colour) is easy to move.
+$('board').addEventListener('pointerdown',e=>{
+  if(!pick.length||busy)return;
+  const svg=$('board'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
+  const m=svg.getScreenCTM();if(!m)return;const q=pt.matrixTransform(m.inverse());
+  let best=null,bd=1e9;
+  pick.forEach(([c,i])=>{const [x,y]=spot(c,S.tok[c][i],i);const d=Math.hypot(x-q.x,y-.15-q.y);if(d<bd){bd=d;best=[c,i]}});
+  if(best&&bd<1.4){e.preventDefault();pick=[];move(best[0],best[1],rolled)}
 });
 function move(c,i,v){
   busy=true;pick=[];
@@ -313,7 +323,7 @@ function land(c,i,v){
   if(S.tok[c].every(q=>q==56)&&!S.ranks.includes(c)){S.ranks.push(c);
     const left=S.players.filter(o=>!S.ranks.includes(o));
     if(left.length<=1){S.ranks.push(...left);S.over=true;S.msg='';render();return showEnd()}
-    S.msg=`${nameOf(c)} finished, place ${S.ranks.length}!`;render();return later(nextTurn,1200);}
+    S.msg=`${nameOf(c)} finished, place ${S.ranks.length}!`;render();return later(nextTurn,800);}
   if(cut!=null)S.msg=`${nameOf(c)} cut ${nameOf(cut)}! Roll again.`;
   else if(home)S.msg=`${nameOf(c)} reached home! Roll again.`;
   else if(v==6)S.msg=`A 6! ${nameOf(c)} rolls again.`;
@@ -347,7 +357,7 @@ function showEnd(){
 function start(data){
   drawBoard();
   const saved=data&&data.players?data:store.get('ludo-game');
-  if(saved&&saved.players&&!saved.over){S=saved;S.msg='Tap the dice to roll.';render()}
+  if(saved&&saved.players&&!saved.over){S=saved;S.dry=S.dry||{};S.msg='Tap the dice to roll.';render()}
   else{S=fresh(4);
     // a game already under way, so the first view shows play
     S.tok={0:[-1,12,30,-1],1:[-1,-1,5,41],2:[56,-1,22,-1],3:[-1,-1,-1,9]};
