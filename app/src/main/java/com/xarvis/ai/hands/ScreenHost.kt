@@ -180,6 +180,8 @@ object ScreenHost {
         val kbps = req.optInt("kbps", 4000).coerceIn(500, 20_000).let { if (viaRelay) minOf(it, RELAY_KBPS) else it }
         // Away from home the video starts lighter and follows what the line carries (BitrateControl).
         val rate = BitrateControl(max = kbps * 1000, min = BitrateControl.minFor(req.optString("route")), start = BitrateControl.startFor(req.optString("route"), kbps * 1000))
+        val capBps = kbps * 1000
+        val sharp = com.xarvis.ai.hands.StillSharpen()
         val video = withContext(Dispatchers.Main) {
             ScreenVideo.start(context, maxSide, rate.current)
         }
@@ -256,6 +258,15 @@ object ScreenHost {
                     try {
                         if (video != null) {
                             video.pump { type, bytes, key ->
+                                // A still screen gets one sharp picture at the cap (StillSharpen), then back to the line's rate.
+                                if (type == StreamMsg.VIDEO_FRAME) when (sharp.frame(bytes.size, key, System.currentTimeMillis())) {
+                                    com.xarvis.ai.hands.StillSharpen.Action.SHARPEN -> if (rate.current < capBps) {
+                                        video.setBitrate(capBps)
+                                        video.keyFrame()
+                                    }
+                                    com.xarvis.ai.hands.StillSharpen.Action.RESTORE -> video.setBitrate(rate.current)
+                                    else -> Unit
+                                }
                                 if (type == StreamMsg.VIDEO_FRAME && !pacer.shouldSend(key, System.currentTimeMillis())) {
                                     if (pacer.needKey()) video.keyFrame()
                                     return@pump
@@ -263,7 +274,7 @@ object ScreenHost {
                                 val t0 = System.nanoTime()
                                 ch.send(type, bytes)
                                 val now = System.nanoTime()
-                                rate.sent(now - t0, now)?.let { video.setBitrate(it) }
+                                rate.sent(now - t0, now)?.let { if (!sharp.busy) video.setBitrate(it) }
                                 if (type == StreamMsg.VIDEO_FRAME) pacer.sent(System.currentTimeMillis())
                                 lastUse = System.currentTimeMillis()
                             }

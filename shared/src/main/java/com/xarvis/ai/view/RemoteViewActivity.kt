@@ -133,6 +133,8 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     private var shown: Bitmap? = null
     private var tracking = false
     private var lastMoveAt = 0L
+    private val gate by lazy { com.xarvis.ai.hands.TouchGate(android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()) }
+    private val holdCheck = Runnable { if (tracking) fingers(gate.hold(System.currentTimeMillis())) }
     /** The finger's path on a locked screen, sent whole when it lifts ({x, y, ms since down}). */
     private var drawn: org.json.JSONArray? = null
     private var drawnAt = 0L
@@ -566,20 +568,30 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Taps always go through, even while the picture is still (Rex, 12 Nov 2026: the "frozen" pause got in
-                // the way more than it helped).
+                // the way more than it helped). "Down" itself waits until it's clear what the touch is (TouchGate:
+                // sent at once, a scroll looked like a long-press on the other phone and selected text, 9 Dec 2026).
                 tracking = r.contains(e.x, e.y)
-                if (tracking) finger("down", nx, ny)
+                if (tracking) {
+                    gate.down(e.x, e.y, nx, ny, System.currentTimeMillis())
+                    ui.removeCallbacks(holdCheck)
+                    ui.postDelayed(holdCheck, gate.holdMs)
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 val now = System.currentTimeMillis()
-                if (tracking && now - lastMoveAt >= MOVE_EVERY_MS) {
-                    lastMoveAt = now
-                    finger("move", nx, ny)
+                if (tracking && (!gate.sent || now - lastMoveAt >= MOVE_EVERY_MS)) {
+                    val out = gate.move(e.x, e.y, nx, ny)
+                    if (out.isNotEmpty()) {
+                        lastMoveAt = now
+                        ui.removeCallbacks(holdCheck)
+                        fingers(out)
+                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (tracking) {
                 tracking = false
-                finger("up", nx, ny)
+                ui.removeCallbacks(holdCheck)
+                fingers(gate.up(nx, ny))
             }
         }
         return true
@@ -612,6 +624,8 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         }
         return true
     }
+
+    private fun fingers(out: List<com.xarvis.ai.hands.TouchGate.Out>) = out.forEach { finger(it.action, it.x, it.y) }
 
     private fun finger(action: String, x: Double, y: Double) =
         send(StreamMsg.TOUCH, JSONObject().put("a", action).put("x", x).put("y", y).toString().toByteArray())

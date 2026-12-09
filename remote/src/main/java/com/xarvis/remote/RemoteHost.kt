@@ -149,6 +149,8 @@ object RemoteHost {
         val maxSide = req.optInt("max", 1440).coerceIn(480, 2400).let { if (viaRelay) minOf(it, RELAY_MAX_SIDE) else it }
         val kbps = req.optInt("kbps", 4000).coerceIn(500, 20_000).let { if (viaRelay) minOf(it, RELAY_KBPS) else it }
         val rate = BitrateControl(max = kbps * 1000, min = BitrateControl.minFor(req.optString("route")), start = BitrateControl.startFor(req.optString("route"), kbps * 1000))
+        val capBps = kbps * 1000
+        val sharp = com.xarvis.ai.hands.StillSharpen()
         val enc = projection?.let { p -> withContext(Dispatchers.Main) { startEncoder(context, p, w, h, maxSide, rate.current) } }
         accept(
             JSONObject().put("ok", true).put("mode", if (enc != null) "video" else "jpeg")
@@ -214,6 +216,15 @@ object RemoteHost {
                     try {
                         if (enc != null) {
                             enc.pump { type, bytes, key ->
+                                // A still screen gets one sharp picture at the cap (StillSharpen), then back to the line's rate.
+                                if (type == StreamMsg.VIDEO_FRAME) when (sharp.frame(bytes.size, key, System.currentTimeMillis())) {
+                                    com.xarvis.ai.hands.StillSharpen.Action.SHARPEN -> if (rate.current < capBps) {
+                                        enc.setBitrate(capBps)
+                                        enc.keyFrame()
+                                    }
+                                    com.xarvis.ai.hands.StillSharpen.Action.RESTORE -> enc.setBitrate(rate.current)
+                                    else -> Unit
+                                }
                                 if (type == StreamMsg.VIDEO_FRAME && !pacer.shouldSend(key, System.currentTimeMillis())) {
                                     if (pacer.needKey()) enc.keyFrame()
                                     return@pump
@@ -221,7 +232,7 @@ object RemoteHost {
                                 val t0 = System.nanoTime()
                                 ch.send(type, bytes)
                                 val now = System.nanoTime()
-                                rate.sent(now - t0, now)?.let { enc.setBitrate(it) }
+                                rate.sent(now - t0, now)?.let { if (!sharp.busy) enc.setBitrate(it) }
                                 if (type == StreamMsg.VIDEO_FRAME) pacer.sent(System.currentTimeMillis())
                             }
                         } else {
