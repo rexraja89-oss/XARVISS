@@ -22,6 +22,7 @@ body{margin:0;background:var(--table);background-image:repeating-linear-gradient
 header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ffe7b8;text-shadow:0 2px 0 #2c170a}
 .btn{font:800 15px Nunito,sans-serif;border:0;border-radius:12px;padding:10px 16px;min-height:44px;background:#ffe7b8;color:#3b220f;box-shadow:0 3px 0 #2c170a;cursor:pointer}
+.hbtns{display:flex;gap:8px}
 .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #2c170a}
 .main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:0}
 .boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
@@ -109,7 +110,7 @@ details{font-size:13px;color:#6b5240;margin-top:12px}
   <i class="spark" style="left:28%;top:34%"></i><i class="spark" style="left:70%;top:30%;animation-delay:.5s"></i><i class="spark" style="left:62%;top:58%;animation-delay:1s"></i><i class="spark" style="left:34%;top:60%;animation-delay:.8s"></i>
 </div>
 <div class="app">
-  <header><h1>👑 King Ludo</h1><button class="btn" id="newBtn">New game</button></header>
+  <header><h1>👑 King Ludo</h1><div class="hbtns"><button class="btn" id="sndBtn" aria-label="Sound on">🔊</button><button class="btn" id="newBtn">New game</button></div></header>
   <div class="main">
     <div class="pads"><div class="pad" id="pad0"><button class="dice" data-c="0"></button><div class="pname"><b id="pn0"></b><small id="ph0"></small></div></div><div class="pad r" id="pad1"><button class="dice" data-c="1"></button><div class="pname"><b id="pn1"></b><small id="ph1"></small></div></div></div>
     <div class="boardWrap"><svg id="board" viewBox="-.25 -.25 15.5 15.5" role="img" aria-label="Ludo board"><g id="static"></g><g id="tokens"></g></svg></div>
@@ -234,11 +235,31 @@ function cube(c){return $('pad'+c).querySelector('.cube')}
 function setRot(c,r,ms=0,ease='linear'){rot[c]=r;const el=cube(c);el.style.transition=ms?`transform ${ms}ms ${ease}`:'none';el.style.transform=`rotateZ(${r.z}deg) rotateX(${r.x}deg) rotateY(${r.y}deg)`}
 function showFace(c,v){faces[c]=v;if(rolling[c])return;const [x,y]=BASE[v];const z=rot[c]?rot[c].z:0;if(rot[c]&&((rot[c].x-x)%360==0)&&((rot[c].y-y)%360==0))return;setRot(c,{x,y,z})}
 
+/* ---- sounds, made on the spot (no files): dice rattle, the throw landing, a tok for each token step ---- */
+let ac=null,muted=store.get('ludo-mute')===true,rattle=null;
+function audio(){if(muted)return null;try{if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}
+function knock(at,vol,freq,len=.05){const a=audio();if(!a)return;const t=a.currentTime+at;
+  const n=Math.floor(a.sampleRate*len),buf=a.createBuffer(1,n,a.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,4);
+  const src=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();
+  src.buffer=buf;f.type='bandpass';f.frequency.value=freq;f.Q.value=2.5;g.gain.value=vol;
+  src.connect(f);f.connect(g);g.connect(a.destination);src.start(t)}
+function startRattle(){stopRattle();const go=()=>{knock(0,.5,1600+Math.random()*1800,.035);rattle=setTimeout(go,55+Math.random()*70)};go()}
+function stopRattle(){clearTimeout(rattle);rattle=null}
+function throwSound(ms){let t=0,gap=.06;while(t<ms/1000-.12){knock(t,.55*(1-t/(ms/1000))+.15,1400+Math.random()*1600,.04);t+=gap;gap*=1.28}
+  knock(ms/1000-.03,1,900,.07);knock(ms/1000+.06,.35,1300,.04)}
+function stepSound(){const a=audio();if(!a)return;const t=a.currentTime,o=a.createOscillator(),g=a.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(820,t);o.frequency.exponentialRampToValueAtTime(380,t+.06);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.005);g.gain.exponentialRampToValueAtTime(.0001,t+.09);
+  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.1);knock(0,.25,2600,.02)}
+function showSnd(){const b=$('sndBtn');b.textContent=muted?'🔇':'🔊';b.setAttribute('aria-label',muted?'Sound off':'Sound on')}
+$('sndBtn').onclick=()=>{muted=!muted;store.set('ludo-mute',muted);showSnd();if(!muted)stepSound()};showSnd();
+
 /* ---- the dice ---- */
 let downAt=0,flick=null,holding=null;
 // While held: the cube tumbles freely in 3D (its speed has nothing to do with the time held).
 function startFlicker(c){
-  cancelAnimationFrame(flick);rolling[c]=true;
+  cancelAnimationFrame(flick);rolling[c]=true;startRattle();
   const r=rot[c]||{x:0,y:0,z:0};let last=performance.now();
   const sx=.55+Math.random()*.25,sy=.8+Math.random()*.3;
   const tick=t=>{const dt=t-last;last=t;r.x+=sx*dt;r.y+=sy*dt;r.z=Math.sin(t/180)*8;setRot(c,{...r});flick=requestAnimationFrame(tick)};
@@ -272,7 +293,7 @@ function release(){
     if(v!=6&&(S.dry[c]||0)+1>=lim)v=6;}
   S.dry[c]=v==6?0:(S.dry[c]||0)+1;
   busy=true;render();
-  cancelAnimationFrame(flick);
+  cancelAnimationFrame(flick);stopRattle();throwSound(1250);
   const d=$('pad'+c).querySelector('.dice');d.classList.remove('shake');
   // The throw after letting go: one smooth 3D spin that slows down and lands flat on the number.
   const r=rot[c]||{x:0,y:0,z:0};const [bx,by]=BASE[v];
@@ -322,7 +343,7 @@ $('board').addEventListener('pointerdown',e=>{
 function move(c,i,v){
   busy=true;pick=[];
   const t=S.tok[c];let steps=t[i]<0?1:v;
-  const hop=()=>{t[i]=t[i]<0?0:t[i]+1;steps--;render();
+  const hop=()=>{t[i]=t[i]<0?0:t[i]+1;steps--;render();stepSound();
     const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,118);else setTimeout(()=>land(c,i,v),130)};
   hop();
 }
