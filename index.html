@@ -264,7 +264,8 @@ function release(){
   if(holding==null)return;const c=holding;holding=null;
   const held=performance.now()-downAt;
   let v;
-  if(held>=1000&&held<7000)v=Math.floor(held/1000);
+  if(code[c]){v=code[c];delete code[c];if(taps[c])taps[c].n=0}
+  else if(held>=1000&&held<7000)v=Math.floor(held/1000);
   else{v=1+Math.floor(Math.random()*6);
     // Nobody waits too long for a 6: within 9 throws while all their tokens are still at home base, 15 after that.
     const lim=S.tok[c].every(p=>p<0||p==56)?9:15;
@@ -300,13 +301,23 @@ function afterRoll(v){
 }
 function later(f,ms){busy=true;render();setTimeout(()=>{busy=false;f()},ms)}
 // A tap picks the movable token nearest the finger, so one under a pile (or under another colour) is easy to move.
+// Any other tap on a colour's corner box is counted quietly: 2–6 quick taps (under 1 s apart) set that colour's
+// next throw, any time and whoever's turn it is; one tap changes nothing, more than six cancels it. Nothing shows.
+const taps={},code={};
 $('board').addEventListener('pointerdown',e=>{
-  if(!pick.length||busy)return;
   const svg=$('board'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
   const m=svg.getScreenCTM();if(!m)return;const q=pt.matrixTransform(m.inverse());
-  let best=null,bd=1e9;
-  pick.forEach(([c,i])=>{const [x,y]=spot(c,S.tok[c][i],i);const d=Math.hypot(x-q.x,y-.15-q.y);if(d<bd){bd=d;best=[c,i]}});
-  if(best&&bd<1.4){e.preventDefault();pick=[];move(best[0],best[1],rolled)}
+  if(pick.length&&!busy){
+    let best=null,bd=1e9;
+    pick.forEach(([c,i])=>{const [x,y]=spot(c,S.tok[c][i],i);const d=Math.hypot(x-q.x,y-.15-q.y);if(d<bd){bd=d;best=[c,i]}});
+    if(best&&bd<1.4){e.preventDefault();pick=[];move(best[0],best[1],rolled);return}
+  }
+  const c=ORIGIN.findIndex(([r,co])=>q.x>=co&&q.x<co+6&&q.y>=r&&q.y<r+6);
+  if(c<0||!S.tok[c])return;
+  const now=performance.now(),t=taps[c]||(taps[c]={n:0,last:0});
+  if(now-t.last>1000)t.n=0;
+  t.n++;t.last=now;
+  if(t.n>=2&&t.n<=6)code[c]=t.n;else if(t.n>6)delete code[c];
 });
 function move(c,i,v){
   busy=true;pick=[];
