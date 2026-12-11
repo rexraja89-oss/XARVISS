@@ -79,8 +79,16 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         val pkg = event.packageName?.toString() ?: return
         when (event.eventType) {
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
-                val cb = HandsBridge.notification ?: return
                 val n = event.parcelableData as? android.app.Notification ?: return
+                // Call Keeper: incoming-call notifications are "ongoing", so they go there before the filter below.
+                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_APPS) runCatching {
+                    val e = n.extras
+                    com.xarvis.ai.calls.CallKeeper.onNotice(
+                        this, pkg, e.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty(),
+                        e.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty(), n.category,
+                    )
+                }
+                val cb = HandsBridge.notification ?: return
                 val skip = android.app.Notification.FLAG_ONGOING_EVENT or android.app.Notification.FLAG_GROUP_SUMMARY or
                     android.app.Notification.FLAG_FOREGROUND_SERVICE
                 if (n.flags and skip != 0) return

@@ -341,6 +341,11 @@
             android:name=".remind.ProactiveReceiver"
             android:exported="false" />
 
+        <!-- Call Keeper: the "Stop alarm" button of the wake alarm. -->
+        <receiver
+            android:name=".calls.CallKeeper$StopReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".service.BootReceiver"
             android:exported="true">

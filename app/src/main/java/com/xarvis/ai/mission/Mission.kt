@@ -43,7 +43,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, LIST }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, LIST, CALLS }
 
     companion object {
         const val MAX_STEPS = 80
@@ -162,6 +162,11 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                         "picture", "photo", "screenshot" -> s(Kind.UPLOAD, if (what == "screenshot") "screenshot" else "picture", nth.toString())
                         else -> null
                     }
+                }
+                // Call Keeper from a mission (11 Dec 2026): "calls log", "calls answer Test", "calls from Mum, Sara", "calls off", "calls status"
+                "calls" -> Regex("""^(log|status|off|messages|answer|from)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
+                    val op = it.groupValues[1].lowercase(); val arg = it.groupValues[2].trim()
+                    if ((op == "answer" || op == "from") && arg.isEmpty()) null else s(Kind.CALLS, op, arg)
                 }
                 "list" -> {
                     // `list videos [N]`: names, sizes and dates only, so Claude can pick the right file to upload

@@ -67,3 +67,4 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 | `docs/notes/26-photos-linking.md` | Photos and linking phones |
 | `docs/notes/27-lessons-learned.md` | **Things learned the hard way** — skim before risky changes (installs, permissions) |
 | `docs/notes/28-architecture.md`, `29-cloud-brain.md`, `30-roadmap.md` | Architecture, cloud brain chain, Rex's roadmap / bucket list |
+| `docs/notes/31-call-keeper.md` | Call Keeper: XARVIS answers a named person's 3rd call in 10 min, talks, takes a message or wakes Rex |

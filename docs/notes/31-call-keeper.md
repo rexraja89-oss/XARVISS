@@ -1,0 +1,16 @@
+# Call Keeper — XARVIS answers family calls (11 Dec 2026)
+
+**Why:** Rex asked for XARVIS to pick up when a person he names calls a 3rd time within 10 minutes while the phone is on silent, talk with them like a real assistant, and wake him only if it matters. (Background and the people's names are in the private bridge repo / on the phone only.)
+
+**What it does** (`calls/CallKeeper.kt`, pure rules in `calls/KeeperLogic.kt`, `KeeperLogicTest`):
+- Off by default. Chat: "answer calls from <name> and <name>" (optionally `Name=address`, how XARVIS addresses them), "stop answering calls", "call keeper", "call messages". Names only in prefs `callkeeper` on the phone — never in this repo.
+- Built-in Hands (full build) passes every notification from imo / WhatsApp / the dialer to `CallKeeper.onNotice` **before** Board's filter (incoming-call notifications are ONGOING, Board skips those). `KeeperLogic.ring` decides incoming vs missed vs not-a-ring (own outgoing "Calling…", ongoing timers), whole-word name match.
+- `Counter`: separate rings per person within 10 min (events < 40 s apart are the same ring). 3rd ring → wait 6 s (Rex may pick up) → `converse`.
+- Answer: `Hands.pressAnywhere("Answer","Accept",…)` (swipes Samsung's circle when a click doesn't take); speaker: "Speaker"/"Speakerphone"/"Handsfree"… + `isSpeakerphoneOn`.
+- Speak: own TextToSpeech, hi-IN, `USAGE_ASSISTANCE_ACCESSIBILITY` at full volume, Devanagari text, through the loudspeaker → the call's microphone carries it. Greeting introduces itself as Rex's assistant XARVIS.
+- Listen: `AudioRecord(MIC)` 16 kHz until 1.3 s quiet (≤10 s). Android lets an **accessibility service** capture alongside a call (developer.android.com/media/platform/sharing-audio-input); `isClientSilenced` is logged to prove it on the phone.
+- Understand: WAV → Gemini (`CloudLlm.chatWithImage`, mime audio/wav) with `KeeperLogic.systemPrompt` → JSON {say, intent talk|message|emergency|bye, message}. ≤4 turns.
+- Outcomes: message/bye → hang up, prefs "messages" + notification. Emergency, two unheard turns, no brain, Hands off, any exception → `wakeRex`: alarm sound on USAGE_ALARM at max volume (plays on silent; DND is never touched), vibration, ongoing notification "Stop alarm" (`CallKeeper$StopReceiver`), auto-stop after 5 min. **When in doubt, wake Rex.**
+- Mission/live steps (QUIET): `calls log` (last 40 lines), `calls answer <name>` (answer what's ringing now, as a test), `calls from …`, `calls off`, `calls status`, `calls messages`.
+
+**Not proven yet:** Answer/Speaker labels in imo and WhatsApp, whether accessibility-stream TTS reaches the caller, whether the mic is silenced during each app's call, echo. First test: someone calls the S22; Claude sends `calls answer Test` and reads `calls log`. Samsung's own "Call assist" (Galaxy AI) exists in Settings too — compare.

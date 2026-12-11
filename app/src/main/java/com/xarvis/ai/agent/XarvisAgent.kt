@@ -339,6 +339,7 @@ class XarvisAgent(
         val response =
             Emergency.detect(message, countryIso())?.let { run(listOf(it)) }
                 ?: RemindCommands.parse(message)?.let { run(listOf(it)) }
+                ?: com.xarvis.ai.calls.KeeperLogic.parseCommand(message)?.let { Reply(com.xarvis.ai.calls.CallKeeper.handle(appContext, it)) }
                 ?: HealthCommands.parse(message)?.let { run(listOf(it)) }
                 ?: LinkCommands.parse(message, link.pairingInProgress)?.let { run(listOf(it)) }
                 ?: GuardCommands.parse(message)?.let { run(listOf(Step.Guard(it))) }

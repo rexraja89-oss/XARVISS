@@ -1,0 +1,121 @@
+package com.xarvis.ai.calls
+
+import org.json.JSONObject
+
+/**
+ * The pure part of the Call Keeper (11 Dec 2026): when one of the people Rex names calls a third time within ten
+ * minutes (imo, WhatsApp or a normal call) and nobody picks up, XARVIS answers, talks with them in Hindustani, and
+ * either takes a message or wakes Rex with an alarm. Names live only in the phone's prefs, never in the repo.
+ */
+object KeeperLogic {
+
+    /** One ring (or a missed call) from someone Rex watches. */
+    data class Ring(val app: String, val name: String, val missed: Boolean)
+
+    val CALL_APPS = mapOf(
+        "com.imo.android.imoim" to "imo", "com.imo.android.imoimbeta" to "imo", "com.imo.android.imoimlite" to "imo",
+        "com.whatsapp" to "WhatsApp", "com.whatsapp.w4b" to "WhatsApp",
+        "com.samsung.android.incallui" to "phone", "com.samsung.android.dialer" to "phone",
+        "com.google.android.dialer" to "phone", "com.android.server.telecom" to "phone", "com.android.dialer" to "phone",
+    )
+
+    private val INCOMING = Regex("""incoming|is calling|calling you|ringing""", RegexOption.IGNORE_CASE)
+    private val MISSED = Regex("""missed""", RegexOption.IGNORE_CASE)
+    private val NOT_RINGING = Regex("""ongoing|outgoing|on hold|dial(l)?ing|calling…|calling\.\.\.|\b\d{1,2}:\d{2}\b""", RegexOption.IGNORE_CASE)
+
+    /** Who is calling, if it's a call notification from a watched person; null otherwise. */
+    fun ring(pkg: String, title: String, text: String, category: String?, watched: List<String>): Ring? {
+        val app = CALL_APPS[pkg] ?: return null
+        val all = "$title $text"
+        val name = matchName(title, watched) ?: matchName(text, watched) ?: return null
+        if (MISSED.containsMatchIn(all)) return Ring(app, name, missed = true)
+        val incoming = INCOMING.containsMatchIn(all) || (category == "call" && !NOT_RINGING.containsMatchIn(all))
+        return if (incoming) Ring(app, name, missed = false) else null
+    }
+
+    /** The watched name found in [s] as a whole word (case ignored), or null. */
+    fun matchName(s: String, watched: List<String>): String? = watched.firstOrNull { n ->
+        n.isNotBlank() && Regex("""(^|[^\p{L}])""" + Regex.escape(n.lowercase()) + """($|[^\p{L}])""").containsMatchIn(s.lowercase())
+    }
+
+    /**
+     * Counts separate rings per person. A ring's notification can arrive several times (updates, then "missed"), so
+     * events closer than [sameRingMs] to the last counted one are the same ring.
+     */
+    class Counter(private val windowMs: Long = 10 * 60_000L, private val sameRingMs: Long = 40_000L) {
+        private val rings = HashMap<String, ArrayList<Long>>()
+
+        /** Records an event; returns how many separate rings this person made in the window (this one included). */
+        fun add(name: String, now: Long): Int {
+            val list = rings.getOrPut(name.lowercase()) { ArrayList() }
+            list.removeAll { now - it > windowMs }
+            if (list.isEmpty() || now - list.last() >= sameRingMs) list += now
+            return list.size
+        }
+
+        fun clear(name: String) { rings.remove(name.lowercase()) }
+    }
+
+    /** What the brain answered for one turn of the call. */
+    data class Turn(val say: String, val intent: String, val message: String)
+
+    /** Reads the brain's JSON (fenced or not); a reply that isn't JSON is spoken as is and treated as "talk". */
+    fun parseTurn(raw: String): Turn {
+        val j = (if (!raw.contains('{')) null else runCatching { JSONObject("{" + raw.substringAfter("{").substringBeforeLast("}") + "}") }.getOrNull())
+            ?: return Turn(raw.trim().take(300), "talk", "")
+        val intent = j.optString("intent").lowercase().trim().let { if (it in INTENTS) it else "talk" }
+        return Turn(j.optString("say").trim(), intent, j.optString("message").trim())
+    }
+
+    private val INTENTS = setOf("talk", "message", "emergency", "bye")
+
+    /** "Mum" → people list entry; "Sara=सारा जी" gives the way XARVIS addresses her. */
+    data class Person(val name: String, val address: String)
+
+    fun people(spec: String): List<Person> = spec.split(Regex("""\s*(?:,|;|\band\b|&)\s*""", RegexOption.IGNORE_CASE))
+        .map { it.trim() }.filter { it.isNotEmpty() }
+        .map { p -> val n = p.substringBefore("=").trim(); Person(n, p.substringAfter("=", n).trim().ifEmpty { n }) }
+        .filter { it.name.isNotEmpty() }
+        .distinctBy { it.name.lowercase() }
+
+    sealed interface Cmd {
+        data class Watch(val spec: String) : Cmd
+        data object Off : Cmd
+        data object Status : Cmd
+        data object Messages : Cmd
+    }
+
+    /** "answer calls from Sara and Mum", "stop answering calls", "call keeper", "call messages". */
+    fun parseCommand(message: String): Cmd? {
+        val m = message.trim().trimEnd('.', '!', '?')
+        Regex("""^(?:xarvis[, ]+)?(?:please\s+)?(?:answer|pick up|receive|keep)\s+(?:the\s+)?calls?\s+(?:from|of|for)\s+(.+)$""", RegexOption.IGNORE_CASE)
+            .find(m)?.let { return Cmd.Watch(it.groupValues[1]) }
+        if (Regex("""^(?:stop|don'?t|do not)\s+(?:answering|picking up|answer)\s+(?:my\s+)?calls?|^call keeper\s+off$""", RegexOption.IGNORE_CASE).containsMatchIn(m)) return Cmd.Off
+        if (Regex("""^(?:call keeper|who(?:se)? calls? do you answer|call keeper status)$""", RegexOption.IGNORE_CASE).matches(m)) return Cmd.Status
+        if (Regex("""^(?:call|caller|phone)\s+messages?$|^(?:any\s+)?messages? from (?:the\s+)?calls?$""", RegexOption.IGNORE_CASE).matches(m)) return Cmd.Messages
+        return null
+    }
+
+    /** The opening words, in Devanagari for the Hindi voice. */
+    fun greeting(address: String): String =
+        "अस्सलाम-ओ-अलैकुम $address। मैं रेक्स का असिस्टेंट ज़ार्विस बोल रहा हूँ। रेक्स अभी आराम कर रहे हैं और उनका फ़ोन साइलेंट पर है। " +
+            "क्या कोई इमरजेंसी है? या आप उनके लिए कोई मैसेज छोड़ना चाहेंगी? मैं उन्हें बता दूँगा।"
+
+    const val WAKING = "ठीक है, मैं अभी रेक्स को इमरजेंसी अलार्म से जगा रहा हूँ। वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
+    const val UNHEARD = "माफ़ कीजिए, मैं आपकी आवाज़ ठीक से नहीं सुन पाया। मैं अभी रेक्स को जगा देता हूँ, वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
+
+    /** The brain's instructions for one call. */
+    fun systemPrompt(name: String, address: String): String = """
+You are XARVIS, Rex's personal AI assistant, answering a phone call for him because he is asleep and his phone is on silent.
+The caller is "$name" — someone very close to Rex (family). Address her as "$address". She has called several times, so she may be worried.
+Speak natural, warm, respectful Hindustani (Hindi-Urdu as spoken at home), written in Devanagari script. At most two short sentences.
+Your job: find out whether it is an emergency, or take her message for Rex. Be calm and reassuring.
+Reply with JSON only: {"say": "...", "intent": "talk|message|emergency|bye", "message": "her message for Rex, in simple English, or empty"}
+- intent "emergency": she says it is urgent or an emergency, someone is ill, hurt, in hospital, an accident, she is scared, or she insists Rex must be woken. Then "say" tells her you are waking him now and he will call her right away.
+- intent "message": you have her message; "say" repeats it in a few words, promises to tell Rex as soon as he wakes, and says goodbye (Allah Hafiz).
+- intent "bye": she wants to end the call; say goodbye kindly.
+- intent "talk": anything else, e.g. ask again kindly if you could not hear or understand.
+If the audio is silent or unclear twice, choose "emergency" — when in doubt, wake Rex.
+Never share Rex's private information, never promise anything except passing the message or waking him.
+""".trim()
+}
