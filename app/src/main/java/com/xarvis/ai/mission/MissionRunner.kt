@@ -28,6 +28,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         suspend fun keep(name: String, value: String): String = throw IllegalStateException("keys can't be kept here")
         /** Sends the phone's newest recording/video/picture to the bridge repo; a line saying where it went. */
         suspend fun upload(what: String, nth: Int = 1): String = throw IllegalStateException("uploads aren't possible here")
+        suspend fun uploadNamed(what: String, part: String): String = throw IllegalStateException("uploads aren't possible here")
+        suspend fun listMedia(what: String, n: Int): String = throw IllegalStateException("listing isn't possible here")
     }
 
     data class Look(val n: Int, val afterStep: Int, val title: String, val jpeg: ByteArray?, val text: String)
@@ -169,7 +171,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             io.pause(SETTLE_MS)
             Outcome(ok, if (ok) "swiped from ${pct(x.toString())}, ${pct(y.toString())} to ${pct(x2.toString())}, ${pct(y2.toString())}" else "this phone can't swipe")
         }
-        Mission.Kind.UPLOAD -> Outcome(true, io.upload(step.arg, step.arg2.toIntOrNull() ?: 1))
+        Mission.Kind.UPLOAD -> Outcome(true, if (step.arg2.startsWith("name:")) io.uploadNamed(step.arg, step.arg2.removePrefix("name:"))
+            else io.upload(step.arg, step.arg2.toIntOrNull() ?: 1))
+        Mission.Kind.LIST -> Outcome(true, io.listMedia(step.arg, step.arg2.toIntOrNull() ?: 15))
         Mission.Kind.KEY -> {
             phone.key(step.arg)
             io.pause(KEY_SETTLE_MS)
@@ -298,7 +302,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
 
     companion object {
         const val MAX_MS = 15 * 60_000L
-        private val QUIET = setOf(Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT)
+        private val QUIET = setOf(Mission.Kind.LIST, Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT)
         const val TAP_WAIT_MS = 8_000L
         /** A `try` or `if` tap: the label is probably there or not at all, so don't wait long. */
         const val TRY_WAIT_MS = 3_000L

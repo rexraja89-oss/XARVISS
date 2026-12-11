@@ -238,6 +238,9 @@ object MissionBridge {
             withContext(Dispatchers.IO) { saveFromRepo(c, gh ?: throw IllegalStateException("no bridge repo"), path) }
         override suspend fun upload(what: String, nth: Int): String =
             withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, nth) }
+        override suspend fun uploadNamed(what: String, part: String): String =
+            withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, named = part) }
+        override suspend fun listMedia(what: String, n: Int): String = withContext(Dispatchers.IO) { MediaUpload.list(c, what, n) }
     }
 
     // ---- the live line (LiveLine) ----

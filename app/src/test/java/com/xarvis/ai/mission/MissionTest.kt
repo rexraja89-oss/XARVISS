@@ -267,6 +267,26 @@ class MissionTest {
         assertTrue(r.lines[1].contains("uploaded the newest recording #2"))
     }
 
+    @Test fun uploadsOneFileByNameAndListsWithoutUploading() = runBlocking {
+        val m = Mission.parse("list videos\nlist screen recordings 5\nupload video named Rag_doll_falling\nupload the picture called \"cover art\"\nlist my bank\nupload video 3")
+        assertEquals(listOf("line 5: I don't understand \"list my bank\""), m.problems)
+        assertEquals(Mission.Kind.LIST, m.steps[0].kind); assertEquals("video", m.steps[0].arg); assertEquals("15", m.steps[0].arg2)
+        assertEquals("recording", m.steps[1].arg); assertEquals("5", m.steps[1].arg2)
+        assertEquals(Mission.Kind.UPLOAD, m.steps[2].kind); assertEquals("video", m.steps[2].arg); assertEquals("name:Rag_doll_falling", m.steps[2].arg2)
+        assertEquals("picture", m.steps[3].arg); assertEquals("name:cover art", m.steps[3].arg2)
+        assertEquals("3", m.steps[4].arg2)
+        val calls = ArrayList<String>()
+        val phone = Phone(mapOf("home" to PhoneAgent.Screen("x", emptyList(), 1080, 2316)), "home")
+        val io = object : MissionRunner.Io by Clock() {
+            override suspend fun upload(what: String, nth: Int): String { calls += "nth $what $nth"; return "ok" }
+            override suspend fun uploadNamed(what: String, part: String): String { calls += "named $what $part"; return "ok" }
+            override suspend fun listMedia(what: String, n: Int): String { calls += "list $what $n"; return "1. a.mp4" }
+        }
+        val r = MissionRunner(phone, io).run(Mission.parse("list videos 3\nupload video named Rag\nupload video 2"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(listOf("list video 3", "named video Rag", "nth video 2"), calls)
+    }
+
     @Test fun dragsAnIconOntoTheHomeScreen() = runBlocking {
         val m = Mission.parse("drag King Ludo to 50% 60%\ndrag nowhere")
         assertEquals(listOf("line 2: I don't understand \"drag nowhere\""), m.problems)

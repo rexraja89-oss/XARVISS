@@ -43,7 +43,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, LIST }
 
     companion object {
         const val MAX_STEPS = 80
@@ -147,6 +147,12 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                     else -> swipe(rest)?.let { (a, b) -> s(Kind.SWIPE, a, b) }
                 }
                 "upload" -> {
+                    // `upload video named Rag_doll` — one exact file, picked by part of its name (11 Dec 2026)
+                    val named = Regex("""^(?:the\s+)?(recording|screen recording|video|picture|photo|screenshot)\s+(?:named|called)\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest)
+                    if (named != null) {
+                        val kind = when (val k = named.groupValues[1].lowercase()) { "screen recording" -> "recording"; "photo" -> "picture"; else -> k }
+                        return s(Kind.UPLOAD, kind, "name:" + unquote(named.groupValues[2].trim()))
+                    }
                     val num = Regex("""\s+(\d{1,2})$""").find(rest)
                     val nth = (num?.groupValues?.get(1)?.toIntOrNull() ?: 1).coerceAtLeast(1)
                     val words = (if (num != null) rest.substring(0, num.range.first) else rest)
@@ -155,6 +161,14 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                         "video" -> s(Kind.UPLOAD, "video", nth.toString())
                         "picture", "photo", "screenshot" -> s(Kind.UPLOAD, if (what == "screenshot") "screenshot" else "picture", nth.toString())
                         else -> null
+                    }
+                }
+                "list" -> {
+                    // `list videos [N]`: names, sizes and dates only, so Claude can pick the right file to upload
+                    val m = Regex("""^(?:the\s+)?(?:newest\s+|latest\s+)?(recordings|screen recordings|videos|pictures|photos|screenshots)(?:\s+(\d{1,2}))?$""", RegexOption.IGNORE_CASE).find(rest)
+                    m?.let {
+                        val kind = when (val k = it.groupValues[1].lowercase()) { "screen recordings", "recordings" -> "recording"; "photos", "pictures" -> "picture"; else -> k.removeSuffix("s") }
+                        s(Kind.LIST, kind, ((it.groupValues[2].toIntOrNull() ?: 15).coerceIn(1, 50)).toString())
                     }
                 }
                 in KEYS -> if (rest.isBlank()) s(Kind.KEY, verb) else null
