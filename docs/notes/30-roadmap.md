@@ -12,3 +12,5 @@ Earlier:
 
 1. Reach devices away from home Wi-Fi (Tailscale; Rex must create the account himself).
 2. A Windows laptop companion that joins the linked devices.
+
+- **XARVIS Reach (idea, 11 Dec 2026, Rex: "a small software with hands and one side relay control so I can run you in any other device… and it can not control back"; "discuss later").** Proposed: ~3 MB Android app = Accessibility hands + live-line listener only (own Ably channel and own AES key per device, commands sealed with it); no viewer, no command sending, not linked to Rex's phones, never gets brain/Gmail keys. Same MissionRunner safety rules, red "Claude is controlling this device · STOP" banner. Pairing: the device shows a QR, XARVIS on the S22 scans it and writes `live/<name>.json` into the bridge repo (keys never in chat). Android only (no iPhone); Windows later maybe. Open questions for Rex: whose devices, Android-only vs PC, QR pairing OK, name.
