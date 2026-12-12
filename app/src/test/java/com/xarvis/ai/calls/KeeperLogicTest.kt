@@ -166,6 +166,14 @@ class KeeperLogicTest {
         assertNull(KeeperLogic.replyBox(els))
         assertNull(KeeperLogic.textCallButton(KeeperLogic.elements("""{"els":[{"t":"Send message","c":true}]}""")))
         assertTrue(KeeperLogic.elements("not json").isEmpty())
+        // After "Bixby text call" is pressed, its own circle in the middle picks the call up (12 Dec test 8).
+        val bixby = KeeperLogic.elements("""{"els":[{"t":"Incoming call","c":true,"x":602,"y":162},
+            {"t":"The call will be answered automatically to ask the reason for the call. You can ","c":false,"x":540,"y":1505},
+            {"t":"Bixby text call, Drag right with two fingers to answer call.","c":true,"x":541,"y":1901},
+            {"t":"Swipe to continue","c":false,"x":540,"y":2057}]}""")
+        assertEquals(541, KeeperLogic.answerCircle(bixby)?.x)
+        assertNull(KeeperLogic.textCallButton(bixby)) // not the plain button any more
+        assertNull(KeeperLogic.answerCircle(KeeperLogic.elements("""{"els":[{"t":"Decline, Drag left with two fingers to decline call.","c":true}]}""")))
     }
 
     @Test fun readsTheCallersWordsOffTheTextCallScreen() {

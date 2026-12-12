@@ -182,8 +182,16 @@ object KeeperLogic {
     /** The ringing screen's "Bixby text call" button. */
     fun textCallButton(els: List<El>): El? = els.firstOrNull { it.c && TEXT_CALL.matches(it.t.trim()) }
 
-    /** The green answer circle ("Answer, Drag right with two fingers to answer call."), not Decline. */
-    fun answerCircle(els: List<El>): El? = els.firstOrNull { it.c && isAnswerAction(it.t.substringBefore(',')) }
+    private val TO_ANSWER = Regex("""\bto answer (the )?call\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The circle that picks the call up: the green one ("Answer, Drag right with two fingers to answer call.") or,
+     * once Bixby text call is chosen, Bixby's own in the middle ("Bixby text call, Drag right with two fingers to
+     * answer call." over "Swipe to continue", 12 Dec test 8) — never Decline.
+     */
+    fun answerCircle(els: List<El>): El? = els.firstOrNull {
+        it.c && (isAnswerAction(it.t.substringBefore(',')) || TO_ANSWER.containsMatchIn(it.t)) && !Regex("decline|reject", RegexOption.IGNORE_CASE).containsMatchIn(it.t)
+    }
 
     /** The box Bixby text call takes a typed reply in (the lowest one on screen). */
     fun replyBox(els: List<El>): El? = els.lastOrNull { it.e }

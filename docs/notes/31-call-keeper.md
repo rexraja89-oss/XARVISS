@@ -101,3 +101,12 @@ once they stop changing for 2 s; the brain reads them as text (`quickWithAudio` 
 `KeeperLogic.textCallPrompt`: Hindi/Urdu arrives as sound-alike English words) and XARVIS types its reply. No text
 box → hang up and wake Rex. Imo/WhatsApp calls still use XARVIS's own voice (to be tested). The log keeps 80 lines
 and writes a ring line only when it changes (a long ring had written 26 identical lines).
+
+**Eighth phone test (12 Dec, v1.0.473):** pressing "Bixby text call" on the ringing screen worked: the screen then
+says "The call will be answered automatically to ask the reason for the call. You can …" and shows ONE circle in the
+middle — "Bixby text call, Drag right with two fingers to answer call." (541,1901 on 1080×2316) over "Swipe to
+continue" (Decline is gone). XARVIS only knew "Answer, …" circles, so it didn't swipe; the fallback drags at 22% hit
+nothing and Rex's alarm went off while it still rang. Since v1.0.474 `KeeperLogic.answerCircle` also takes any
+clickable "… to answer call" label (never decline/reject), and after the press XARVIS swipes that circle to the right
+(as its label says), then up if needed; the text box gets 12 s to appear; the screen is logged after the greeting and
+when no words come.

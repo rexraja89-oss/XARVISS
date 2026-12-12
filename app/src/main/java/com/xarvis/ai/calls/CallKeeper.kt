@@ -341,26 +341,29 @@ object CallKeeper {
         if (!ringingScreenInFront(c, hands)) delay(1_000)
         if (!ringingScreenInFront(c, hands)) { log(c, "text call: no ringing call screen in front (${frontPkg(hands)})"); return false }
         log(c, "text call: pressed '${button.t}' (${hands.pressExact(button.t, false)})")
-        if (!waitInCall(c, 3_000)) {
-            // It may want the green circle dragged as well, with Bixby text call now chosen.
+        if (!waitInCall(c, 1_500)) {
+            // 12 Dec test 8: the screen then says "The call will be answered automatically to ask the reason for the
+            // call" and Bixby's own circle, in the middle, wants a swipe ("Swipe to continue").
             val s = hands.screenElements(60)
             log(c, "text call: not picked up yet — screen: ${s.take(2500)}")
-            val circle = KeeperLogic.answerCircle(KeeperLogic.elements(s))
-            if (circle != null && ringingScreenInFront(c, hands) && frontPkg(hands) in KeeperLogic.CALL_SCREENS) {
-                val (w, h) = screenSize(c)
-                hands.gesture("swipe", circle.x.toFloat(), circle.y.toFloat(), w * 0.6f, circle.y - h * 0.25f, 400)
-                log(c, "text call: dragged the green circle at ${circle.x},${circle.y}")
+            val (w, h) = screenSize(c)
+            for ((tx, ty) in listOf(0.92f to -0.12f, 0.5f to -0.3f)) { // to the right (as its label says), then up
+                val circle = KeeperLogic.answerCircle(KeeperLogic.elements(hands.screenElements(60))) ?: break
+                if (inCall(c) || !ringingScreenInFront(c, hands) || frontPkg(hands) !in KeeperLogic.CALL_SCREENS) break
+                hands.gesture("swipe", circle.x.toFloat(), circle.y.toFloat(), w * tx, circle.y + h * ty, 400)
+                log(c, "text call: swiped '${circle.t.substringBefore(',')}' at ${circle.x},${circle.y} towards ${(tx * 100).toInt()}%")
+                if (waitInCall(c, 2_000)) break
             }
-            if (!waitInCall(c, 3_000)) return false
+            if (!waitInCall(c, 1_000)) return false
         }
         lastAnswered = System.currentTimeMillis()
         log(c, "answered: Bixby text call")
-        var box = waitForBox(c, hands, 8_000)
+        var box = waitForBox(c, hands, 12_000)
         if (box == null && inCall(c)) {
-            // Picked up as a plain call: switch it to a text call if the screen offers that.
-            val sw = hands.pressAnywhere(listOf("Bixby text call", "Text call"))
-            log(c, "text call: no text box — switching: ${sw ?: "no such button"}")
-            if (sw != null) box = waitForBox(c, hands, 6_000)
+            // Picked up as a plain call: switch it to a text call if the screen has that button.
+            val sw = KeeperLogic.textCallButton(KeeperLogic.elements(hands.screenElements(120)))
+            log(c, "text call: no text box — switching: ${sw?.let { "'${it.t}' (${hands.pressExact(it.t, false)})" } ?: "no such button"}")
+            if (sw != null) box = waitForBox(c, hands, 8_000)
         }
         log(c, "text call screen: ${hands.screenElements(120).take(3000)}")
         if (box == null) {
@@ -390,6 +393,8 @@ object CallKeeper {
         }
         val greeting = KeeperLogic.textGreeting(p.address)
         type(greeting)
+        delay(2_000)
+        log(c, "text call: screen after the greeting: ${hands.screenElements(120).take(2500)}")
         var speaking = KeeperLogic.speakMs(greeting)
         val history = StringBuilder("XARVIS: $greeting\n")
         var unclear = 0
@@ -401,7 +406,7 @@ object CallKeeper {
             }
             if (words == null) {
                 unclear++
-                log(c, "turn $turn: no words from her on screen")
+                log(c, "turn $turn: no words from her on screen: ${hands.screenElements(120).take(2000)}")
                 if (unclear >= 2) {
                     finish(KeeperLogic.TEXT_UNCLEAR)
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered with Bixby text call but couldn't read her words — please call her.")
