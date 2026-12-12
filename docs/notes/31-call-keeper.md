@@ -181,3 +181,20 @@ Built (v1.0.478):
   active recorders' sources after answering ("source 7" = voice communication is what the injector reaches).
 - Live step **`calls shell`**: Shizuku's state; when not allowed it asks (tap "Allow"); when ready, the helper's probe
   (uid, attribution, the 4 rights, PSTN interceptable, VoIP policies ok/error, audio mode).
+- **Setup done on the S22 (12 Dec):** pairing — Wireless debugging → "Pair device with pairing code"; the owner types
+  the code into Shizuku's notification (never XARVIS). Start — Shizuku → **Start**; the Starter screen ("Starting with
+  wireless adb in port …") needs ~10 s: leaving it after 4 s left Shizuku not running, a 12-s wait gave "Shizuku is
+  running, Version 13.5, adb". `calls shell` made Shizuku ask; Allow was tapped on the phone. Live-line lesson: after
+  `scroll down` the settings list is still moving — `tapxy` hit "Disable adb authorisation timeout" (on, then off
+  again); open pages by their label instead. **After every reboot:** Wi-Fi on → Shizuku → Start (the pairing stays).
+- **First probe (v1.0.478):** uid 2000, speaks as shell, all 4 rights yes, PSTN interceptable yes; the app-call line
+  failed: "Cannot create injection AudioTrack" / "Cannot create extraction AudioRecord". Cause (AOSP android13-release
+  source): the VoIP builders make `new AudioPolicy.Builder(null)`; `policyReadyToUse()` then checks
+  MODIFY_AUDIO_ROUTING / CALL_AUDIO_INTERCEPTION through ActivityManager for **Binder.getCallingUid()** — inside the
+  helper's onTransact that is XARVIS's app. Fix (v1.0.479): `Binder.clearCallingIdentity()` around every helper call.
+  Also, those builders register the policy *before* making the track, so a failure leaves it registered (it only
+  routes once its own track/recorder starts, so nothing was disturbed) — now a VoIP failure ends the helper right after
+  the reply (`leftPolicy` → `endSoon`; ShellLink rebinds a fresh one), and the probe skips the app-call test when the
+  audio mode isn't normal (someone is in a call). AudioTrack/AudioRecord name their owner from
+  `ActivityThread.currentOpPackageName()` / `AttributionSource.myAttributionSource()` (uid-based → com.android.shell),
+  not from the caller, so only the policy check needed the cleared identity.

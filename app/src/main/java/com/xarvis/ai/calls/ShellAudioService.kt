@@ -25,6 +25,10 @@ import kotlin.system.exitProcess
  *    the app's call sound instead of the earpiece — opened before the call is picked up, so the app's mic starts on it.
  * A plain Binder (no AIDL); [ShellLink] holds the matching client. Nothing here may touch XARVIS's app objects: this
  * process has only the framework, our classes, and the shell user's rights.
+ *
+ * Every call runs with the caller's identity cleared: Android 13's app-call builders make an AudioPolicy with no
+ * Context, which checks its rights against Binder.getCallingUid() — inside a call from XARVIS that is XARVIS's app,
+ * which lacks them ("Cannot create injection AudioTrack", seen on the S22 on 12 Dec). Cleared, it is this process.
  */
 class ShellAudioService() : Binder() {
 
@@ -78,6 +82,13 @@ class ShellAudioService() : Binder() {
     @Volatile private var lineMode = 0
     private val heard = java.io.ByteArrayOutputStream()
 
+    /**
+     * Android registers an app-call policy before it makes the track or recorder; when that step fails the policy stays
+     * registered (it would catch app calls' sound with nobody listening). It goes when this process does, so a failure
+     * ends the process right after the reply and XARVIS's next call starts a fresh helper.
+     */
+    @Volatile private var leftPolicy = false
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code == DESTROY) {
             runCatching { closeLine() }
@@ -95,21 +106,37 @@ class ShellAudioService() : Binder() {
             return true
         }
         val answer = try {
-            when (code) {
-                PROBE -> probe()
-                OPEN -> open(data.readInt(), data.readInt())
-                SPEAK -> speak(data.createByteArray() ?: ByteArray(0))
-                CLOSE -> closeLine()
-                ANSWER -> answerCall()
-                else -> endCall()
+            // Speak as this process (the shell user), not as XARVIS's app that called — see the class comment.
+            val caller = Binder.clearCallingIdentity()
+            try {
+                when (code) {
+                    PROBE -> probe()
+                    OPEN -> open(data.readInt(), data.readInt())
+                    SPEAK -> speak(data.createByteArray() ?: ByteArray(0))
+                    CLOSE -> closeLine()
+                    ANSWER -> answerCall()
+                    else -> endCall()
+                }
+            } finally {
+                Binder.restoreCallingIdentity(caller)
             }
         } catch (t: Throwable) {
             Log.w(TAG, "call $code failed", t)
             "error: ${why(t)}"
         }
         reply?.writeNoException()
-        reply?.writeString(answer)
+        reply?.writeString(if (leftPolicy) "$answer (helper restarts to drop a half-made app-call line)" else answer)
+        if (leftPolicy) endSoon()
         return true
+    }
+
+    /** Ends this process a moment after the reply has gone (see [leftPolicy]). */
+    private fun endSoon() {
+        Thread({
+            runCatching { closeLine() }
+            Thread.sleep(300)
+            Process.killProcess(Process.myPid())
+        }, "xarvis-call-line-end").apply { isDaemon = true; start() }
     }
 
     /** A failure in words (reflection wraps the real one). */
@@ -125,11 +152,16 @@ class ShellAudioService() : Binder() {
             "$it ${if (hasRight("android.permission.$it")) "yes" else "no"}"
         }
         val pstn = runCatching { audioCall("isPstnCallAudioInterceptable") as Boolean }.fold({ if (it) "yes" else "no" }, { "? (${why(it)})" })
-        // An app-call line can be tried with no call: the loop-back policies register (that's the permission check) and go.
-        val voipOut = runCatching { injectTrack(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
-        val voipIn = runCatching { extractRecord(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
+        // An app-call line can be tried with no call: the loop-back policies register (that's the permission check) and
+        // go. Never during a call (mode not normal): a policy steers app calls' sound while it is registered.
+        val mode = runCatching { audioCall("getMode") as Int }.getOrDefault(-1)
+        val voip = if (mode != 0) "not tried now — a call is on (audio mode $mode)" else {
+            val voipOut = runCatching { injectTrack(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
+            val voipIn = runCatching { extractRecord(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
+            "voice in $voipOut, sound out $voipIn"
+        }
         return "🔌 Call line helper: uid ${Process.myUid()}, pid ${Process.myPid()}, speaks as $identity. Rights: $rights. " +
-            "Phone-call line (PSTN): $pstn. App-call line: voice in $voipOut, sound out $voipIn. Audio mode now ${runCatching { audioCall("getMode") }.getOrNull()}."
+            "Phone-call line (PSTN): $pstn. App-call line: $voip. Audio mode now $mode."
     }
 
     private fun hasRight(permission: String): Boolean = runCatching {
@@ -169,7 +201,7 @@ class ShellAudioService() : Binder() {
         val b = AudioTrack.Builder().setAudioAttributes(attrs.build()).setAudioFormat(format(rate, true))
             .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min, rate / 2)) // ≥ 250 ms
         AudioTrack.Builder::class.java.getMethod("setCallRedirectionMode", Int::class.javaPrimitiveType).invoke(b, mode)
-        val t = b.build()
+        val t = try { b.build() } catch (e: UnsupportedOperationException) { if (mode == VOIP) leftPolicy = true; throw e }
         if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("the call's track didn't start") }
         return t
     }
@@ -181,7 +213,7 @@ class ShellAudioService() : Binder() {
         val b = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
             .setAudioFormat(format(rate, false)).setBufferSizeInBytes(min * 4)
         AudioRecord.Builder::class.java.getMethod("setCallRedirectionMode", Int::class.javaPrimitiveType).invoke(b, mode)
-        val r = b.build()
+        val r = try { b.build() } catch (e: UnsupportedOperationException) { if (mode == VOIP) leftPolicy = true; throw e }
         if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); throw IllegalStateException("the call's recorder didn't start") }
         return r
     }
