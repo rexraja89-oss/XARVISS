@@ -242,3 +242,23 @@ Built (v1.0.478):
 - **Sound test (`calls way test`, v1.0.483):** एक `MUSIC`, mic on; दो `MUSIC`, mic muted; तीन `MUSIC_CALL`, mic muted;
   चार MODE_CALL_SCREENING + the call-redirection (PSTN) track. Reports "t1".."t4"; each word logs "heard N ms of her
   side, peak P" (whether XARVIS hears the caller that way). The caller says which words came through.
+- **Sound test result (12 Dec, v1.0.483):** एक/दो/तीन never played: "Android routed the track to device type 1 (the
+  earpiece), not the call" — setPreferredDevice(telephony) was accepted, but the flinger report shows the track's
+  control block flagged CBLK_INVALID (0x204) on its first output: AudioTrack's restore onto the new route failed and
+  the track stayed where it was built. चार (MODE_CALL_SCREENING + call-redirection track) played 100% to device 18;
+  the caller heard nothing (as in IN_CALL and call-redirect). Hearing works in every mode (downlink recorder). The
+  flinger report also shows the in-call music output (I/O handle 85, flag 0x10000) with "Frames written: 1005120" at
+  48 kHz ≈ 21 s since boot — Bixby text call's voice, which the caller did hear: that output does reach calls.
+  AOSP's TELEPHONY_TX permission check is only MODIFY_PHONE_STATE (+ CALL_AUDIO_INTERCEPTION with the redirection
+  flag) and the call-redirection track passed it — so the refusal of the explicitly routed media track is likely
+  Samsung's own rule; its reason is in the audio server's log.
+- **v1.0.484:** (1) **phone (SIM) calls are not answered** until `calls way phone on` (pref `phoneLine`): her 3rd call
+  wakes Rex (alarm) instead of XARVIS picking up into silence; app calls still use the line; `calls way test` still
+  runs the sound test. (2) `calls route` — the helper builds media / call-sound tracks, aims them at the telephony
+  device and reads where they land, in normal mode and in MODE_CALL_REDIRECT (no call starts; refused while the audio
+  mode isn't normal), never plays; returns the audio processes' log lines from those seconds and saves it all as a
+  "route-log" report. (3) Reports include **"log"**: `logcat -d -v threadtime --pid=<pid>` for audioserver, the audio
+  HAL service (pidof by name) and the helper only — other apps' lines stay out; `calls dump log <regex>` reads it now.
+  (4) `calls dump apk <package> <regex>`: the helper runs `pm path`, reads the APK's classes*.dex string tables on the
+  phone (`KeeperLogic.dexStrings`) and returns the matching strings — for how Samsung's in-call screen plays Bixby's
+  voice into a call. Nothing is copied off the phone.

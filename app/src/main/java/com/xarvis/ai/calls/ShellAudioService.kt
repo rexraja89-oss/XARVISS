@@ -54,6 +54,7 @@ class ShellAudioService() : Binder() {
         const val END_CALL = 7
         const val DUMP = 8
         const val SET_MODE = 9
+        const val ROUTE_TEST = 10
 
         /** Android's audio modes (AudioManager): a phone call, its screening, its redirection to another device. */
         const val MODE_NORMAL = 0
@@ -62,6 +63,9 @@ class ShellAudioService() : Binder() {
 
         /** Android's reports XARVIS may read through the helper (`dumpsys`): only the audio and call ones. */
         val DUMPABLE = setOf("media.audio_policy", "media.audio_flinger", "audio", "telecom")
+
+        /** The system log's lines from the audio processes only ([audioLog]), read as a report. */
+        const val AUDIO_LOG = "audiolog"
 
         /** Shizuku's "destroy" transaction (16777114 in AIDL terms). */
         const val DESTROY = 16777115
@@ -127,7 +131,7 @@ class ShellAudioService() : Binder() {
             exitProcess(0)
         }
         if (code == IBinder.INTERFACE_TRANSACTION) { reply?.writeString(DESCRIPTOR); return true }
-        if (code !in PROBE..SET_MODE) return super.onTransact(code, data, reply, flags)
+        if (code !in PROBE..ROUTE_TEST) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         if (code == HEAR) {
             val max = data.readInt()
@@ -154,6 +158,7 @@ class ShellAudioService() : Binder() {
                     CLOSE -> closeLine().also { if (modeAsked) setMode(MODE_NORMAL) }
                     ANSWER -> answerCall()
                     SET_MODE -> setMode(data.readInt())
+                    ROUTE_TEST -> routeTest()
                     else -> endCall()
                 }
             } finally {
@@ -210,14 +215,67 @@ class ShellAudioService() : Binder() {
      * call gets its voice into a call where XARVIS's track (12 Dec, test 10) played to the telephony device unheard.
      */
     private fun dump(service: String): ByteArray {
-        require(service in DUMPABLE) { "not a report XARVIS reads: $service" }
-        val p = ProcessBuilder("/system/bin/dumpsys", service).redirectErrorStream(true).start()
-        val out = java.io.ByteArrayOutputStream()
-        val reader = Thread({ runCatching { p.inputStream.use { it.copyTo(out) } } }, "xarvis-dump").apply { isDaemon = true; start() }
-        reader.join(30_000)
-        if (reader.isAlive) p.destroy()
-        val raw = out.toByteArray()
+        val raw = when {
+            service == AUDIO_LOG -> audioLog(0).toByteArray()
+            service.startsWith("apk ") -> apkStrings(service.removePrefix("apk ").trim()).toByteArray()
+            else -> {
+                require(service in DUMPABLE) { "not a report XARVIS reads: $service" }
+                run(listOf("/system/bin/dumpsys", service))
+            }
+        }
         return gzip(if (raw.size > MAX_DUMP) raw.copyOf(MAX_DUMP) else raw)
+    }
+
+    /** Runs a system program as the shell user; what it printed (stdout and stderr), waiting at most [ms]. */
+    private fun run(args: List<String>, ms: Long = 30_000): ByteArray {
+        val p = ProcessBuilder(args).redirectErrorStream(true).start()
+        val out = java.io.ByteArrayOutputStream()
+        val reader = Thread({ runCatching { p.inputStream.use { it.copyTo(out) } } }, "xarvis-run").apply { isDaemon = true; start() }
+        reader.join(ms)
+        if (reader.isAlive) p.destroy()
+        return out.toByteArray()
+    }
+
+    /**
+     * The system log's lines from the processes that decide where sound goes — Android's audio server, the audio HAL —
+     * and from this helper (Android's AudioTrack code logs here why a track couldn't move). 12 Dec, sound test: a track
+     * aimed at the telephony device stayed on the earpiece and Android told the app nothing; its log says why. Lines
+     * since [sinceMs] (epoch ms), or the newest 3000 of each process. Only these processes: other apps' lines stay out.
+     */
+    private fun audioLog(sinceMs: Long): String = buildString {
+        val names = listOf("audioserver", "android.hardware.audio.service", "android.hardware.audio.service_64",
+            "vendor.audio-hal", "vendor.audio-hal-2-0", "android.hardware.audio@2.0-service")
+        val pids = (listOf(Process.myPid().toString()) + names.flatMap { n ->
+            String(run(listOf("/system/bin/pidof", n), 5_000)).trim().split(Regex("\\s+")).filter { it.isNotEmpty() && it.all(Char::isDigit) }
+        }).distinct()
+        for (pid in pids) {
+            val args = arrayListOf("/system/bin/logcat", "-d", "-v", "threadtime", "--pid=$pid")
+            if (sinceMs > 0) { args += "-T"; args += String.format(java.util.Locale.US, "%.3f", sinceMs / 1000.0) } else { args += "-t"; args += "3000" }
+            append("== pid $pid ==\n").append(String(run(args, 15_000)))
+        }
+    }
+
+    /**
+     * "apk <package> <regex>": the strings in an app's code (its DEX files' string tables) that match — read on the
+     * phone, nothing copied off it. For how Samsung's in-call screen gets Bixby's voice into a call.
+     */
+    private fun apkStrings(spec: String): String {
+        val pkg = spec.substringBefore(' ').trim()
+        val re = Regex(spec.substringAfter(' ', "").trim().ifEmpty { "." }, RegexOption.IGNORE_CASE)
+        val paths = String(run(listOf("/system/bin/pm", "path", pkg), 20_000)).lines()
+            .filter { it.startsWith("package:") }.map { it.removePrefix("package:").trim() }
+        if (paths.isEmpty()) return "no app $pkg on this phone"
+        val hits = java.util.TreeSet<String>()
+        var total = 0
+        for (path in paths) java.util.zip.ZipFile(path).use { z ->
+            for (e in z.entries()) {
+                if (!e.name.matches(Regex("classes\\d*\\.dex"))) continue
+                val strings = KeeperLogic.dexStrings(z.getInputStream(e).use { it.readBytes() })
+                total += strings.size
+                strings.filterTo(hits) { it.length < 300 && re.containsMatchIn(it) }
+            }
+        }
+        return "$pkg: ${paths.size} file(s), $total strings, ${hits.size} matching:\n" + hits.take(3000).joinToString("\n")
     }
 
     private fun gzip(b: ByteArray): ByteArray =
@@ -300,6 +358,15 @@ class ShellAudioService() : Binder() {
         return all.firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
     }
 
+    private fun plainTrack(rate: Int, usage: Int): AudioTrack {
+        val attrs = AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format(rate, true))
+            .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min, rate / 2)).build() // ≥ 250 ms
+        if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("the call's track didn't start") }
+        return t
+    }
+
     /**
      * The track for [MUSIC] / [MUSIC_CALL]: aimed at the telephony device before it starts, so Android moves it to the
      * in-call music output (it needs MODIFY_PHONE_STATE, which the shell user has). If Android routes it anywhere else
@@ -307,17 +374,51 @@ class ShellAudioService() : Binder() {
      */
     private fun musicTrack(rate: Int, usage: Int): AudioTrack {
         val dev = telephonyOut() ?: throw IllegalStateException("Android lists no telephony output")
-        val attrs = AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format(rate, true))
-            .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min, rate / 2)).build() // ≥ 250 ms
-        if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("the call's track didn't start") }
+        val t = plainTrack(rate, usage)
         val routed = if (t.setPreferredDevice(dev)) t.routedDevice?.type else null
         if (routed != AudioDeviceInfo.TYPE_TELEPHONY) {
             t.release()
             throw IllegalStateException("Android routed the track to ${routed?.let { "device type $it" } ?: "no device"}, not the call")
         }
         return t
+    }
+
+    /**
+     * "calls route" — where Android puts a track aimed at the telephony device, with no call: usage MEDIA and
+     * VOICE_COMMUNICATION, in the audio mode now and in MODE_CALL_REDIRECT (Android counts it as call audio, so the
+     * in-call music rule applies, and no call starts). Each track is built, aimed, read and released unplayed; then the
+     * audio processes' log lines from those seconds (Android's reason when it refuses). Refuses during a call.
+     */
+    private fun routeTest(): String {
+        val t0 = System.currentTimeMillis()
+        val dev = telephonyOut() ?: return "Android lists no telephony output"
+        val modeNow = audioCall("getMode") as Int
+        if (modeNow != MODE_NORMAL) return "Not now: audio mode $modeNow (a call or ringing). The test runs with the phone idle."
+        val sb = StringBuilder("telephony output: device ${dev.id}\n")
+        fun tryAll(label: String) {
+            for ((name, usage) in listOf("media" to AudioAttributes.USAGE_MEDIA, "call sound" to AudioAttributes.USAGE_VOICE_COMMUNICATION)) {
+                val r = runCatching {
+                    val t = plainTrack(16_000, usage)
+                    try {
+                        val before = t.routedDevice?.let { "type ${it.type} (${it.id})" }
+                        val ok = t.setPreferredDevice(dev)
+                        val after = t.routedDevice?.let { "type ${it.type} (${it.id})" }
+                        "built on $before; aimed: ${if (ok) "accepted" else "refused"}; now on $after"
+                    } finally { t.release() }
+                }.getOrElse { "error ${why(it)}" }
+                sb.append("$label, $name: $r\n")
+            }
+        }
+        tryAll("normal mode")
+        try {
+            sb.append(setMode(MODE_CALL_REDIRECT)).append('\n')
+            tryAll("call-redirect mode")
+        } finally {
+            sb.append(setMode(MODE_NORMAL)).append('\n')
+        }
+        Thread.sleep(300)
+        sb.append("--- audio log ---\n").append(audioLog(t0 - 300).takeLast(400_000))
+        return sb.toString()
     }
 
     /** Opens both directions of the line; what worked comes back in words (one direction may work alone). */

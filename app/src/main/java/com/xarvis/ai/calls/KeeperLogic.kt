@@ -457,6 +457,30 @@ Never share Rex's private information, never promise anything except passing the
     fun gunzip(b: ByteArray): String = java.util.zip.GZIPInputStream(b.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8)
 
     /**
+     * The strings of a DEX file — its string table: class, method and field names and every string constant in the code
+     * (read on the phone, for how Samsung's in-call screen gets Bixby's voice into a call). Empty if it isn't a DEX file.
+     */
+    fun dexStrings(dex: ByteArray): List<String> {
+        if (dex.size < 0x70 || dex[0] != 'd'.code.toByte() || dex[1] != 'e'.code.toByte() || dex[2] != 'x'.code.toByte()) return emptyList()
+        fun u32(at: Int): Int = (dex[at].toInt() and 0xff) or ((dex[at + 1].toInt() and 0xff) shl 8) or
+            ((dex[at + 2].toInt() and 0xff) shl 16) or ((dex[at + 3].toInt() and 0xff) shl 24)
+        val n = u32(56)
+        val idsOff = u32(60)
+        if (n < 0 || idsOff < 0 || idsOff.toLong() + 4L * n > dex.size) return emptyList()
+        val out = ArrayList<String>(n)
+        for (i in 0 until n) {
+            var at = u32(idsOff + 4 * i)
+            if (at < 0 || at >= dex.size) continue
+            while (at < dex.size && (dex[at].toInt() and 0x80) != 0) at++ // the length, a ULEB128
+            at++
+            var end = at
+            while (end < dex.size && dex[end].toInt() != 0) end++
+            if (at <= end) out += String(dex, at, end - at, Charsets.UTF_8)
+        }
+        return out
+    }
+
+    /**
      * The lines of [text] matching [filter] (a regular expression, any case; taken literally if it isn't one), each
      * with [around] lines either side, overlapping stretches merged and gaps marked "--"; at most [max] characters. With
      * no filter, the start of [text].

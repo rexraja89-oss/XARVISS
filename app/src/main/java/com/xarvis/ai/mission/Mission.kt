@@ -167,8 +167,9 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 // "calls voice" (12 Dec: which voice engine speaks Hindi here, tested without a sound),
                 // "calls shell" (12 Dec: Shizuku's state, its "Allow XARVIS?" box when needed, the call line helper's report),
                 // "calls dump policy Telephony" / "calls dumps" / "calls dump 2 incall" (Android's audio reports, now or saved
-                // during a call), "calls way bixby|line" (which way answers first)
-                "calls" -> Regex("""^(log|status|off|messages|answer|from|voice|shell|dumps|dump|way)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
+                // during a call), "calls way bixby|line|phone on" (which way answers first), "calls route" (where Android puts
+                // XARVIS's call voice, tested with no call)
+                "calls" -> Regex("""^(log|status|off|messages|answer|from|voice|shell|dumps|dump|way|route)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
                     val op = it.groupValues[1].lowercase(); val arg = it.groupValues[2].trim()
                     if (op in setOf("answer", "from", "dump", "way") && arg.isEmpty()) null else s(Kind.CALLS, op, arg)
                 }

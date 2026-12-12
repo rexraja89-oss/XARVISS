@@ -127,6 +127,9 @@ object ShellLink {
         call(c, ShellAudioService.DUMP, { it.writeString(service) }) { p -> p.createByteArray()?.let { KeeperLogic.gunzip(it) }.orEmpty() }
             .getOrElse { "error: ${it.message}" }
 
+    /** Where Android routes a track aimed at the telephony device, with no call, and the audio log of it (see the helper). */
+    suspend fun routeTest(c: Context): String = text(call(c, ShellAudioService.ROUTE_TEST, {}) { it.readString() })
+
     /** Asks Android for an audio mode as the shell user ([ShellAudioService.MODE_NORMAL] withdraws it). */
     suspend fun setMode(c: Context, mode: Int): String = text(call(c, ShellAudioService.SET_MODE, { it.writeInt(mode) }) { it.readString() })
 

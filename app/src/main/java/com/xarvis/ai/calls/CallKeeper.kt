@@ -175,6 +175,14 @@ object CallKeeper {
             return
         }
         if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
+        // 12 Dec (four sound tests): nothing XARVIS plays has reached a phone (SIM) call's caller yet — picking up would
+        // give her silence and a hang-up. Until "calls way phone on" (once a test proves the voice), the alarm instead.
+        if (app == "phone" && !prefs(c).getBoolean("phoneLine", false) && way(c) != "test") {
+            log(c, "phone call: XARVIS's voice doesn't reach phone calls yet — waking Rex instead of answering")
+            wakeRex(c, p.name, "${p.name} called $THRESHOLD times (phone call) — please pick up or call her back.")
+            counter.clear(p.name)
+            return
+        }
         val before = hands.screenElements(60)
         log(c, "screen before answering: ${before.take(3000)}")
         // 12 Dec: with Shizuku's shell helper XARVIS has its own line into the call — its Hindi voice goes in, her voice
@@ -352,7 +360,8 @@ object CallKeeper {
         val screening = if (android.os.Build.VERSION.SDK_INT >= 30)
             runCatching { if (c.getSystemService(AudioManager::class.java).isCallScreeningModeSupported) "yes" else "no" }.getOrDefault("?")
         else "?"
-        return "🔌 $s. Android's call-screen audio mode supported: $screening. Answering way: ${way(c)}.\n" + ShellLink.probe(c.applicationContext)
+        val phone = if (prefs(c).getBoolean("phoneLine", false)) "answered on the line" else "not answered (Rex's alarm)"
+        return "🔌 $s. Android's call-screen audio mode supported: $screening. Answering way: ${way(c)}; phone calls: $phone.\n" + ShellLink.probe(c.applicationContext)
     }
 
     /**
@@ -363,8 +372,13 @@ object CallKeeper {
 
     /** "calls way line|linecall|bixby|test" — "bixby" lets a test call show (in the saved reports) how Bixby's voice gets in. */
     fun setWay(c: Context, arg: String): String {
-        val w = arg.trim().lowercase()
-        if (w !in setOf("line", "linecall", "bixby", "test")) return "Answering way is ${way(c)} — say \"calls way line\", \"calls way linecall\", \"calls way bixby\" or \"calls way test\"."
+        val w = arg.trim().lowercase().replace(Regex("\\s+"), " ")
+        if (w == "phone on" || w == "phone off") {
+            prefs(c).edit().putBoolean("phoneLine", w == "phone on").apply()
+            return if (w == "phone on") "Phone (SIM) calls: XARVIS answers them on its own line."
+            else "Phone (SIM) calls: XARVIS doesn't pick up — her 3rd call wakes Rex with the alarm."
+        }
+        if (w !in setOf("line", "linecall", "bixby", "test")) return "Answering way is ${way(c)} — say \"calls way line\", \"calls way linecall\", \"calls way bixby\", \"calls way test\" or \"calls way phone on|off\"."
         prefs(c).edit().putString("way", w).apply()
         return when (w) {
             "bixby" -> "Next calls: Bixby text call first (XARVIS's own line stays ready; reports are saved during the call)."
@@ -400,7 +414,8 @@ object CallKeeper {
     // device, Android said 100% played, the caller heard silence — the reports show which output and mode each sound
     // used, and how Samsung's Bixby text call does it) ----
 
-    private val REPORTS = linkedMapOf("policy" to "media.audio_policy", "flinger" to "media.audio_flinger", "audio" to "audio", "telecom" to "telecom")
+    private val REPORTS = linkedMapOf("policy" to "media.audio_policy", "flinger" to "media.audio_flinger", "audio" to "audio",
+        "log" to ShellAudioService.AUDIO_LOG, "telecom" to "telecom")
 
     private fun dumpDir(c: Context) = java.io.File(c.filesDir, "keeper-dumps").apply { mkdirs() }
 
@@ -417,7 +432,7 @@ object CallKeeper {
             val f = java.io.File(dumpDir(c), "$stamp-$tag-$short.txt")
             runCatching { f.writeText(text); saved += "$short ${text.length / 1024} KB" }
         }
-        savedDumps(c).drop(24).forEach { it.delete() }
+        savedDumps(c).drop(32).forEach { it.delete() }
         log(c, "reports saved ($tag): ${saved.joinToString()}")
     }
 
@@ -428,12 +443,20 @@ object CallKeeper {
         return files.mapIndexed { i, f -> "${i + 1}. ${f.name} (${f.length() / 1024} KB)" }.joinToString("\n")
     }
 
-    /** "calls dump policy|flinger|audio|telecom [filter]" reads a report now; "calls dump N [filter]" a saved one. */
+    /**
+     * "calls dump policy|flinger|audio|log|telecom [filter]" reads a report now; "calls dump N [filter]" a saved one;
+     * "calls dump apk <package> <regex>" the matching strings in an app's code (read on the phone by the helper).
+     */
     suspend fun dumpCmd(c: Context, arg: String): String {
         val what = arg.trim().substringBefore(' ').lowercase()
         val filter = arg.trim().substringAfter(' ', "").trim()
         val n = what.toIntOrNull()
         return when {
+            what == "apk" -> {
+                if (!ShellLink.allowed()) return "🔌 ${ShellLink.state(c)} — reading an app's code needs the shell helper."
+                if (filter.isBlank()) return "Which app? \"calls dump apk <package> <regex>\"."
+                "📦 " + ShellLink.dump(c, "apk $filter").take(48_000)
+            }
             n != null -> {
                 val f = savedDumps(c).getOrNull(n - 1) ?: return "No saved report #$n — see \"calls dumps\"."
                 "📄 ${f.name}: " + KeeperLogic.grep(f.readText(), filter)
@@ -442,8 +465,26 @@ object CallKeeper {
                 if (!ShellLink.allowed()) return "🔌 ${ShellLink.state(c)} — the reports need the shell helper."
                 "📄 ${REPORTS.getValue(what)} now: " + KeeperLogic.grep(ShellLink.dump(c, REPORTS.getValue(what)), filter)
             }
-            else -> "Which report? policy, flinger, audio or telecom (read now), or a saved one's number (see \"calls dumps\")."
+            else -> "Which report? policy, flinger, audio, log or telecom (read now), a saved one's number (see \"calls dumps\"), or apk <package> <regex>."
         }
+    }
+
+    /**
+     * "calls route": where Android puts XARVIS's call voice when it's aimed at the telephony device — no call needed (the
+     * helper tries it in normal and in call-redirect mode for a second or two, never plays a sound). Saved with the
+     * audio processes' log lines from those seconds as a report ("route").
+     */
+    suspend fun routeTest(c: Context): String {
+        if (!ShellLink.allowed()) return "🔌 ${ShellLink.state(c)} — the routing test needs the shell helper."
+        if (inCall(c)) return "A call is on — the routing test runs with the phone idle."
+        val text = ShellLink.routeTest(c)
+        val stamp = java.text.SimpleDateFormat("HHmmss", Locale.US).format(java.util.Date())
+        runCatching { java.io.File(dumpDir(c), "$stamp-route-log.txt").writeText(text) }
+        savedDumps(c).drop(32).forEach { it.delete() }
+        val head = text.substringBefore("--- audio log ---").trim()
+        val log = text.substringAfter("--- audio log ---", "")
+        return "🧭 $head\n(audio log ${log.length / 1024} KB, saved: \"calls dumps\", then \"calls dump 1 <word>\")\n" +
+            KeeperLogic.grep(log, "AudioTrack|AudioFlinger|AudioPolicy|APM|denied|error|fail|TELEPHONY|INCALL|createTrack|getOutputForAttr|restore|== pid", around = 0, max = 24_000)
     }
 
     /** A WAV file (as TextToSpeech writes it) as samples at the line's rate; null if it isn't one. */

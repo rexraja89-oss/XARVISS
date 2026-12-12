@@ -290,4 +290,19 @@ class KeeperLogicTest {
         assertTrue(after.contains("\"Sara\"") && after.contains("emergency|message") && after.contains("When in doubt"))
         assertEquals("emergency", KeeperLogic.parseTurn("{\"heard\":\"jaldi aao\",\"intent\":\"emergency\",\"message\":\"come quickly\"}").intent)
     }
+
+    @Test
+    fun dexStringsReadsTheStringTable() {
+        // A minimal DEX: magic, the string table's size and offset in the header, two offsets, two strings.
+        val dex = ByteArray(0x84)
+        "dex\n035".toByteArray().copyInto(dex)
+        fun put(at: Int, v: Int) { for (i in 0..3) dex[at + i] = (v shr (8 * i)).toByte() }
+        put(56, 2); put(60, 0x70); put(0x70, 0x78); put(0x74, 0x7f)
+        dex[0x78] = 5; "hello".toByteArray().copyInto(dex, 0x79) // a length byte, the text, a zero
+        dex[0x7f] = 3; "abc".toByteArray().copyInto(dex, 0x80)
+        assertEquals(listOf("hello", "abc"), KeeperLogic.dexStrings(dex))
+        assertEquals(emptyList<String>(), KeeperLogic.dexStrings("not a dex file at all".toByteArray()))
+        put(56, 1000) // a table that would run past the end
+        assertEquals(emptyList<String>(), KeeperLogic.dexStrings(dex))
+    }
 }

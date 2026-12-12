@@ -254,6 +254,7 @@ object MissionBridge {
                 "dump" -> k.dumpCmd(c, arg)
                 "dumps" -> k.dumpsList(c)
                 "way" -> k.setWay(c, arg)
+                "route" -> k.routeTest(c)
                 else -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Status)
             }
         }

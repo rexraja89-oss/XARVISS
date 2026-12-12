@@ -281,6 +281,11 @@ class MissionTest {
         assertEquals(listOf("line 5: I don't understand \"calls dump\"", "line 6: I don't understand \"calls way\""), d.problems)
         assertEquals(listOf("dump", "dumps", "dump", "way"), d.steps.map { it.arg })
         assertEquals(listOf("policy Telephony|incall", "", "2 call_screen", "bixby"), d.steps.map { it.arg2 })
+        // The routing test with no call, the phone-call rule, an app's code strings.
+        val rt = Mission.parse("calls route\ncalls way phone on\ncalls dump apk com.example.app incall|music")
+        assertEquals(emptyList<String>(), rt.problems)
+        assertEquals(listOf("route", "way", "dump"), rt.steps.map { it.arg })
+        assertEquals(listOf("", "phone on", "apk com.example.app incall|music"), rt.steps.map { it.arg2 })
         val k = Mission.parse("calls log\ncalls answer Test\ncalls from Mum, Sara\ncalls answer\ncalls dance")
         assertEquals(listOf("line 4: I don't understand \"calls answer\"", "line 5: I don't understand \"calls dance\""), k.problems)
         assertEquals(Mission.Kind.CALLS, k.steps[0].kind); assertEquals("log", k.steps[0].arg)
