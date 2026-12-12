@@ -4,8 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -211,24 +216,44 @@ class CloudLlm(context: Context) : Brain {
             throw quota ?: lastError ?: IllegalStateException("Gemini didn't answer")
         }
 
+    /** A live call's answer: the text, the model that gave it, and how each model tried did (for the call log). */
+    class QuickAnswer(val text: String?, val model: String, val notes: String)
+
     /**
-     * One fast answer for a live phone call (Call Keeper): flash models only, no thinking, 12 s per model, at most
-     * three models; the one that answered last time goes first. Returns the answer and the model that gave it.
+     * One fast answer for a live phone call (Call Keeper). The 12 Dec tests: the chat path took 47 s; then three
+     * models one after another each hit a 12-s timeout. So now up to four fast models are asked in a staggered race
+     * (the favourite at once, the next 1.5 s later, and so on) and the first good answer wins; thinking is off (or
+     * minimal on 3.x), 12 s per model, 20 s in all. The slower requests finish on their own in the background.
      */
-    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String, mime: String, maxTokens: Int): Pair<String, String> =
-        withContext(Dispatchers.IO) {
-            val key = keys.get(BrainKeys.GEMINI) ?: throw IllegalStateException("no Gemini key")
-            var lastError: Exception? = null
-            for (model in com.xarvis.ai.calls.KeeperLogic.callModels(modelsToTry(key), quickWorking).take(3)) {
-                try {
-                    val a = call(model, key, systemPrompt, message, maxTokens, audioB64, mime, quick = true)
-                    quickWorking = model
-                    return@withContext a to model
-                } catch (e: QuotaReached) { rest(model); lastError = e }
-                catch (e: Exception) { lastError = Exception("$model: ${e.message}"); if (quickWorking == model) quickWorking = null }
+    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String, mime: String, maxTokens: Int): QuickAnswer {
+        val key = keys.get(BrainKeys.GEMINI) ?: return QuickAnswer(null, "", "no Gemini key")
+        val models = withContext(Dispatchers.IO) { com.xarvis.ai.calls.KeeperLogic.callModels(modelsToTry(key), quickWorking).take(4) }
+        val notes = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val winner = kotlinx.coroutines.CompletableDeferred<Pair<String, String>?>()
+        val left = java.util.concurrent.atomic.AtomicInteger(models.size)
+        val began = System.currentTimeMillis()
+        val race = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        models.forEachIndexed { i, model ->
+            race.launch {
+                delay(i * 1_500L)
+                if (!winner.isCompleted) {
+                    val t0 = System.currentTimeMillis()
+                    try {
+                        val a = call(model, key, systemPrompt, message, maxTokens, audioB64, mime, quick = true)
+                        notes += "$model ${System.currentTimeMillis() - t0} ms"
+                        winner.complete(a to model)
+                    } catch (e: Exception) {
+                        if (e is QuotaReached) rest(model)
+                        notes += "$model failed after ${System.currentTimeMillis() - t0} ms (${e.message?.take(60)})"
+                    }
+                }
+                if (left.decrementAndGet() == 0) winner.complete(null)
             }
-            throw lastError ?: IllegalStateException("Gemini didn't answer")
         }
+        val got = withTimeoutOrNull(20_000) { winner.await() }
+        if (got != null) quickWorking = got.second
+        return QuickAnswer(got?.first, got?.second.orEmpty(), "${notes.joinToString("; ")} [${System.currentTimeMillis() - began} ms in all]")
+    }
 
     private fun call(
         model: String, key: String, systemPrompt: String, message: String, maxTokens: Int,
@@ -241,7 +266,7 @@ class CloudLlm(context: Context) : Brain {
         // "make it strong in logic" — with thinking off, answers were quick but shallow).
         if (quick) {
             // A phone call can't wait for thinking: 2.5 turns it off with a 0 budget; 3.x only goes down to "low".
-            if (versionAtLeast(model, 3, 0)) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+            if (versionAtLeast(model, 3, 0)) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
             else if (versionAtLeast(model, 2, 5)) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
         } else if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
             gen.put("thinkingConfig", JSONObject().put("thinkingBudget", THINKING_BUDGET))

@@ -106,7 +106,41 @@ class KeeperLogicTest {
         val models = listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-preview-tts", "gemini-2.0-flash",
             "gemini-2.5-flash-lite", "gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-native-audio-dialog", "gemma-3-27b-it")
         assertEquals(listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"), KeeperLogic.callModels(models, null))
+        // 3.x flash comes after 2.x: its thinking can't be switched off.
+        assertEquals(listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.6-flash"),
+            KeeperLogic.callModels(listOf("gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"), null))
+        assertEquals(listOf<Short>(150, -50), KeeperLogic.halve(shortArrayOf(100, 200, -100, 0, 7)).toList())
         assertEquals("gemini-2.5-flash-lite", KeeperLogic.callModels(models, "gemini-2.5-flash-lite").first())
         assertEquals("gemini-2.5-flash", KeeperLogic.callModels(listOf("gemini-2.5-pro"), null).first()) // nothing fast listed: defaults
+    }
+
+    /** A voice-like test sound: a [hz] pulse train (rich in harmonics, like a voice) for [ms]. */
+    private fun voice(hz: Double, rate: Int, ms: Int): ShortArray = ShortArray(rate * ms / 1000) { i ->
+        val t = i.toDouble() / rate
+        var v = 0.0
+        for (h in 1..8) v += kotlin.math.sin(2 * Math.PI * hz * h * t) / h
+        (v * 6000).toInt().coerceIn(-32000, 32000).toShort()
+    }
+
+    private fun wavOf(pcm: ShortArray, rate: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun i32(v: Int) { out.write(v and 0xff); out.write(v shr 8 and 0xff); out.write(v shr 16 and 0xff); out.write(v shr 24 and 0xff) }
+        fun i16(v: Int) { out.write(v and 0xff); out.write(v shr 8 and 0xff) }
+        out.write("RIFF".toByteArray()); i32(36 + pcm.size * 2); out.write("WAVEfmt ".toByteArray())
+        i32(16); i16(1); i16(1); i32(rate); i32(rate * 2); i16(2); i16(16)
+        out.write("data".toByteArray()); i32(pcm.size * 2); pcm.forEach { i16(it.toInt()) }
+        return out.toByteArray()
+    }
+
+    @Test fun tellsADeepVoiceFromAHighOne() {
+        val man = KeeperLogic.pitch(voice(115.0, 24_000, 800), 24_000)
+        val woman = KeeperLogic.pitch(voice(215.0, 24_000, 800), 24_000)
+        assertTrue("man $man", man in 105..125)
+        assertTrue("woman $woman", woman in 200..230)
+        assertEquals(0, KeeperLogic.pitch(ShortArray(24_000), 24_000)) // silence
+        val (pcm, rate) = KeeperLogic.wavPcm(wavOf(voice(140.0, 22_050, 500), 22_050))!!
+        assertEquals(22_050, rate)
+        assertTrue(KeeperLogic.pitch(pcm, rate) in 130..150)
+        assertNull(KeeperLogic.wavPcm(ByteArray(44)))
     }
 }

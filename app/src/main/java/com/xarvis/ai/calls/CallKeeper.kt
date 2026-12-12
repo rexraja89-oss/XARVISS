@@ -128,6 +128,8 @@ object CallKeeper {
             return
         }
         if (ring.missed || n < THRESHOLD || busy) return
+        // Rex's alarm already went off for her: let her calls ring through to him for 10 minutes.
+        if (now - (lastWake[ring.name.lowercase()] ?: 0L) < 10 * 60_000L) return
         val person = list.first { it.name.equals(ring.name, true) }
         busy = true
         scope.launch {
@@ -171,7 +173,7 @@ object CallKeeper {
         log(c, "voice engine: ${engine.ifEmpty { "none speaks Hindi — Roman letters" }} (${found.take(500)})")
         val lines = KeeperLogic.Lines(p.address, roman)
         val greeting = lines.greeting
-        val tts = Tts(c, engine.ifEmpty { null }, roman)
+        val tts = Tts(c, engine.ifEmpty { null }, roman, prefs(c).getString("voiceName", null))
         val brain = com.xarvis.ai.llm.CloudLlm(c)
         brain.warmUp()
         val greetingFile = tts.prepare(greeting)
@@ -213,16 +215,15 @@ object CallKeeper {
                     tts.say(lines.sorry)
                     continue
                 }
-                val asked = System.currentTimeMillis()
-                val t = runCatching {
-                    val (raw, model) = brain.quickWithAudio(
+                val q = runCatching {
+                    brain.quickWithAudio(
                         KeeperLogic.systemPrompt(p.name, p.address, roman),
                         "The call so far:\n$history\nThe attached audio is what she just said. Answer with the JSON only.",
                         Base64.encodeToString(heard.wav, Base64.NO_WRAP), "audio/wav", 400,
                     )
-                    log(c, "brain: $model answered in ${System.currentTimeMillis() - asked} ms")
-                    KeeperLogic.parseTurn(raw)
-                }.getOrElse { e -> log(c, "brain failed after ${System.currentTimeMillis() - asked} ms: ${e.message}"); null }
+                }.getOrElse { e -> com.xarvis.ai.llm.CloudLlm.QuickAnswer(null, "", "error: ${e.message}") }
+                log(c, "brain: ${q.model.ifEmpty { "no answer" }} — ${q.notes.take(400)}")
+                val t = q.text?.let { KeeperLogic.parseTurn(it) }
                 if (!inCall(c)) { hungUp(c, p); return }
                 if (t == null || t.say.isBlank()) {
                     tts.say(lines.unheard); hangUp(c)
@@ -246,6 +247,17 @@ object CallKeeper {
         }
     }
 
+    /** Is the phone itself ringing (a SIM call)? */
+    private fun ringing(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_RINGTONE
+
+    /** The app in front (from Hands' screen listing); "" if unknown. */
+    private fun frontPkg(hands: HandsBridge.Hands): String =
+        runCatching { org.json.JSONObject(hands.screenElements(1)).optString("pkg") }.getOrDefault("")
+
+    /** A screen where pressing "Answer" or dragging the green circle is safe: a call screen or a calling app's own. */
+    private fun callScreenInFront(hands: HandsBridge.Hands): Boolean =
+        frontPkg(hands).let { it in KeeperLogic.CALL_SCREENS || it in KeeperLogic.CALL_APPS }
+
     /** Is a call (phone or app) connected? Before answering the mode is RINGTONE. */
     private fun inCall(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode.let {
         it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION
@@ -262,12 +274,17 @@ object CallKeeper {
             val sent = runCatching { pi.send(); true }.getOrElse { log(c, "answer button failed: ${it.message}"); false }
             if (sent && connected()) return "notification's Answer button"
         }
+        // 12 Dec: on a 4th call that had already stopped ringing, the fallbacks below dragged across the lock screen and
+        // opened Samsung's search. So screen presses and drags happen only on a call screen, and only while it rings.
+        if (app == "phone" && !ringing(c)) { log(c, "not ringing any more — leaving the screen alone"); return null }
+        if (!callScreenInFront(hands)) delay(1_000) // the ringing screen may still be drawing
+        if (!callScreenInFront(hands)) { log(c, "no call screen in front (${frontPkg(hands)}) — leaving the screen alone"); return null }
         repeat(2) { attempt ->
             val label = hands.pressAnywhere(listOf("Answer", "Accept", "Answer call", "Accept call", "Swipe to answer", "Pick up", "Receive"))
             if (label != null && connected()) return "'$label' on screen"
-            if (label == null && attempt == 0) delay(1_000) // the ringing screen may still be drawing
+            if (label == null && attempt == 0) delay(1_000)
         }
-        if (app == "phone") {
+        if (app == "phone" && ringing(c) && callScreenInFront(hands)) {
             val am = c.getSystemService(AudioManager::class.java)
             runCatching {
                 for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP))
@@ -279,6 +296,7 @@ object CallKeeper {
                 c.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width().toFloat() to it.height().toFloat() }
             } else c.resources.displayMetrics.let { it.widthPixels.toFloat() to it.heightPixels.toFloat() }
             for ((fx, fy) in listOf(0.22f to 0.85f, 0.25f to 0.80f, 0.20f to 0.88f)) {
+                if (!ringing(c) || frontPkg(hands) !in KeeperLogic.CALL_SCREENS) break
                 hands.gesture("swipe", w * fx, h * fy, w * 0.6f, h * (fy - 0.25f), 400)
                 if (connected()) return "swiped the green circle at ${(fx * 100).toInt()}%,${(fy * 100).toInt()}%"
             }
@@ -387,7 +405,12 @@ object CallKeeper {
             if (cb != null && android.os.Build.VERSION.SDK_INT >= 29) runCatching { rec.unregisterAudioRecordingCallback(cb) }
             rec.release()
         }
-        Heard(wav(pcm.toByteArray(), rate), ms, peak, silenced, name, deaf)
+        // Sent at 8 kHz: a phone call carries nothing above ~3.4 kHz, and the upload is half as big.
+        val raw = pcm.toByteArray()
+        val half = KeeperLogic.halve(ShortArray(raw.size / 2) { i -> ((raw[2 * i].toInt() and 0xff) or (raw[2 * i + 1].toInt() shl 8)).toShort() })
+        val out = ByteArray(half.size * 2)
+        half.forEachIndexed { i, v -> out[2 * i] = (v.toInt() and 0xff).toByte(); out[2 * i + 1] = (v.toInt() shr 8 and 0xff).toByte() }
+        Heard(wav(out, rate / 2), ms, peak, silenced, name, deaf)
     }
 
     private fun wav(pcm: ByteArray, rate: Int): ByteArray {
@@ -415,8 +438,8 @@ object CallKeeper {
         return t
     }
 
-    /** Writes [text] with [t] to a scratch file (nothing is played); its size, 0 if the engine couldn't. */
-    private suspend fun testSize(c: Context, t: TextToSpeech, text: String): Long {
+    /** Writes [text] with [t] to a scratch file (nothing is played); the file's bytes, empty if the engine couldn't. */
+    private suspend fun testWav(c: Context, t: TextToSpeech, text: String): ByteArray {
         val f = java.io.File(c.cacheDir, "keeper-test.wav")
         f.delete()
         val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -425,9 +448,35 @@ object CallKeeper {
             override fun onDone(id: String?) { done.complete(true) }
             @Deprecated("old API") override fun onError(id: String?) { done.complete(false) }
         })
-        if (t.synthesizeToFile(text, Bundle(), f, "keeper-test") != TextToSpeech.SUCCESS) return 0
+        if (t.synthesizeToFile(text, Bundle(), f, "keeper-test") != TextToSpeech.SUCCESS) return ByteArray(0)
         withTimeoutOrNull(10_000) { done.await() }
-        return f.length().also { f.delete() }
+        return (runCatching { f.readBytes() }.getOrNull() ?: ByteArray(0)).also { f.delete() }
+    }
+
+    /**
+     * XARVIS speaks as a man ("bol raha hoon"), and Android doesn't say which voices are male. So each installed
+     * Hindi voice of [engine] writes the same sentence, its pitch is measured, and the deepest one is kept
+     * (prefs "voiceName"). Returns what was measured.
+     */
+    private suspend fun pickDeepVoice(c: Context, engine: String): String {
+        val t = openEngine(c, engine) ?: return "voices: engine doesn't start"
+        try {
+            t.language = HINDI
+            val voices = runCatching { t.voices?.toList() }.getOrNull().orEmpty().filter {
+                it.locale.language == "hi" && !it.isNetworkConnectionRequired && "notInstalled" !in it.features.orEmpty()
+            }
+            val heard = voices.mapNotNull { v ->
+                runCatching { t.setVoice(v) }
+                val pcm = KeeperLogic.wavPcm(testWav(c, t, "नमस्ते, मैं रेक्स का असिस्टेंट ज़ार्विस बोल रहा हूँ।")) ?: return@mapNotNull null
+                val hz = KeeperLogic.pitch(pcm.first, pcm.second)
+                if (hz > 0) v.name to hz else null
+            }
+            val deepest = heard.minByOrNull { it.second }
+            prefs(c).edit().putString("voiceName", deepest?.first.orEmpty()).apply()
+            return "voices ${heard.joinToString { "${it.first} ${it.second} Hz" }} → ${deepest?.first ?: "default"}"
+        } finally {
+            runCatching { t.shutdown() }
+        }
     }
 
     /**
@@ -451,7 +500,7 @@ object CallKeeper {
             try {
                 val lang = runCatching { t.isLanguageAvailable(HINDI) }.getOrDefault(-99)
                 val voices = runCatching { t.voices?.filter { it.locale.language == "hi" }?.map { it.name } }.getOrNull().orEmpty()
-                val size = if (lang >= 0) { t.language = HINDI; testSize(c, t, "नमस्ते, मैं ज़ार्विस हूँ।") } else 0L
+                val size = if (lang >= 0) { t.language = HINDI; testWav(c, t, "नमस्ते, मैं ज़ार्विस हूँ।").size.toLong() } else 0L
                 report.append("$e: hi-IN=$lang, Hindi voices ${voices.take(8)}, test ${size / 1000} kB; ")
                 if (chosen.isEmpty() && size > 8_000) chosen = e
             } finally {
@@ -465,7 +514,8 @@ object CallKeeper {
     /** For a mission ("calls voice"): which engine speaks Hindi here, tested quietly (nothing is played). */
     suspend fun voiceCheck(c: Context): String {
         val (engine, report) = pickVoice(c.applicationContext, force = true)
-        return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report"
+        val deep = if (engine.isEmpty()) "" else pickDeepVoice(c.applicationContext, engine)
+        return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report $deep"
     }
 
     /**
@@ -474,7 +524,7 @@ object CallKeeper {
      * then played by our own MediaPlayer (accessibility usage, no audio focus asked), and the log says how much of
      * it played. If making the file fails, the engine speaks the old way.
      */
-    private class Tts(private val c: Context, engine: String?, private val roman: Boolean) {
+    private class Tts(private val c: Context, engine: String?, private val roman: Boolean, private val voiceName: String? = null) {
         @Volatile private var ok: Boolean? = null
         private val tts: TextToSpeech =
             if (engine.isNullOrEmpty()) TextToSpeech(c.applicationContext) { s -> ok = s == TextToSpeech.SUCCESS }
@@ -505,7 +555,9 @@ object CallKeeper {
             if (ok != true) { CallKeeper.log(c, "voice: engine didn't start"); return false }
             configured = true
             val lang = runCatching {
-                if (!roman) tts.setLanguage(CallKeeper.HINDI)
+                if (!roman) tts.setLanguage(CallKeeper.HINDI).also { _ ->
+                    if (!voiceName.isNullOrEmpty()) tts.voices?.firstOrNull { it.name == voiceName }?.let { tts.setVoice(it) }
+                }
                 else tts.setLanguage(Locale("en", "IN")).takeIf { it >= 0 } ?: tts.setLanguage(Locale.US)
             }.getOrDefault(-99)
             CallKeeper.log(c, "voice: ${if (roman) "Roman letters" else "Hindi"}, language result $lang, voice ${runCatching { tts.voice?.name }.getOrNull()}")
@@ -609,7 +661,11 @@ object CallKeeper {
     }
 
     /** The emergency alarm: alarm sound on the alarm stream (plays on silent), vibration, until Stop or 5 minutes. */
+    /** When Rex's alarm last went off for each person (her calls then ring through to him for 10 minutes). */
+    private val lastWake = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     fun wakeRex(c: Context, who: String, why: String) {
+        lastWake[who.lowercase()] = System.currentTimeMillis()
         log(c, "WAKE: $why")
         prefs(c).edit().putString("messages", ("🚨 " + why + "\n" + prefs(c).getString("messages", "").orEmpty()).take(4000)).apply()
         channels(c)

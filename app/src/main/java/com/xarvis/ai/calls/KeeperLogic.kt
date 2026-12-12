@@ -227,7 +227,11 @@ Never share Rex's private information, never promise anything except passing the
         val ok = models.filter { it.contains("flash") && !bad.containsMatchIn(it) }
             .sortedByDescending { id ->
                 var s = if (id.contains("flash-lite")) 50 else 60
-                Regex("""(\d+)\.(\d+)""").find(id)?.let { s += it.groupValues[1].toInt() * 10 + it.groupValues[2].toInt() }
+                Regex("""(\d+)\.(\d+)""").find(id)?.let {
+                    val major = it.groupValues[1].toInt()
+                    s += major * 10 + it.groupValues[2].toInt()
+                    if (major >= 3) s -= 30 // 3.x can't switch thinking off: slower on a call (12 Dec: gemini-3.6-flash timed out)
+                }
                 if (id.contains("preview")) s -= 15
                 if (Regex("""-\d{3,}$""").containsMatchIn(id)) s -= 3
                 s
@@ -235,4 +239,65 @@ Never share Rex's private information, never promise anything except passing the
         val list = ok.ifEmpty { listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite") }
         return if (last != null && last in list) listOf(last) + list.filter { it != last } else list
     }
+
+    /** The 16-bit samples and sample rate of a mono PCM WAV file (as TextToSpeech writes them); null if it isn't one. */
+    fun wavPcm(bytes: ByteArray): Pair<ShortArray, Int>? {
+        if (bytes.size < 44 || String(bytes, 0, 4, Charsets.US_ASCII) != "RIFF" || String(bytes, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+        fun i32(at: Int) = (bytes[at].toInt() and 0xff) or ((bytes[at + 1].toInt() and 0xff) shl 8) or
+            ((bytes[at + 2].toInt() and 0xff) shl 16) or ((bytes[at + 3].toInt() and 0xff) shl 24)
+        fun i16(at: Int) = (bytes[at].toInt() and 0xff) or ((bytes[at + 1].toInt() and 0xff) shl 8)
+        var rate = 0
+        var bits = 0
+        var at = 12
+        while (at + 8 <= bytes.size) {
+            val id = String(bytes, at, 4, Charsets.US_ASCII)
+            val len = i32(at + 4)
+            if (id == "fmt " && at + 24 <= bytes.size) { rate = i32(at + 12); bits = i16(at + 22) }
+            if (id == "data") {
+                if (rate <= 0 || bits != 16) return null
+                val end = minOf(bytes.size, at + 8 + (if (len <= 0) bytes.size else len))
+                val n = (end - at - 8) / 2
+                return ShortArray(n) { i -> i16(at + 8 + i * 2).toShort() } to rate
+            }
+            if (len < 0) return null
+            at += 8 + len + (len and 1)
+        }
+        return null
+    }
+
+    /**
+     * The median pitch (Hz) of speech, by autocorrelation over 40-ms frames (the shortest lag close to the best one,
+     * so it doesn't halve the pitch); 0 if nothing is voiced. Men speak around 85-155 Hz, women around 165-255 Hz:
+     * Call Keeper picks the deepest Hindi voice, since XARVIS speaks as a man ("bol raha hoon").
+     */
+    fun pitch(pcm: ShortArray, rate: Int): Int {
+        val frame = rate * 40 / 1000
+        val minLag = rate / 400
+        val maxLag = rate / 60
+        val found = ArrayList<Int>()
+        val r = DoubleArray(maxLag + 1)
+        var start = 0
+        while (start + frame + maxLag < pcm.size) {
+            var energy = 0.0
+            for (i in start until start + frame) energy += pcm[i].toDouble() * pcm[i]
+            if (energy / frame > 300.0 * 300.0) {
+                var best = 0.0
+                for (lag in minLag..maxLag) {
+                    var sum = 0.0
+                    for (i in start until start + frame) sum += pcm[i].toDouble() * pcm[i + lag]
+                    r[lag] = sum
+                    if (sum > best) best = sum
+                }
+                if (best > 0.3 * energy) {
+                    val lag = (minLag + 1 until maxLag).firstOrNull { r[it] >= 0.85 * best && r[it] >= r[it - 1] && r[it] >= r[it + 1] }
+                    if (lag != null) found += rate / lag
+                }
+            }
+            start += frame
+        }
+        return if (found.isEmpty()) 0 else found.sorted()[found.size / 2]
+    }
+
+    /** Half the sample rate (pairs averaged): a phone call carries nothing above ~3.4 kHz, and the upload halves. */
+    fun halve(pcm: ShortArray): ShortArray = ShortArray(pcm.size / 2) { i -> ((pcm[2 * i] + pcm[2 * i + 1]) / 2).toShort() }
 }

@@ -58,3 +58,16 @@ step, quiet) re-tests and reports engines, Hindi voices and test sizes. The brai
 level low), 6 s connect / 12 s read, ≤3 models, the last fast one first; the log says "brain: <model> answered in N
 ms". The model list is fetched while it still rings. The loop stops when the call ends (audio mode) → "she hung up"
 → wake Rex (when in doubt). Hang-up wakes the screen first.
+
+**Fifth phone test (12 Dec, v1.0.470):** `calls voice` found Google's engine on the S22 with 8 Hindi voices (local
+hia/hic/hid, network hia/hic/hid/hie) and a 50 kB test file; Samsung's SMT has no Hindi. The whole Hindi greeting
+played ("played 15872 of 14922 ms"), XARVIS heard Rex (peak 2527), but the brain failed: three fast models one after
+another each hit the 12-s timeout (the last was gemini-3.6-flash), 37 s. Rex hung up and called a 4th time; XARVIS
+answered that call too after it had stopped ringing, and its fallback drags landed on the lock screen and opened
+Samsung's search (Finder, "6"). **Rule since v1.0.471: no press or drag unless a call screen (or a calling app's own
+screen) is in front and, for SIM calls, the phone is in RINGTONE mode.** Also since v1.0.471: after Rex's alarm for a
+person, her calls ring through without XARVIS for 10 minutes; the brain is a staggered race (`quickWithAudio`: up to
+4 models, 1.5 s apart, first good answer wins, 20 s in all; the log lists each model's time or error); 2.x flash
+ranks above 3.x for calls (3.x can't turn thinking off; it gets thinkingLevel "minimal"); the audio goes at 8 kHz;
+`calls voice` also measures each installed Hindi voice's pitch (`KeeperLogic.pitch`, autocorrelation) and keeps
+the deepest as prefs `voiceName`, since XARVIS speaks as a man.
