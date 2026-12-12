@@ -134,19 +134,79 @@ object KeeperLogic {
         return null
     }
 
+    /**
+     * What XARVIS says on a call. [roman] = the phone has no voice that reads Hindi script (the S22's Samsung engine
+     * hasn't Hindi: 12 Dec test), so the same words go in Roman letters for an English voice.
+     */
+    class Lines(address: String, val roman: Boolean) {
+        private val a = if (roman) roman(address) else address
+        val greeting = if (roman)
+            "Assalam-o-Alaikum $a. Main Rex ka assistant XARVIS bol raha hoon. Rex abhi aaraam kar rahe hain aur unka phone silent par hai. " +
+                "Kya koi emergency hai? Ya aap unke liye koi message chhodna chahengi? Main unhe bata doonga."
+        else
+            "अस्सलाम-ओ-अलैकुम $a। मैं रेक्स का असिस्टेंट ज़ार्विस बोल रहा हूँ। रेक्स अभी आराम कर रहे हैं और उनका फ़ोन साइलेंट पर है। " +
+                "क्या कोई इमरजेंसी है? या आप उनके लिए कोई मैसेज छोड़ना चाहेंगी? मैं उन्हें बता दूँगा।"
+        val sorry = if (roman) "Maaf kijiye, aawaaz nahin aayi. Kya aap phir se bolengi?" else "माफ़ कीजिए, आवाज़ नहीं आई। क्या आप फिर से बोलेंगी?"
+        val unheard = if (roman)
+            "Maaf kijiye, main aapki aawaaz theek se nahin sun paaya. Main abhi Rex ko jaga deta hoon, woh aapko turant call karenge. Allah Hafiz."
+        else UNHEARD
+        val bye = if (roman) "Theek hai, main Rex ko bata doonga. Allah Hafiz." else "ठीक है, मैं रेक्स को बता दूँगा। अल्लाह हाफ़िज़।"
+    }
+
     /** The opening words, in Devanagari for the Hindi voice. */
-    fun greeting(address: String): String =
-        "अस्सलाम-ओ-अलैकुम $address। मैं रेक्स का असिस्टेंट ज़ार्विस बोल रहा हूँ। रेक्स अभी आराम कर रहे हैं और उनका फ़ोन साइलेंट पर है। " +
-            "क्या कोई इमरजेंसी है? या आप उनके लिए कोई मैसेज छोड़ना चाहेंगी? मैं उन्हें बता दूँगा।"
+    fun greeting(address: String): String = Lines(address, false).greeting
 
     const val WAKING = "ठीक है, मैं अभी रेक्स को इमरजेंसी अलार्म से जगा रहा हूँ। वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
     const val UNHEARD = "माफ़ कीजिए, मैं आपकी आवाज़ ठीक से नहीं सुन पाया। मैं अभी रेक्स को जगा देता हूँ, वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
 
+    private val ROMAN_WORDS = mapOf("मैम" to "Mam", "मैडम" to "Madam", "अम्मा" to "Ammaa", "अम्मी" to "Ammi", "रेक्स" to "Rex", "सर" to "Sir", "जी" to "ji")
+    private val VOWELS = mapOf('अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo", 'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au", 'ऋ' to "ri")
+    private val SIGNS = mapOf('ा' to "aa", 'ि' to "i", 'ी' to "ee", 'ु' to "u", 'ू' to "oo", 'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au", 'ृ' to "ri", 'ॉ' to "o", 'ॅ' to "e")
+    private val CONSONANTS = mapOf(
+        'क' to "k", 'ख' to "kh", 'ग' to "g", 'घ' to "gh", 'ङ' to "n", 'च' to "ch", 'छ' to "chh", 'ज' to "j", 'झ' to "jh", 'ञ' to "n",
+        'ट' to "t", 'ठ' to "th", 'ड' to "d", 'ढ' to "dh", 'ण' to "n", 'त' to "t", 'थ' to "th", 'द' to "d", 'ध' to "dh", 'न' to "n",
+        'प' to "p", 'फ' to "ph", 'ब' to "b", 'भ' to "bh", 'म' to "m", 'य' to "y", 'र' to "r", 'ल' to "l", 'व' to "v", 'श' to "sh",
+        'ष' to "sh", 'स' to "s", 'ह' to "h",
+    )
+    private val NUKTA = mapOf('क' to "q", 'ख' to "kh", 'ग' to "gh", 'ज' to "z", 'फ' to "f", 'ड' to "r", 'ढ' to "rh")
+
+    /** Devanagari → Roman letters (known words first, then letter by letter); other text is left as it is. */
+    fun roman(text: String): String = text.split(" ").joinToString(" ") { w -> ROMAN_WORDS[w] ?: romanWord(w) }
+
+    private fun romanWord(w: String): String {
+        if (w.none { it in '\u0900'..'\u097F' }) return w
+        val out = StringBuilder()
+        var i = 0
+        while (i < w.length) {
+            val ch = w[i]
+            val cons = CONSONANTS[ch]
+            if (cons != null) {
+                val nukta = i + 1 < w.length && w[i + 1] == '\u093C'
+                out.append(if (nukta) NUKTA[ch] ?: cons else cons)
+                if (nukta) i++
+                val next = w.getOrNull(i + 1)
+                when {
+                    next == '\u094D' -> i++ // virama: no vowel
+                    next != null && SIGNS.containsKey(next) -> { out.append(SIGNS[next]); i++ }
+                    next != null && (CONSONANTS.containsKey(next) || next in "ंँः") -> out.append("a")
+                    else -> {} // the last letter of a word keeps no "a" (मैम → maim)
+                }
+            } else when (ch) {
+                'ं', 'ँ' -> out.append("n")
+                'ः' -> out.append("h")
+                '।' -> out.append(".")
+                else -> out.append(VOWELS[ch] ?: SIGNS[ch] ?: ch.toString())
+            }
+            i++
+        }
+        return out.toString().replaceFirstChar { it.uppercase() }
+    }
+
     /** The brain's instructions for one call. */
-    fun systemPrompt(name: String, address: String): String = """
+    fun systemPrompt(name: String, address: String, roman: Boolean = false): String = """
 You are XARVIS, Rex's personal AI assistant, answering a phone call for him because he is asleep and his phone is on silent.
-The caller is "$name" — someone very close to Rex (family). Address her as "$address". She has called several times, so she may be worried.
-Speak natural, warm, respectful Hindustani (Hindi-Urdu as spoken at home), written in Devanagari script. At most two short sentences.
+The caller is "$name" — someone very close to Rex (family). Address her as "${if (roman) roman(address) else address}". She has called several times, so she may be worried.
+Speak natural, warm, respectful Hindustani (Hindi-Urdu as spoken at home), ${if (roman) "written in simple Roman letters (Hinglish, e.g. \"Ji, main samajh gaya\") because the voice can only read Roman letters" else "written in Devanagari script"}. At most two short sentences.
 Your job: find out whether it is an emergency, or take her message for Rex. Be calm and reassuring.
 Reply with JSON only: {"heard": "what she just said, word for word as you understood it (Roman script), or empty if silent", "say": "...", "intent": "talk|message|emergency|bye", "message": "her message for Rex, in simple English, or empty"}
 - intent "emergency": she says it is urgent or an emergency, someone is ill, hurt, in hospital, an accident, she is scared, or she insists Rex must be woken. Then "say" tells her you are waking him now and he will call her right away.
@@ -156,4 +216,23 @@ Reply with JSON only: {"heard": "what she just said, word for word as you unders
 If the audio is silent or unclear twice, choose "emergency" — when in doubt, wake Rex.
 Never share Rex's private information, never promise anything except passing the message or waking him.
 """.trim()
+
+    /**
+     * Gemini models for a live call, fastest-good first: "flash" chat models (then flash-lite), never the voice,
+     * picture, live or experimental ones; the model that answered the last call goes first. 12 Dec test: the chat
+     * path took 47 s a turn (a 45-s read timeout on the first model, then the next one answered).
+     */
+    fun callModels(models: List<String>, last: String?): List<String> {
+        val bad = Regex("tts|image|live|native-audio|audio|thinking|embed|computer|robotics|learnlm|aqa|gemma|exp")
+        val ok = models.filter { it.contains("flash") && !bad.containsMatchIn(it) }
+            .sortedByDescending { id ->
+                var s = if (id.contains("flash-lite")) 50 else 60
+                Regex("""(\d+)\.(\d+)""").find(id)?.let { s += it.groupValues[1].toInt() * 10 + it.groupValues[2].toInt() }
+                if (id.contains("preview")) s -= 15
+                if (Regex("""-\d{3,}$""").containsMatchIn(id)) s -= 3
+                s
+            }
+        val list = ok.ifEmpty { listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite") }
+        return if (last != null && last in list) listOf(last) + list.filter { it != last } else list
+    }
 }

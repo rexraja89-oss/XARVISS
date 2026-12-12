@@ -275,6 +275,7 @@ class MissionTest {
         assertEquals(Mission.Kind.UPLOAD, m.steps[2].kind); assertEquals("video", m.steps[2].arg); assertEquals("name:Rag_doll_falling", m.steps[2].arg2)
         assertEquals("picture", m.steps[3].arg); assertEquals("name:cover art", m.steps[3].arg2)
         assertEquals("3", m.steps[4].arg2)
+        assertEquals(listOf("voice"), Mission.parse("calls voice").steps.map { it.arg })
         val k = Mission.parse("calls log\ncalls answer Test\ncalls from Mum, Sara\ncalls answer\ncalls dance")
         assertEquals(listOf("line 4: I don't understand \"calls answer\"", "line 5: I don't understand \"calls dance\""), k.problems)
         assertEquals(Mission.Kind.CALLS, k.steps[0].kind); assertEquals("log", k.steps[0].arg)

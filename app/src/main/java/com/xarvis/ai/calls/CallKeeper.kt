@@ -165,9 +165,16 @@ object CallKeeper {
         }
         if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
         log(c, "screen before answering: ${hands.screenElements(60).take(3000)}")
-        val tts = Tts(c)
-        val greeting = KeeperLogic.greeting(p.address)
-        val greetingFile = tts.prepare(greeting) // made while it still rings, so she hears XARVIS at once
+        // While it still rings: the voice, the greeting's sound file and the brain's model list, so she hears XARVIS at once.
+        val (engine, found) = pickVoice(c)
+        val roman = engine.isEmpty()
+        log(c, "voice engine: ${engine.ifEmpty { "none speaks Hindi — Roman letters" }} (${found.take(500)})")
+        val lines = KeeperLogic.Lines(p.address, roman)
+        val greeting = lines.greeting
+        val tts = Tts(c, engine.ifEmpty { null }, roman)
+        val brain = com.xarvis.ai.llm.CloudLlm(c)
+        brain.warmUp()
+        val greetingFile = tts.prepare(greeting)
         val answered = try { answer(c, hands, p.name, app) } catch (e: Exception) { tts.close(); throw e }
         if (answered == null) {
             tts.close()
@@ -193,29 +200,32 @@ object CallKeeper {
         goodSource = null
         try {
             tts.play(greetingFile, greeting)
-            val brain = com.xarvis.ai.llm.CloudLlm(c)
             val history = StringBuilder("XARVIS: $greeting\n")
             var unclear = 0
             for (turn in 1..MAX_TURNS) {
+                if (!inCall(c)) { hungUp(c, p); return }
                 val heard = listen(c)
+                if (!inCall(c)) { hungUp(c, p); return }
                 log(c, "turn $turn: heard ${heard.ms} ms, peak ${heard.peak}, silenced=${heard.silenced}, mic ${heard.source}")
                 if (heard.deaf || heard.peak < 300) {
                     unclear++
-                    if (unclear >= 2) { tts.say(KeeperLogic.UNHEARD); hangUp(c); wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered but couldn't hear her."); return }
-                    tts.say("माफ़ कीजिए, आवाज़ नहीं आई। क्या आप फिर से बोलेंगी?")
+                    if (unclear >= 2) { tts.say(lines.unheard); hangUp(c); wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered but couldn't hear her."); return }
+                    tts.say(lines.sorry)
                     continue
                 }
+                val asked = System.currentTimeMillis()
                 val t = runCatching {
-                    KeeperLogic.parseTurn(
-                        brain.chatWithImage(
-                            KeeperLogic.systemPrompt(p.name, p.address),
-                            "The call so far:\n$history\nThe attached audio is what she just said. Answer with the JSON only.",
-                            Base64.encodeToString(heard.wav, Base64.NO_WRAP), "audio/wav", 400,
-                        ),
+                    val (raw, model) = brain.quickWithAudio(
+                        KeeperLogic.systemPrompt(p.name, p.address, roman),
+                        "The call so far:\n$history\nThe attached audio is what she just said. Answer with the JSON only.",
+                        Base64.encodeToString(heard.wav, Base64.NO_WRAP), "audio/wav", 400,
                     )
-                }.getOrElse { e -> log(c, "brain failed: ${e.message}"); null }
+                    log(c, "brain: $model answered in ${System.currentTimeMillis() - asked} ms")
+                    KeeperLogic.parseTurn(raw)
+                }.getOrElse { e -> log(c, "brain failed after ${System.currentTimeMillis() - asked} ms: ${e.message}"); null }
+                if (!inCall(c)) { hungUp(c, p); return }
                 if (t == null || t.say.isBlank()) {
-                    tts.say(KeeperLogic.UNHEARD); hangUp(c)
+                    tts.say(lines.unheard); hangUp(c)
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered but my brain couldn't understand (no internet or Gemini limit).")
                     return
                 }
@@ -228,7 +238,7 @@ object CallKeeper {
                     "bye" -> { hangUp(c); keepMessage(c, p.name, t.message.ifBlank { "she called $THRESHOLD times; no message" }); return }
                 }
             }
-            tts.say("ठीक है, मैं रेक्स को बता दूँगा। अल्लाह हाफ़िज़।")
+            tts.say(lines.bye)
             hangUp(c)
             keepMessage(c, p.name, "she called $THRESHOLD times and talked with me; please call her back")
         } finally {
@@ -277,7 +287,26 @@ object CallKeeper {
         return null
     }
 
+    /** She ended the call before XARVIS had a clear message: when in doubt, wake Rex. */
+    private fun hungUp(c: Context, p: KeeperLogic.Person) {
+        log(c, "the call ended — she hung up")
+        wakeRex(c, p.name, "${p.name} called $THRESHOLD times, spoke with me and hung up before leaving a clear message — please call her.")
+    }
+
+    /** Turns the screen on (the call screen's End button can't be pressed while it's dark). */
+    @Suppress("DEPRECATION") // SCREEN_BRIGHT + ACQUIRE_CAUSES_WAKEUP still wake the screen on Android 13
+    private fun wakeScreen(c: Context) = runCatching {
+        val pm = c.getSystemService(android.os.PowerManager::class.java)
+        if (!pm.isInteractive) {
+            pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:keeper")
+                .acquire(5_000)
+        }
+    }
+
     private suspend fun hangUp(c: Context) {
+        delay(600)
+        if (!inCall(c)) { log(c, "hang up: the call had already ended"); return }
+        wakeScreen(c)
         delay(600)
         val h = HandsBridge.service ?: return
         val r = h.pressAnywhere(listOf("End call", "End", "Hang up", "Leave"))
@@ -374,15 +403,82 @@ object CallKeeper {
     // ---- speaking ----
 
     /** A Hindi voice that plays where a call can be heard: the accessibility stream (TalkBack's), at full volume. */
+    private val HINDI = Locale("hi", "IN")
+
+    /** Opens a TextToSpeech on [engine] (null = the phone's default); null if it doesn't start in 6 s. */
+    private suspend fun openEngine(c: Context, engine: String?): TextToSpeech? {
+        var status: Int? = null
+        val t = if (engine == null) TextToSpeech(c.applicationContext) { status = it }
+            else TextToSpeech(c.applicationContext, { status = it }, engine)
+        withTimeoutOrNull(6_000) { while (status == null) delay(100) }
+        if (status != TextToSpeech.SUCCESS) { runCatching { t.shutdown() }; return null }
+        return t
+    }
+
+    /** Writes [text] with [t] to a scratch file (nothing is played); its size, 0 if the engine couldn't. */
+    private suspend fun testSize(c: Context, t: TextToSpeech, text: String): Long {
+        val f = java.io.File(c.cacheDir, "keeper-test.wav")
+        f.delete()
+        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { done.complete(true) }
+            @Deprecated("old API") override fun onError(id: String?) { done.complete(false) }
+        })
+        if (t.synthesizeToFile(text, Bundle(), f, "keeper-test") != TextToSpeech.SUCCESS) return 0
+        withTimeoutOrNull(10_000) { done.await() }
+        return f.length().also { f.delete() }
+    }
+
+    /**
+     * The voice engine that really speaks Hindi on this phone — Google's first, then the default, then any other —
+     * tested by writing a short Hindi sentence to a file. Remembered in prefs ("" = none: calls speak Roman letters,
+     * and the next call tests again). Returns the engine and what was found.
+     */
+    private suspend fun pickVoice(c: Context, force: Boolean = false): Pair<String, String> {
+        val saved = prefs(c).getString("voiceEngine", null)
+        if (!force && !saved.isNullOrEmpty()) return saved to "remembered"
+        val first = openEngine(c, null) ?: return "" to "no voice engine starts"
+        val engines = runCatching { first.engines.map { it.name } }.getOrDefault(emptyList())
+        val default = runCatching { first.defaultEngine }.getOrNull()
+        runCatching { first.shutdown() }
+        val order = (listOf("com.google.android.tts") + listOfNotNull(default) + engines).distinct().filter { it in engines }
+        val report = StringBuilder("engines ${engines.joinToString()}; ")
+        var chosen = ""
+        for (e in order) {
+            val t = openEngine(c, e)
+            if (t == null) { report.append("$e doesn't start; "); continue }
+            try {
+                val lang = runCatching { t.isLanguageAvailable(HINDI) }.getOrDefault(-99)
+                val voices = runCatching { t.voices?.filter { it.locale.language == "hi" }?.map { it.name } }.getOrNull().orEmpty()
+                val size = if (lang >= 0) { t.language = HINDI; testSize(c, t, "नमस्ते, मैं ज़ार्विस हूँ।") } else 0L
+                report.append("$e: hi-IN=$lang, Hindi voices ${voices.take(8)}, test ${size / 1000} kB; ")
+                if (chosen.isEmpty() && size > 8_000) chosen = e
+            } finally {
+                runCatching { t.shutdown() }
+            }
+        }
+        prefs(c).edit().putString("voiceEngine", chosen).apply()
+        return chosen to report.toString()
+    }
+
+    /** For a mission ("calls voice"): which engine speaks Hindi here, tested quietly (nothing is played). */
+    suspend fun voiceCheck(c: Context): String {
+        val (engine, report) = pickVoice(c.applicationContext, force = true)
+        return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report"
+    }
+
     /**
      * XARVIS's voice in a call. On 12 Dec, TextToSpeech speaking straight out stopped after about a second once the
      * call was connected (the greeting "took" 1 s instead of 12). So each sentence is first written to a WAV file,
      * then played by our own MediaPlayer (accessibility usage, no audio focus asked), and the log says how much of
      * it played. If making the file fails, the engine speaks the old way.
      */
-    private class Tts(private val c: Context) {
+    private class Tts(private val c: Context, engine: String?, private val roman: Boolean) {
         @Volatile private var ok: Boolean? = null
-        private val tts: TextToSpeech = TextToSpeech(c.applicationContext) { s -> ok = s == TextToSpeech.SUCCESS }
+        private val tts: TextToSpeech =
+            if (engine.isNullOrEmpty()) TextToSpeech(c.applicationContext) { s -> ok = s == TextToSpeech.SUCCESS }
+            else TextToSpeech(c.applicationContext, { s -> ok = s == TextToSpeech.SUCCESS }, engine)
         private var n = 0
         private val waiting = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CancellableContinuation<Boolean>>()
         private val speech = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
@@ -408,8 +504,11 @@ object CallKeeper {
             withTimeoutOrNull(4_000) { while (ok == null) delay(100) }
             if (ok != true) { CallKeeper.log(c, "voice: engine didn't start"); return false }
             configured = true
-            val lang = runCatching { tts.setLanguage(Locale("hi", "IN")) }.getOrDefault(-99)
-            CallKeeper.log(c, "voice: engine ${tts.defaultEngine}, hi-IN=$lang, voice ${runCatching { tts.voice?.name }.getOrNull()}")
+            val lang = runCatching {
+                if (!roman) tts.setLanguage(CallKeeper.HINDI)
+                else tts.setLanguage(Locale("en", "IN")).takeIf { it >= 0 } ?: tts.setLanguage(Locale.US)
+            }.getOrDefault(-99)
+            CallKeeper.log(c, "voice: ${if (roman) "Roman letters" else "Hindi"}, language result $lang, voice ${runCatching { tts.voice?.name }.getOrNull()}")
             tts.setAudioAttributes(speech)
             tts.setSpeechRate(0.95f)
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

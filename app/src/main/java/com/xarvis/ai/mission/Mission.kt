@@ -163,8 +163,9 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                         else -> null
                     }
                 }
-                // Call Keeper from a mission (11 Dec 2026): "calls log", "calls answer Test", "calls from Mum, Sara", "calls off", "calls status"
-                "calls" -> Regex("""^(log|status|off|messages|answer|from)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
+                // Call Keeper from a mission (11 Dec 2026): "calls log", "calls answer Test", "calls from Mum, Sara", "calls off", "calls status",
+                // "calls voice" (12 Dec: which voice engine speaks Hindi here, tested without a sound)
+                "calls" -> Regex("""^(log|status|off|messages|answer|from|voice)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
                     val op = it.groupValues[1].lowercase(); val arg = it.groupValues[2].trim()
                     if ((op == "answer" || op == "from") && arg.isEmpty()) null else s(Kind.CALLS, op, arg)
                 }

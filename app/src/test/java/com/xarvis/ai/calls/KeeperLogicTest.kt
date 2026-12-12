@@ -87,4 +87,26 @@ class KeeperLogicTest {
         assertNull(KeeperLogic.parseCommand("call Sara"))
         assertTrue(KeeperLogic.greeting("सारा जी").startsWith("अस्सलाम-ओ-अलैकुम सारा जी"))
     }
+
+    @Test fun speaksInRomanLettersWhenNoHindiVoice() {
+        assertEquals("Mam", KeeperLogic.roman("मैम"))
+        assertEquals("Ammaa", KeeperLogic.roman("अम्मा"))
+        assertEquals("Saaraa ji", KeeperLogic.roman("सारा जी"))
+        assertEquals("Mum", KeeperLogic.roman("Mum"))
+        assertEquals("Namaste", KeeperLogic.roman("नमस्ते"))
+        val r = KeeperLogic.Lines("मैम", roman = true)
+        assertTrue(r.greeting.startsWith("Assalam-o-Alaikum Mam. Main Rex ka assistant XARVIS"))
+        assertTrue(r.greeting.none { it in '\u0900'..'\u097F' })
+        assertTrue(KeeperLogic.Lines("मैम", roman = false).greeting.contains("मैम"))
+        assertTrue(KeeperLogic.systemPrompt("Sara", "मैम", roman = true).contains("Roman letters"))
+        assertTrue(KeeperLogic.systemPrompt("Sara", "मैम", roman = true).contains("\"Mam\""))
+    }
+
+    @Test fun picksFastModelsForACall() {
+        val models = listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-preview-tts", "gemini-2.0-flash",
+            "gemini-2.5-flash-lite", "gemini-2.0-flash-exp-image-generation", "gemini-2.5-flash-native-audio-dialog", "gemma-3-27b-it")
+        assertEquals(listOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"), KeeperLogic.callModels(models, null))
+        assertEquals("gemini-2.5-flash-lite", KeeperLogic.callModels(models, "gemini-2.5-flash-lite").first())
+        assertEquals("gemini-2.5-flash", KeeperLogic.callModels(listOf("gemini-2.5-pro"), null).first()) // nothing fast listed: defaults
+    }
 }

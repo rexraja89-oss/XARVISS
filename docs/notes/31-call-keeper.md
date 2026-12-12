@@ -43,3 +43,18 @@ isClientSilenced = next) and keeps the one that works ("mic <name>" in the log).
 (what she said), logged per turn. Call volume is set to max after pick-up so her voice is loud for the microphone.
 Still unknown: whether the phone's own echo canceller removes XARVIS's played voice from the call (if so, next idea:
 play through the earpiece while the call is on the loudspeaker, or the reverse).
+
+**Fourth phone test (12 Dec, v1.0.469):** listening WORKS — `mic voice-recognition`, `silenced=false`, peak 4871, and
+Gemini wrote down "Hello" / "Hello, Xarvis?". So an accessibility service can hear the caller on the loudspeaker
+during a SIM call on the S22 (Android 13), with VOICE_RECOGNITION. The voice problem was never the echo canceller:
+the default engine is Samsung's (com.samsung.SMT) and it has no Hindi (`hi-IN=-2`, voice en-US) — the Devanagari
+greeting came out as 1.6 s of noise (which the caller did hear through the call) and later sentences as empty files
+(44 bytes). And the brain took ~47 s a turn (45-s read timeout on the first model). The alarm rang a few seconds
+after the call ended (alarms are quiet while a call is connected). Since v1.0.470: `pickVoice` tests every engine
+(Google's first) by writing a short Hindi sentence to a file and remembers the one that works (prefs `voiceEngine`);
+none → `KeeperLogic.Lines(roman = true)` + a Roman-letter prompt with an English (India) voice. `calls voice` (mission
+step, quiet) re-tests and reports engines, Hindi voices and test sizes. The brain uses `CloudLlm.quickWithAudio`:
+`KeeperLogic.callModels` (flash, then flash-lite; no tts/image/live/exp), thinking off (2.5: budget 0; 3.x:
+level low), 6 s connect / 12 s read, ≤3 models, the last fast one first; the log says "brain: <model> answered in N
+ms". The model list is fetched while it still rings. The loop stops when the call ends (audio mode) → "she hung up"
+→ wake Rex (when in doubt). Hang-up wakes the screen first.

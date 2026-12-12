@@ -124,6 +124,9 @@ class CloudLlm(context: Context) : Brain {
 
     private class ModelNotFound(message: String) : Exception(message)
 
+    /** Asks the key for its models now (Call Keeper does it while the phone still rings, so the first turn is quick). */
+    suspend fun warmUp() = withContext(Dispatchers.IO) { runCatching { keys.get(BrainKeys.GEMINI)?.let { modelsToTry(it) } } }
+
     /** The models to try, best first: the last working one, then everything the key lists. */
     private fun modelsToTry(key: String): List<String> {
         val discovered = cachedModels ?: discoverModels(key).also { if (it.isNotEmpty()) cachedModels = it }
@@ -208,13 +211,39 @@ class CloudLlm(context: Context) : Brain {
             throw quota ?: lastError ?: IllegalStateException("Gemini didn't answer")
         }
 
-    private fun call(model: String, key: String, systemPrompt: String, message: String, maxTokens: Int, imageB64: String? = null, mime: String? = null): String {
+    /**
+     * One fast answer for a live phone call (Call Keeper): flash models only, no thinking, 12 s per model, at most
+     * three models; the one that answered last time goes first. Returns the answer and the model that gave it.
+     */
+    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String, mime: String, maxTokens: Int): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            val key = keys.get(BrainKeys.GEMINI) ?: throw IllegalStateException("no Gemini key")
+            var lastError: Exception? = null
+            for (model in com.xarvis.ai.calls.KeeperLogic.callModels(modelsToTry(key), quickWorking).take(3)) {
+                try {
+                    val a = call(model, key, systemPrompt, message, maxTokens, audioB64, mime, quick = true)
+                    quickWorking = model
+                    return@withContext a to model
+                } catch (e: QuotaReached) { rest(model); lastError = e }
+                catch (e: Exception) { lastError = Exception("$model: ${e.message}"); if (quickWorking == model) quickWorking = null }
+            }
+            throw lastError ?: IllegalStateException("Gemini didn't answer")
+        }
+
+    private fun call(
+        model: String, key: String, systemPrompt: String, message: String, maxTokens: Int,
+        imageB64: String? = null, mime: String? = null, quick: Boolean = false,
+    ): String {
         val url = URL("$BASE/models/$model:generateContent?key=$key")
         val gen = JSONObject().put("maxOutputTokens", maxTokens).put("temperature", 0.7)
         // 2.5+ flash "thinks" first, and thinking counts against maxOutputTokens: unbounded, it once used the whole
         // budget and left no text. So it gets a fixed thinking budget and that much more room on top (Rex, 14 Nov 2026:
         // "make it strong in logic" — with thinking off, answers were quick but shallow).
-        if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
+        if (quick) {
+            // A phone call can't wait for thinking: 2.5 turns it off with a 0 budget; 3.x only goes down to "low".
+            if (versionAtLeast(model, 3, 0)) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "low"))
+            else if (versionAtLeast(model, 2, 5)) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        } else if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
             gen.put("thinkingConfig", JSONObject().put("thinkingBudget", THINKING_BUDGET))
             gen.put("maxOutputTokens", maxTokens + THINKING_BUDGET)
         }
@@ -228,8 +257,8 @@ class CloudLlm(context: Context) : Brain {
             .put("generationConfig", gen)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 45_000
+            connectTimeout = if (quick) 6_000 else 15_000
+            readTimeout = if (quick) 12_000 else 45_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
@@ -258,6 +287,9 @@ class CloudLlm(context: Context) : Brain {
     }
 
     companion object {
+        /** The model that answered the last live call quickly (Call Keeper); kept across calls. */
+        @Volatile private var quickWorking: String? = null
+
         /** Tokens Gemini may think with before answering (a few seconds; enough for a real check of its reasoning). */
         private const val THINKING_BUDGET = 1024
 
