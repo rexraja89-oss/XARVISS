@@ -368,26 +368,50 @@ class ShellAudioService() : Binder() {
     }
 
     /**
-     * The track for [MUSIC] / [MUSIC_CALL]: aimed at the telephony device before it starts, so Android moves it to the
-     * in-call music output (it needs MODIFY_PHONE_STATE, which the shell user has). If Android routes it anywhere else
-     * it never plays: a voice meant for the call must not come out of the phone's loudspeaker next to a sleeping Rex.
+     * The track for [MUSIC] / [MUSIC_CALL]: aimed at the telephony device, so Android moves it to the in-call music
+     * output (it needs MODIFY_PHONE_STATE, which the shell user has). 12 Dec, `calls route` and the sound test's
+     * report: on the S22 aiming a track only marks it "invalid" — Android builds the new one on the telephony side when
+     * the track starts (Android 12's way), so reading the device right after aiming still showed the earpiece, and
+     * XARVIS turned its own voice away every time. So it starts silent (volume 0, nothing written), and only once
+     * Android says it plays on the telephony device does the volume come up. Anywhere else it stops unheard: a voice
+     * meant for the call must not come out of the phone's loudspeaker next to a sleeping Rex.
      */
     private fun musicTrack(rate: Int, usage: Int): AudioTrack {
         val dev = telephonyOut() ?: throw IllegalStateException("Android lists no telephony output")
         val t = plainTrack(rate, usage)
-        val routed = if (t.setPreferredDevice(dev)) t.routedDevice?.type else null
-        if (routed != AudioDeviceInfo.TYPE_TELEPHONY) {
+        try {
+            t.setVolume(0f)
+            if (!t.setPreferredDevice(dev)) throw IllegalStateException("Android refused to aim the track at the call")
+            t.play()
+            val routed = routedType(t)
+            if (routed != AudioDeviceInfo.TYPE_TELEPHONY)
+                throw IllegalStateException("Android routed the track to ${routed?.let { "device type $it" } ?: "no device"}, not the call")
+            t.setVolume(1f)
+            return t
+        } catch (e: Throwable) {
+            runCatching { t.pause(); t.flush(); t.stop() }
             t.release()
-            throw IllegalStateException("Android routed the track to ${routed?.let { "device type $it" } ?: "no device"}, not the call")
+            throw e
         }
-        return t
+    }
+
+    /** Where a started track plays, read up to six times over ~0.6 s (Android may finish moving it a moment later). */
+    private fun routedType(t: AudioTrack): Int? {
+        var type: Int? = null
+        repeat(6) {
+            type = runCatching { t.routedDevice?.type }.getOrNull()
+            if (type == AudioDeviceInfo.TYPE_TELEPHONY) return type
+            Thread.sleep(100)
+        }
+        return type
     }
 
     /**
      * "calls route" — where Android puts a track aimed at the telephony device, with no call: usage MEDIA and
      * VOICE_COMMUNICATION, in the audio mode now and in MODE_CALL_REDIRECT (Android counts it as call audio, so the
-     * in-call music rule applies, and no call starts). Each track is built, aimed, read and released unplayed; then the
-     * audio processes' log lines from those seconds (Android's reason when it refuses). Refuses during a call.
+     * in-call music rule applies, and no call starts). Each track is built, aimed, started silent (volume 0, nothing
+     * written — on the S22 an aimed track moves only when it starts), read and released; then the audio processes' log
+     * lines from those seconds (which output Android chose, or its reason when it refuses). Refuses during a call.
      */
     private fun routeTest(): String {
         val t0 = System.currentTimeMillis()
@@ -400,11 +424,16 @@ class ShellAudioService() : Binder() {
                 val r = runCatching {
                     val t = plainTrack(16_000, usage)
                     try {
+                        t.setVolume(0f) // silent throughout: nothing is ever written to it
                         val before = t.routedDevice?.let { "type ${it.type} (${it.id})" }
                         val ok = t.setPreferredDevice(dev)
-                        val after = t.routedDevice?.let { "type ${it.type} (${it.id})" }
-                        "built on $before; aimed: ${if (ok) "accepted" else "refused"}; now on $after"
-                    } finally { t.release() }
+                        val aimed = t.routedDevice?.let { "type ${it.type} (${it.id})" }
+                        t.play()
+                        val started = routedType(t)
+                        "built on $before; aimed: ${if (ok) "accepted" else "refused"}, still on $aimed; started silent: on " +
+                            (started?.let { "type $it" } ?: "no device") +
+                            (if (started == AudioDeviceInfo.TYPE_TELEPHONY) " ✓ the call's side" else "")
+                    } finally { runCatching { t.pause(); t.flush(); t.stop() }; t.release() }
                 }.getOrElse { "error ${why(it)}" }
                 sb.append("$label, $name: $r\n")
             }
@@ -429,10 +458,10 @@ class ShellAudioService() : Binder() {
         lineMode = mode
         val out = runCatching {
             when (mode) {
-                MUSIC -> musicTrack(rate, AudioAttributes.USAGE_MEDIA)
+                MUSIC -> musicTrack(rate, AudioAttributes.USAGE_MEDIA) // already playing, on the call's side
                 MUSIC_CALL -> musicTrack(rate, AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                else -> injectTrack(mode, rate)
-            }.also { it.play(); track = it }
+                else -> injectTrack(mode, rate).also { it.play() }
+            }.also { track = it }
         }
         val inn = runCatching {
             extractRecord(if (mode == VOIP) VOIP else PSTN, rate).also { r ->

@@ -262,3 +262,17 @@ Built (v1.0.478):
   (4) `calls dump apk <package> <regex>`: the helper runs `pm path`, reads the APK's classes*.dex string tables on the
   phone (`KeeperLogic.dexStrings`) and returns the matching strings — for how Samsung's in-call screen plays Bixby's
   voice into a call. Nothing is copied off the phone.
+- **Why एक/दो/तीन never played (12 Dec night, `calls route` on v1.0.484, no call):** setPreferredDevice(telephony) on
+  an idle track was "accepted", yet the audio server's log shows **no new getOutputForAttr** after it and the helper's
+  own log has no "dead IAudioTrack … from setOutputDevice()" — the S22's AudioTrack doesn't rebuild an idle track when
+  it's aimed (AOSP 13 does). It does it Android 12's way: it sets CBLK_INVALID and interrupts (that's the 0x204 =
+  CBLK_INTERRUPT 0x200 | CBLK_INVALID 0x04 in the sound test's flinger report — not a failed restore), and the new
+  track on the aimed device is built in `start()` (`restoreTrack_l("start")`). So reading `routedDevice` right after
+  aiming always shows the old device, and v1.0.483's safety check turned XARVIS's voice away before Android could move
+  it. Other facts from the log: Samsung's APM logs verbosely (getOutputForAttrInt with attributes, selectedDeviceId,
+  chosen output); a VOICE_COMMUNICATION track gets "Set VoIP and Direct output flags for PCM format" (output 77, flags
+  0x8000); MODE_CALL_REDIRECT with no call sets every output's device to NONE for its ~1 s. The in-call screen's code
+  (`calls dump apk com.samsung.android.incallui …`) has the strings setPreferredDevice, setParameters and VOICE_TX.
+- **v1.0.485:** `musicTrack` builds the track, sets volume 0, aims it, **starts it silent** (nothing written), reads
+  `routedDevice` (up to 6 × 100 ms); only on TYPE_TELEPHONY does the volume come up, otherwise it stops and releases
+  unheard. `calls route` does the same per track (volume 0, never written) and reports "started silent: on type N ✓".
