@@ -123,6 +123,9 @@ object ShellLink {
         call(c, ShellAudioService.DUMP, { it.writeString(service) }) { p -> p.createByteArray()?.let { KeeperLogic.gunzip(it) }.orEmpty() }
             .getOrElse { "error: ${it.message}" }
 
+    /** Asks Android for an audio mode as the shell user ([ShellAudioService.MODE_NORMAL] withdraws it). */
+    suspend fun setMode(c: Context, mode: Int): String = text(call(c, ShellAudioService.SET_MODE, { it.writeInt(mode) }) { it.readString() })
+
     suspend fun close(c: Context): String = if (remote == null) "closed" else text(call(c, ShellAudioService.CLOSE, {}) { it.readString() })
 
     /** Picks up the ringing phone call through Android's call service. */

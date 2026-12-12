@@ -358,10 +358,13 @@ object CallKeeper {
     /** "calls way line|bixby" — "bixby" lets a test call show (in the saved reports) how Bixby's voice gets into a call. */
     fun setWay(c: Context, arg: String): String {
         val w = arg.trim().lowercase()
-        if (w != "line" && w != "bixby") return "Answering way is ${way(c)} — say \"calls way line\" or \"calls way bixby\"."
+        if (w !in setOf("line", "bixby", "test")) return "Answering way is ${way(c)} — say \"calls way line\", \"calls way bixby\" or \"calls way test\"."
         prefs(c).edit().putString("way", w).apply()
-        return if (w == "bixby") "Next calls: Bixby text call first (XARVIS's own line stays ready; reports are saved during the call)."
-        else "Next calls: XARVIS's own line first."
+        return when (w) {
+            "bixby" -> "Next calls: Bixby text call first (XARVIS's own line stays ready; reports are saved during the call)."
+            "test" -> "The next phone call XARVIS answers is a sound test: it says एक, दो, तीन — each in another audio mode — then hangs up. Once."
+            else -> "Next calls: XARVIS's own line first."
+        }
     }
 
     // ---- Android's audio reports through the shell helper (12 Dec, test 10: XARVIS's voice played to the telephony
@@ -466,18 +469,47 @@ object CallKeeper {
                 delay(500)
                 val opened = ShellLink.open(c, mode)
                 log(c, "line (phone call): $opened")
-                scope.launch { delay(2_000); saveDumps(c, "line") } // while the greeting plays
                 if (!opened.startsWith("voice in: ok")) {
                     endLine(c, voip)
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I picked up but couldn't speak into the call ($opened) — please call her.")
                     return true
                 }
+                if (way(c) == "test") { modeTest(c, tts); endLine(c, voip); return true }
+                scope.launch { delay(2_000); saveDumps(c, "line") } // while the greeting plays
             }
             lineTalk(c, p, lines, tts, greeting, voip)
             return true
         } finally {
             log(c, "line: ${ShellLink.close(c)}")
             tts.close()
+        }
+    }
+
+    /**
+     * "calls way test" (once): which audio mode lets XARVIS's voice into a phone call. It says एक as answered (IN_CALL),
+     * दो in MODE_CALL_REDIRECT, तीन in MODE_CALL_SCREENING — the caller says which numbers came through — with the
+     * audio reports saved during each; the call's own mode comes back at the end.
+     */
+    private suspend fun modeTest(c: Context, tts: Tts) {
+        prefs(c).edit().putString("way", "line").apply()
+        suspend fun phase(n: Int, word: String, mode: Int?) {
+            if (!inCall(c)) return
+            if (mode != null) {
+                log(c, "test $n: ${ShellLink.setMode(c, mode)}")
+                log(c, "test $n line: ${ShellLink.open(c, ShellAudioService.PSTN)}")
+            }
+            val pcm = tts.prepare("$word। $word। $word।")?.let { f -> pcmOf(f).also { f.delete() } }
+            if (pcm == null) { log(c, "test $n: no voice for \"$word\""); return }
+            scope.launch { delay(800); saveDumps(c, "m$n") }
+            log(c, "test $n said \"$word\": ${ShellLink.speak(c, pcm)}")
+            delay(2_500)
+        }
+        try {
+            phase(1, "एक", null)
+            phase(2, "दो", ShellAudioService.MODE_CALL_REDIRECT)
+            phase(3, "तीन", ShellAudioService.MODE_CALL_SCREENING)
+        } finally {
+            log(c, "test end: ${ShellLink.setMode(c, ShellAudioService.MODE_NORMAL)}")
         }
     }
 

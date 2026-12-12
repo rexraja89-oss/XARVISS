@@ -46,6 +46,12 @@ class ShellAudioService() : Binder() {
         const val ANSWER = 6
         const val END_CALL = 7
         const val DUMP = 8
+        const val SET_MODE = 9
+
+        /** Android's audio modes (AudioManager): a phone call, its screening, its redirection to another device. */
+        const val MODE_NORMAL = 0
+        const val MODE_CALL_SCREENING = 4
+        const val MODE_CALL_REDIRECT = 5
 
         /** Android's reports XARVIS may read through the helper (`dumpsys`): only the audio and call ones. */
         val DUMPABLE = setOf("media.audio_policy", "media.audio_flinger", "audio", "telecom")
@@ -95,6 +101,10 @@ class ShellAudioService() : Binder() {
      */
     @Volatile private var leftPolicy = false
 
+    /** The audio mode XARVIS asked for is tied to this token: it lapses by itself if this process ends. */
+    private val modeToken = Binder()
+    @Volatile private var modeAsked = false
+
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
         if (code == DESTROY) {
             runCatching { closeLine() }
@@ -102,7 +112,7 @@ class ShellAudioService() : Binder() {
             exitProcess(0)
         }
         if (code == IBinder.INTERFACE_TRANSACTION) { reply?.writeString(DESCRIPTOR); return true }
-        if (code !in PROBE..DUMP) return super.onTransact(code, data, reply, flags)
+        if (code !in PROBE..SET_MODE) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         if (code == HEAR) {
             val max = data.readInt()
@@ -126,8 +136,9 @@ class ShellAudioService() : Binder() {
                     PROBE -> probe()
                     OPEN -> open(data.readInt(), data.readInt())
                     SPEAK -> speak(data.createByteArray() ?: ByteArray(0), data.readInt() != 0)
-                    CLOSE -> closeLine()
+                    CLOSE -> closeLine().also { if (modeAsked) setMode(MODE_NORMAL) }
                     ANSWER -> answerCall()
+                    SET_MODE -> setMode(data.readInt())
                     else -> endCall()
                 }
             } finally {
@@ -212,6 +223,21 @@ class ShellAudioService() : Binder() {
 
     private fun telecom(method: String): Any? = service("telecom", "com.android.internal.telecom.ITelecomService").let {
         it.javaClass.getMethod(method, String::class.java).invoke(it, "com.android.shell")
+    }
+
+    /**
+     * Asks Android for audio [mode] as the shell user (MODIFY_PHONE_STATE makes it the newest privileged request, so it
+     * wins over the call's own IN_CALL); MODE_NORMAL withdraws the request and the call's mode comes back. 12 Dec,
+     * test 10: in IN_CALL Samsung's HAL kept XARVIS's telephony track out of the call; Android 13 documents
+     * MODE_CALL_REDIRECT as "a telephony call is established and its audio is being redirected to another device".
+     */
+    private fun setMode(mode: Int): String {
+        val a = service("audio", "android.media.IAudioService")
+        a.javaClass.getMethod("setMode", Int::class.javaPrimitiveType, IBinder::class.java, String::class.java)
+            .invoke(a, mode, modeToken, "com.android.shell")
+        modeAsked = mode != MODE_NORMAL
+        Thread.sleep(400)
+        return "asked for mode $mode, now ${audioCall("getMode")}"
     }
 
     /** Picks up the ringing phone call through Android's call service (as the shell user, like a headset button). */

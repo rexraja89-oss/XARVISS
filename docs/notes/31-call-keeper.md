@@ -213,3 +213,10 @@ Built (v1.0.478):
   .isCallScreeningModeSupported): on Pixel, MODE_CALL_SCREENING is where TELEPHONY_TX feeds the uplink with the mic
   off; the shell user may set MODE_CALL_SCREENING / MODE_CALL_REDIRECT (MODIFY_PHONE_STATE).
 - Reading the log over the live line: don't cut at "screen after" (log lines contain it) — pick lines by timestamp.
+- **Audio-mode test (`calls way test`, once, phone calls only):** Android 13 documents MODE_CALL_REDIRECT as "a
+  telephony call is established and its audio is being redirected to another device" — the mode the call-redirection
+  tracks are made for; in IN_CALL the phone's own mic owns the uplink. The helper's SET_MODE asks IAudioService
+  .setMode(mode, token, "com.android.shell") — MODIFY_PHONE_STATE makes it the newest privileged request, so it wins
+  over Telecom's IN_CALL; MODE_NORMAL (or the helper's death: the token) withdraws it. The test says एक as answered,
+  दो in MODE_CALL_REDIRECT (5), तीन in MODE_CALL_SCREENING (4; refused if unsupported), each line reopened after the
+  switch and reports saved ("m1".."m3"); the caller says which came through.
