@@ -71,3 +71,14 @@ person, her calls ring through without XARVIS for 10 minutes; the brain is a sta
 ranks above 3.x for calls (3.x can't turn thinking off; it gets thinkingLevel "minimal"); the audio goes at 8 kHz;
 `calls voice` also measures each installed Hindi voice's pitch (`KeeperLogic.pitch`, autocorrelation) and keeps
 the deepest as prefs `voiceName`, since XARVIS speaks as a man.
+
+**Sixth phone test (12 Dec, v1.0.471):** `calls voice` measured the S22's Hindi voices: hia 230 Hz, default 260,
+hic 260, hie 190, **hid 132 Hz (male) → chosen**. But XARVIS didn't pick up: the S22 is on silent, and on a silent
+phone Android never sets the audio mode to RINGTONE, so v1.0.471's "only while ringing (mode)" guard refused a call
+that was still ringing on screen. Also ~8 s went on starting the voice and making the greeting before the pick-up
+(extra ringing; the carrier sends unanswered calls to voicemail after ~20-30 s). Since v1.0.472: "ringing" means a
+call screen (or a calling app's own) in front whose text looks ringing (`KeeperLogic.looksRinging`: answer / decline
+/ incoming…) and no call connected; Samsung's screen skips the label search (it has none) and goes straight to the
+green-circle drag; the headset-key try is gone (it never answered). The greeting is made ahead — on her 1st/2nd ring
+or after `calls voice` — and kept as `files/keeper-greeting-<hash of text|engine|voice>.wav`; on the 3rd call it plays
+at once while the engine starts for the replies, and the brain's model list is fetched in the background.

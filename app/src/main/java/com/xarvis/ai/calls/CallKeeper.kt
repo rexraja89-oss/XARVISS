@@ -127,6 +127,9 @@ object CallKeeper {
             counter.clear(ring.name)
             return
         }
+        if (!ring.missed && n < THRESHOLD) list.firstOrNull { it.name.equals(ring.name, true) }?.let { p ->
+            scope.launch { runCatching { prepareGreeting(c.applicationContext, p) } }
+        }
         if (ring.missed || n < THRESHOLD || busy) return
         // Rex's alarm already went off for her: let her calls ring through to him for 10 minutes.
         if (now - (lastWake[ring.name.lowercase()] ?: 0L) < 10 * 60_000L) return
@@ -173,10 +176,14 @@ object CallKeeper {
         log(c, "voice engine: ${engine.ifEmpty { "none speaks Hindi — Roman letters" }} (${found.take(500)})")
         val lines = KeeperLogic.Lines(p.address, roman)
         val greeting = lines.greeting
-        val tts = Tts(c, engine.ifEmpty { null }, roman, prefs(c).getString("voiceName", null))
+        val voice = prefs(c).getString("voiceName", null)
+        val tts = Tts(c, engine.ifEmpty { null }, roman, voice) // the engine starts up in the background
         val brain = com.xarvis.ai.llm.CloudLlm(c)
-        brain.warmUp()
-        val greetingFile = tts.prepare(greeting)
+        scope.launch { brain.warmUp() }
+        // 12 Dec: making the greeting here took 6-8 s of extra ringing. It's made ahead (on her earlier rings) and kept.
+        val cached = greetingCache(c, greeting, engine, voice).takeIf { it.length() > 2_000 }
+        log(c, if (cached != null) "greeting: ready-made" else "greeting: making it now")
+        val greetingFile = cached ?: tts.prepare(greeting)
         val answered = try { answer(c, hands, p.name, app) } catch (e: Exception) { tts.close(); throw e }
         if (answered == null) {
             tts.close()
@@ -201,7 +208,7 @@ object CallKeeper {
 
         goodSource = null
         try {
-            tts.play(greetingFile, greeting)
+            tts.play(greetingFile, greeting, keep = cached != null)
             val history = StringBuilder("XARVIS: $greeting\n")
             var unclear = 0
             for (turn in 1..MAX_TURNS) {
@@ -247,16 +254,22 @@ object CallKeeper {
         }
     }
 
-    /** Is the phone itself ringing (a SIM call)? */
-    private fun ringing(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode == AudioManager.MODE_RINGTONE
 
     /** The app in front (from Hands' screen listing); "" if unknown. */
     private fun frontPkg(hands: HandsBridge.Hands): String =
         runCatching { org.json.JSONObject(hands.screenElements(1)).optString("pkg") }.getOrDefault("")
 
-    /** A screen where pressing "Answer" or dragging the green circle is safe: a call screen or a calling app's own. */
-    private fun callScreenInFront(hands: HandsBridge.Hands): Boolean =
-        frontPkg(hands).let { it in KeeperLogic.CALL_SCREENS || it in KeeperLogic.CALL_APPS }
+    /**
+     * Where pressing "Answer" or dragging the green circle is safe: a call screen (or a calling app's own) that shows
+     * a ringing call — Answer / Decline / Incoming — while no call is connected. (12 Dec: the audio mode is no sign of
+     * ringing: on a silent phone Android never switches it to RINGTONE, so that check stopped a real pick-up.)
+     */
+    private fun ringingScreenInFront(c: Context, hands: HandsBridge.Hands): Boolean {
+        if (inCall(c)) return false
+        val pkg = frontPkg(hands)
+        if (pkg !in KeeperLogic.CALL_SCREENS && pkg !in KeeperLogic.CALL_APPS) return false
+        return KeeperLogic.looksRinging(runCatching { hands.allText() }.getOrDefault(""))
+    }
 
     /** Is a call (phone or app) connected? Before answering the mode is RINGTONE. */
     private fun inCall(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode.let {
@@ -276,27 +289,20 @@ object CallKeeper {
         }
         // 12 Dec: on a 4th call that had already stopped ringing, the fallbacks below dragged across the lock screen and
         // opened Samsung's search. So screen presses and drags happen only on a call screen, and only while it rings.
-        if (app == "phone" && !ringing(c)) { log(c, "not ringing any more — leaving the screen alone"); return null }
-        if (!callScreenInFront(hands)) delay(1_000) // the ringing screen may still be drawing
-        if (!callScreenInFront(hands)) { log(c, "no call screen in front (${frontPkg(hands)}) — leaving the screen alone"); return null }
-        repeat(2) { attempt ->
+        if (!ringingScreenInFront(c, hands)) delay(1_000) // the ringing screen may still be drawing
+        if (!ringingScreenInFront(c, hands)) { log(c, "no ringing call screen in front (${frontPkg(hands)}) — leaving the screen alone"); return null }
+        // Samsung's ringing screen has no "Answer" label (12 Dec), so the label search is for other call screens and apps.
+        if (frontPkg(hands) != "com.samsung.android.incallui") {
             val label = hands.pressAnywhere(listOf("Answer", "Accept", "Answer call", "Accept call", "Swipe to answer", "Pick up", "Receive"))
             if (label != null && connected()) return "'$label' on screen"
-            if (label == null && attempt == 0) delay(1_000)
         }
-        if (app == "phone" && ringing(c) && callScreenInFront(hands)) {
-            val am = c.getSystemService(AudioManager::class.java)
-            runCatching {
-                for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP))
-                    am.dispatchMediaKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
-            }
-            if (connected()) return "headset button"
+        if (app == "phone" && ringingScreenInFront(c, hands)) {
             // Samsung's ringing screen: a green circle low on the left, picked up by dragging it out of its ring.
             val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) {
                 c.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width().toFloat() to it.height().toFloat() }
             } else c.resources.displayMetrics.let { it.widthPixels.toFloat() to it.heightPixels.toFloat() }
             for ((fx, fy) in listOf(0.22f to 0.85f, 0.25f to 0.80f, 0.20f to 0.88f)) {
-                if (!ringing(c) || frontPkg(hands) !in KeeperLogic.CALL_SCREENS) break
+                if (!ringingScreenInFront(c, hands) || frontPkg(hands) !in KeeperLogic.CALL_SCREENS) break
                 hands.gesture("swipe", w * fx, h * fy, w * 0.6f, h * (fy - 0.25f), 400)
                 if (connected()) return "swiped the green circle at ${(fx * 100).toInt()}%,${(fy * 100).toInt()}%"
             }
@@ -428,6 +434,35 @@ object CallKeeper {
     /** A Hindi voice that plays where a call can be heard: the accessibility stream (TalkBack's), at full volume. */
     private val HINDI = Locale("hi", "IN")
 
+    /** Her greeting's sound file for this voice, kept on the phone so the 3rd call is picked up and greeted at once. */
+    private fun greetingCache(c: Context, text: String, engine: String, voice: String?): java.io.File =
+        java.io.File(c.filesDir, "keeper-greeting-${Integer.toHexString("$text|$engine|${voice.orEmpty()}".hashCode())}.wav")
+
+    private val preparing = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** Makes [p]'s greeting file ahead of time (on her 1st or 2nd ring, or after "calls voice"), quietly. */
+    private suspend fun prepareGreeting(c: Context, p: KeeperLogic.Person) {
+        val key = p.name.lowercase()
+        val now = System.currentTimeMillis()
+        if (now - (preparing[key] ?: 0L) < 60_000L) return
+        preparing[key] = now
+        val (engine, _) = pickVoice(c)
+        val roman = engine.isEmpty()
+        val voice = prefs(c).getString("voiceName", null)
+        val lines = KeeperLogic.Lines(p.address, roman)
+        val f = greetingCache(c, lines.greeting, engine, voice)
+        if (f.length() > 2_000) return
+        val tts = Tts(c, engine.ifEmpty { null }, roman, voice)
+        try {
+            val made = tts.prepare(lines.greeting) ?: return
+            made.copyTo(f, overwrite = true)
+            made.delete()
+            log(c, "greeting ready for ${p.name} (${f.length() / 1000} kB)")
+        } finally {
+            tts.close()
+        }
+    }
+
     /** Opens a TextToSpeech on [engine] (null = the phone's default); null if it doesn't start in 6 s. */
     private suspend fun openEngine(c: Context, engine: String?): TextToSpeech? {
         var status: Int? = null
@@ -515,6 +550,9 @@ object CallKeeper {
     suspend fun voiceCheck(c: Context): String {
         val (engine, report) = pickVoice(c.applicationContext, force = true)
         val deep = if (engine.isEmpty()) "" else pickDeepVoice(c.applicationContext, engine)
+        c.filesDir.listFiles { f -> f.name.startsWith("keeper-greeting-") }?.forEach { it.delete() }
+        preparing.clear()
+        people(c).forEach { prepareGreeting(c.applicationContext, it) }
         return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report $deep"
     }
 
@@ -592,7 +630,7 @@ object CallKeeper {
         suspend fun say(text: String) = play(prepare(text), text)
 
         /** Plays a prepared file through our own player (falls back to the engine speaking [text] itself). */
-        suspend fun play(f: java.io.File?, text: String) {
+        suspend fun play(f: java.io.File?, text: String, keep: Boolean = false) {
             if (f == null) { speakDirect(text); return }
             val mp = MediaPlayer()
             try {
@@ -618,7 +656,7 @@ object CallKeeper {
                 speakDirect(text)
             } finally {
                 runCatching { mp.release() }
-                f.delete()
+                if (!keep) f.delete()
             }
             delay(250)
         }

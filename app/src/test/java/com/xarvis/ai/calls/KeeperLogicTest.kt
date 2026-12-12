@@ -35,6 +35,11 @@ class KeeperLogicTest {
         assertEquals("com.example.voip", KeeperLogic.ring("com.example.voip", "Mum", "Incoming call", "call", watched)?.app) // any app's call notification
     }
 
+    @Test fun knowsARingingScreen() {
+        assertTrue(KeeperLogic.looksRinging("Incoming call My Etisalat 2nd Non Cam United Arab Emirates Bixby text call"))
+        assertFalse(KeeperLogic.looksRinging("00:12 My Etisalat 2nd Non Cam End call Speaker Mute Keypad"))
+    }
+
     @Test fun countsSeparateRingsInTenMinutes() {
         val k = KeeperLogic.Counter()
         assertEquals(1, k.add("Sara", 0))

@@ -28,6 +28,9 @@ object KeeperLogic {
 
     private val RINGING_SCREEN = Regex("""\b(answer|accept|decline|reject|incoming|swipe)\b""", RegexOption.IGNORE_CASE)
 
+    /** Does a call screen's text look like it's ringing (Answer / Decline / Incoming call)? */
+    fun looksRinging(screen: String): Boolean = RINGING_SCREEN.containsMatchIn(screen)
+
     /**
      * A ringing call screen (11 Dec 2026 test: Samsung's in-call screen rang four times and only the "missed call"
      * notifications reached Hands — the ring itself is a full-screen window). The screen's text has the caller's
