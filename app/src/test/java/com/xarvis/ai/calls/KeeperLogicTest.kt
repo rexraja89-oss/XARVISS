@@ -231,6 +231,11 @@ class KeeperLogicTest {
         val pcm = shortArrayOf(0, 1, -1, 32767, -32768, 1234)
         assertTrue(pcm.contentEquals(KeeperLogic.pcmShorts(KeeperLogic.pcmBytes(pcm))))
         assertEquals(32768, KeeperLogic.peak(pcm))
+        // A long answer goes into the call in parts small enough for one Binder call each, none lost, none empty.
+        assertEquals(listOf(0 until 64_000, 64_000 until 128_000, 128_000 until 150_000), KeeperLogic.parts(150_000, 64_000))
+        assertEquals(listOf(0 until 64_000), KeeperLogic.parts(64_000, 64_000))
+        assertEquals(listOf(0 until 5), KeeperLogic.parts(5, 64_000))
+        assertTrue(KeeperLogic.parts(0, 64_000).isEmpty())
         // TextToSpeech's 24 kHz → the line's 16 kHz: two thirds as many samples, a steady tone keeps its level.
         val tone = ShortArray(24_000) { i -> (10_000 * Math.sin(2 * Math.PI * 300 * i / 24_000.0)).toInt().toShort() }
         val down = KeeperLogic.resample(tone, 24_000, 16_000)

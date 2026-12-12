@@ -450,7 +450,7 @@ object CallKeeper {
         val brain = com.xarvis.ai.llm.CloudLlm(c)
         suspend fun sayPcm(pcm: ShortArray, what: String) {
             log(c, "said \"${what.take(40)}…\": ${ShellLink.speak(c, pcm)}")
-            ShellLink.hear(c, Int.MAX_VALUE / 4) // what came in while XARVIS spoke
+            ShellLink.flush(c) // what came in while XARVIS spoke
         }
         suspend fun say(text: String) {
             val pcm = tts.prepare(text)?.let { f -> pcmOf(f).also { f.delete() } }

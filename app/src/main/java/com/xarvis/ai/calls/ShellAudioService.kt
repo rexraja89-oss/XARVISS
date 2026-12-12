@@ -56,6 +56,7 @@ class ShellAudioService() : Binder() {
         private const val TAG = "XarvisCallLine"
         private const val USAGE_CALL_ASSISTANT = 17 // AudioAttributes' hidden system usage for call redirection
         private const val MAX_BUFFER_S = 60
+        private const val MAX_REPLY = 256 * 1024 // 8 s at 16 kHz
     }
 
     /**
@@ -112,7 +113,7 @@ class ShellAudioService() : Binder() {
                 when (code) {
                     PROBE -> probe()
                     OPEN -> open(data.readInt(), data.readInt())
-                    SPEAK -> speak(data.createByteArray() ?: ByteArray(0))
+                    SPEAK -> speak(data.createByteArray() ?: ByteArray(0), data.readInt() != 0)
                     CLOSE -> closeLine()
                     ANSWER -> answerCall()
                     else -> endCall()
@@ -251,17 +252,29 @@ class ShellAudioService() : Binder() {
         }
     }
 
-    /** What the far side said since the last call, at most [max] bytes (the rest stays for the next). */
+    /**
+     * What the far side said since the last call, at most [max] bytes (the rest stays for the next); [max] < 0 drops it
+     * all and returns nothing. A reply stays well under Binder's 1-MB limit: at most [MAX_REPLY] bytes.
+     */
     private fun take(max: Int): ByteArray = synchronized(heard) {
-        val all = heard.toByteArray()
-        val n = minOf(all.size, maxOf(0, max) and 1.inv())
-        heard.reset()
-        if (n < all.size) heard.write(all, n, all.size - n)
-        all.copyOf(n)
+        if (max < 0) {
+            heard.reset()
+            ByteArray(0)
+        } else {
+            val all = heard.toByteArray()
+            val n = minOf(all.size, max and 1.inv(), MAX_REPLY)
+            heard.reset()
+            if (n < all.size) heard.write(all, n, all.size - n)
+            all.copyOf(n)
+        }
     }
 
-    /** Plays [pcm] (16-bit mono at the line's rate) into the call and returns once it has been heard (or failed). */
-    private fun speak(pcm: ByteArray): String {
+    /**
+     * Plays [pcm] (16-bit mono at the line's rate) into the call. With [wait] it returns once the last sample has gone
+     * out (or failed); without, as soon as all of it is in the track — so [ShellLink] can send a long answer in parts
+     * (each Binder call stays small) with no gap between them.
+     */
+    private fun speak(pcm: ByteArray, wait: Boolean): String {
         val t = track ?: return "error: the line isn't open"
         if (pcm.isEmpty()) return "ok 0 ms"
         val frames = pcm.size / 2
@@ -276,6 +289,7 @@ class ShellAudioService() : Binder() {
             at += n
             if (at < pcm.size) Thread.sleep(10)
         }
+        if (!wait) return if (at < pcm.size) "error: only ${at / 2} of $frames frames went in" else "ok, queued $ms ms"
         // Return when the last sample has gone out (the head position counts frames played).
         while (System.currentTimeMillis() < deadline && t.playbackHeadPosition - start < frames) Thread.sleep(20)
         val played = t.playbackHeadPosition - start

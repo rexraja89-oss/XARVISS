@@ -453,6 +453,9 @@ Never share Rex's private information, never promise anything except passing the
 
     fun pcmShorts(b: ByteArray): ShortArray = ShortArray(b.size / 2) { i -> ((b[2 * i].toInt() and 0xff) or (b[2 * i + 1].toInt() shl 8)).toShort() }
 
+    /** [size] items cut into consecutive ranges of at most [max] (none for 0): how a long answer goes into the call. */
+    fun parts(size: Int, max: Int): List<IntRange> = (0 until size step maxOf(1, max)).map { it until minOf(size, it + maxOf(1, max)) }
+
     /** The loudest sample (absolute) in [pcm]. */
     fun peak(pcm: ShortArray): Int { var p = 0; for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > p) p = a }; return p }
 

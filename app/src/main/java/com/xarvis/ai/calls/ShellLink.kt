@@ -93,13 +93,30 @@ object ShellLink {
     /** Opens both directions of the line ([ShellAudioService.PSTN] or [ShellAudioService.VOIP]) at [RATE]. */
     suspend fun open(c: Context, mode: Int): String = text(call(c, ShellAudioService.OPEN, { it.writeInt(mode); it.writeInt(RATE) }) { it.readString() })
 
-    /** Plays [pcm] (mono, [RATE] Hz) into the call; returns when it has been played. */
-    suspend fun speak(c: Context, pcm: ShortArray): String =
-        text(call(c, ShellAudioService.SPEAK, { it.writeByteArray(KeeperLogic.pcmBytes(pcm)) }) { it.readString() })
+    /**
+     * Plays [pcm] (mono, [RATE] Hz) into the call; returns when it has been played. Sent in 4-s parts: one Binder call
+     * must stay well under 1 MB (a 30-s answer would be 960 KB).
+     */
+    suspend fun speak(c: Context, pcm: ShortArray): String {
+        val parts = KeeperLogic.parts(pcm.size, RATE * 4)
+        var last = "ok 0 ms"
+        for ((i, r) in parts.withIndex()) {
+            val part = pcm.copyOfRange(r.first, r.last + 1)
+            val wait = i == parts.lastIndex
+            last = text(call(c, ShellAudioService.SPEAK, { it.writeByteArray(KeeperLogic.pcmBytes(part)); it.writeInt(if (wait) 1 else 0) }) { it.readString() })
+            if (!last.startsWith("ok")) return if (parts.size > 1) "part ${i + 1} of ${parts.size}: $last" else last
+        }
+        return if (parts.size > 1) "${parts.size} parts; $last" else last
+    }
 
     /** Her voice since the last call ([RATE] Hz mono), at most [maxSamples]. */
     suspend fun hear(c: Context, maxSamples: Int = RATE * 2): ShortArray =
         call(c, ShellAudioService.HEAR, { it.writeInt(maxSamples * 2) }) { KeeperLogic.pcmShorts(it.createByteArray() ?: ByteArray(0)) }.getOrDefault(ShortArray(0))
+
+    /** Drops what the far side said so far (e.g. while XARVIS was speaking: the line can carry its own echo). */
+    suspend fun flush(c: Context) {
+        call(c, ShellAudioService.HEAR, { it.writeInt(-1) }) { it.createByteArray() }
+    }
 
     suspend fun close(c: Context): String = if (remote == null) "closed" else text(call(c, ShellAudioService.CLOSE, {}) { it.readString() })
 
