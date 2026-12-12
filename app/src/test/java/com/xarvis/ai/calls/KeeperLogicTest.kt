@@ -236,6 +236,15 @@ class KeeperLogicTest {
         assertEquals(listOf(0 until 64_000), KeeperLogic.parts(64_000, 64_000))
         assertEquals(listOf(0 until 5), KeeperLogic.parts(5, 64_000))
         assertTrue(KeeperLogic.parts(0, 64_000).isEmpty())
+        // Android's reports come gzipped from the helper and are read by filter: matches with context, gaps marked.
+        val report = (1..20).joinToString("\n") { if (it == 5) "  Telephony Tx (0x10000)" else if (it == 15) "mixPort incall_music_uplink" else "line $it" }
+        val packed = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(report.toByteArray()) } }.toByteArray()
+        assertEquals(report, KeeperLogic.gunzip(packed))
+        assertEquals("2 matching lines of 20:\nline 4\n  Telephony Tx (0x10000)\nline 6\n--\nline 14\nmixPort incall_music_uplink\nline 16\n",
+            KeeperLogic.grep(report, "telephony tx|INCALL", around = 1))
+        assertTrue(KeeperLogic.grep(report, "Tx (0x").contains("Telephony Tx")) // not a valid pattern: taken literally
+        assertEquals("(no line matches \"voice_tx\" in 20 lines)", KeeperLogic.grep(report, "voice_tx"))
+        assertEquals(report.take(10), KeeperLogic.grep(report, "", max = 10))
         // TextToSpeech's 24 kHz → the line's 16 kHz: two thirds as many samples, a steady tone keeps its level.
         val tone = ShortArray(24_000) { i -> (10_000 * Math.sin(2 * Math.PI * 300 * i / 24_000.0)).toInt().toShort() }
         val down = KeeperLogic.resample(tone, 24_000, 16_000)

@@ -276,6 +276,11 @@ class MissionTest {
         assertEquals("picture", m.steps[3].arg); assertEquals("name:cover art", m.steps[3].arg2)
         assertEquals("3", m.steps[4].arg2)
         assertEquals(listOf("voice", "shell"), Mission.parse("calls voice\ncalls shell").steps.map { it.arg })
+        // Android's audio reports (now, or saved during a call) and which way answers first.
+        val d = Mission.parse("calls dump policy Telephony|incall\ncalls dumps\ncalls dump 2 call_screen\ncalls way bixby\ncalls dump\ncalls way")
+        assertEquals(listOf("line 5: I don't understand \"calls dump\"", "line 6: I don't understand \"calls way\""), d.problems)
+        assertEquals(listOf("dump", "dumps", "dump", "way"), d.steps.map { it.arg })
+        assertEquals(listOf("policy Telephony|incall", "", "2 call_screen", "bixby"), d.steps.map { it.arg2 })
         val k = Mission.parse("calls log\ncalls answer Test\ncalls from Mum, Sara\ncalls answer\ncalls dance")
         assertEquals(listOf("line 4: I don't understand \"calls answer\"", "line 5: I don't understand \"calls dance\""), k.problems)
         assertEquals(Mission.Kind.CALLS, k.steps[0].kind); assertEquals("log", k.steps[0].arg)

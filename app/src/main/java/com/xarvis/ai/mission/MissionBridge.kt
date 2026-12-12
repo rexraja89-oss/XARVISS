@@ -251,6 +251,9 @@ object MissionBridge {
                 "messages" -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Messages)
                 "voice" -> k.voiceCheck(c)
                 "shell" -> k.shellCheck(c)
+                "dump" -> k.dumpCmd(c, arg)
+                "dumps" -> k.dumpsList(c)
+                "way" -> k.setWay(c, arg)
                 else -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Status)
             }
         }

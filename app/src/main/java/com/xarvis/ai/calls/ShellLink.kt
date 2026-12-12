@@ -118,6 +118,11 @@ object ShellLink {
         call(c, ShellAudioService.HEAR, { it.writeInt(-1) }) { it.createByteArray() }
     }
 
+    /** Android's report of [service] (one of [ShellAudioService.DUMPABLE]), read by the shell helper; or "error: …". */
+    suspend fun dump(c: Context, service: String): String =
+        call(c, ShellAudioService.DUMP, { it.writeString(service) }) { p -> p.createByteArray()?.let { KeeperLogic.gunzip(it) }.orEmpty() }
+            .getOrElse { "error: ${it.message}" }
+
     suspend fun close(c: Context): String = if (remote == null) "closed" else text(call(c, ShellAudioService.CLOSE, {}) { it.readString() })
 
     /** Picks up the ringing phone call through Android's call service. */

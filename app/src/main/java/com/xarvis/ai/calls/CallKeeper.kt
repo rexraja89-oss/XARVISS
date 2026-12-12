@@ -178,10 +178,11 @@ object CallKeeper {
         log(c, "screen before answering: ${before.take(3000)}")
         // 12 Dec: with Shizuku's shell helper XARVIS has its own line into the call — its Hindi voice goes in, her voice
         // comes out — so it's the first choice wherever Shizuku runs; the ways below are for a phone without it.
-        if (ShellLink.allowed()) {
+        if (ShellLink.allowed() && way(c) != "bixby") {
             if (lineCall(c, hands, p, app)) return
             log(c, "line: not used — trying the other ways")
-        } else if (ShellLink.installed(c)) log(c, "line: ${ShellLink.state(c)}")
+        } else if (ShellLink.allowed()) log(c, "line: skipped — \"calls way bixby\" puts Bixby text call first")
+        else if (ShellLink.installed(c)) log(c, "line: ${ShellLink.state(c)}")
         // 12 Dec, test 7: XARVIS answered and spoke, but only the S22's own loudspeaker played it — the call's echo
         // canceller removes whatever the phone itself plays, so the caller heard nothing. Samsung's "Bixby text call"
         // speaks typed words into the call: on a phone call that offers it, XARVIS answers with it and types.
@@ -345,7 +346,72 @@ object CallKeeper {
         val s = ShellLink.state(c)
         if (!ShellLink.running()) return "🔌 $s."
         if (!ShellLink.allowed()) return if (ShellLink.askPermission()) "🔌 $s — Shizuku is asking now: tap Allow." else "🔌 $s (couldn't ask)."
-        return "🔌 $s.\n" + ShellLink.probe(c.applicationContext)
+        val screening = if (android.os.Build.VERSION.SDK_INT >= 30)
+            runCatching { if (c.getSystemService(AudioManager::class.java).isCallScreeningModeSupported) "yes" else "no" }.getOrDefault("?")
+        else "?"
+        return "🔌 $s. Android's call-screen audio mode supported: $screening. Answering way: ${way(c)}.\n" + ShellLink.probe(c.applicationContext)
+    }
+
+    /** Which way answers first where Shizuku runs: "line" (XARVIS's own voice line) or "bixby" (Bixby text call). */
+    private fun way(c: Context): String = prefs(c).getString("way", "line") ?: "line"
+
+    /** "calls way line|bixby" — "bixby" lets a test call show (in the saved reports) how Bixby's voice gets into a call. */
+    fun setWay(c: Context, arg: String): String {
+        val w = arg.trim().lowercase()
+        if (w != "line" && w != "bixby") return "Answering way is ${way(c)} — say \"calls way line\" or \"calls way bixby\"."
+        prefs(c).edit().putString("way", w).apply()
+        return if (w == "bixby") "Next calls: Bixby text call first (XARVIS's own line stays ready; reports are saved during the call)."
+        else "Next calls: XARVIS's own line first."
+    }
+
+    // ---- Android's audio reports through the shell helper (12 Dec, test 10: XARVIS's voice played to the telephony
+    // device, Android said 100% played, the caller heard silence — the reports show which output and mode each sound
+    // used, and how Samsung's Bixby text call does it) ----
+
+    private val REPORTS = linkedMapOf("policy" to "media.audio_policy", "flinger" to "media.audio_flinger", "audio" to "audio", "telecom" to "telecom")
+
+    private fun dumpDir(c: Context) = java.io.File(c.filesDir, "keeper-dumps").apply { mkdirs() }
+
+    private fun savedDumps(c: Context): List<java.io.File> = dumpDir(c).listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
+
+    /** Saves the audio reports now (during a call); the newest 24 files are kept. */
+    private suspend fun saveDumps(c: Context, tag: String) {
+        if (!ShellLink.allowed()) return
+        val stamp = java.text.SimpleDateFormat("HHmmss", Locale.US).format(java.util.Date())
+        val saved = ArrayList<String>()
+        for ((short, service) in REPORTS) {
+            if (short == "telecom") continue
+            val text = ShellLink.dump(c, service)
+            val f = java.io.File(dumpDir(c), "$stamp-$tag-$short.txt")
+            runCatching { f.writeText(text); saved += "$short ${text.length / 1024} KB" }
+        }
+        savedDumps(c).drop(24).forEach { it.delete() }
+        log(c, "reports saved ($tag): ${saved.joinToString()}")
+    }
+
+    /** "calls dumps": the saved reports, newest first. */
+    fun dumpsList(c: Context): String {
+        val files = savedDumps(c)
+        if (files.isEmpty()) return "No saved reports yet (XARVIS saves them a few seconds into each call it answers)."
+        return files.mapIndexed { i, f -> "${i + 1}. ${f.name} (${f.length() / 1024} KB)" }.joinToString("\n")
+    }
+
+    /** "calls dump policy|flinger|audio|telecom [filter]" reads a report now; "calls dump N [filter]" a saved one. */
+    suspend fun dumpCmd(c: Context, arg: String): String {
+        val what = arg.trim().substringBefore(' ').lowercase()
+        val filter = arg.trim().substringAfter(' ', "").trim()
+        val n = what.toIntOrNull()
+        return when {
+            n != null -> {
+                val f = savedDumps(c).getOrNull(n - 1) ?: return "No saved report #$n — see \"calls dumps\"."
+                "📄 ${f.name}: " + KeeperLogic.grep(f.readText(), filter)
+            }
+            what in REPORTS -> {
+                if (!ShellLink.allowed()) return "🔌 ${ShellLink.state(c)} — the reports need the shell helper."
+                "📄 ${REPORTS.getValue(what)} now: " + KeeperLogic.grep(ShellLink.dump(c, REPORTS.getValue(what)), filter)
+            }
+            else -> "Which report? policy, flinger, audio or telecom (read now), or a saved one's number (see \"calls dumps\")."
+        }
     }
 
     /** A WAV file (as TextToSpeech writes it) as samples at the line's rate; null if it isn't one. */
@@ -395,10 +461,12 @@ object CallKeeper {
                 // "voice communication", 7): logged for the first real app call.
                 delay(1_500)
                 log(c, "recording now: ${runCatching { c.getSystemService(AudioManager::class.java).activeRecordingConfigurations.joinToString { "source ${it.clientAudioSource}" } }.getOrDefault("?")}")
+                scope.launch { delay(1_500); saveDumps(c, "app") }
             } else {
                 delay(500)
                 val opened = ShellLink.open(c, mode)
                 log(c, "line (phone call): $opened")
+                scope.launch { delay(2_000); saveDumps(c, "line") } // while the greeting plays
                 if (!opened.startsWith("voice in: ok")) {
                     endLine(c, voip)
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I picked up but couldn't speak into the call ($opened) — please call her.")
@@ -576,6 +644,8 @@ object CallKeeper {
         }
         lastAnswered = System.currentTimeMillis()
         log(c, "answered: Bixby text call")
+        // While Bixby speaks its opening words and XARVIS's first message: how its voice gets into the call.
+        if (ShellLink.allowed()) scope.launch { delay(2_500); saveDumps(c, "bixby"); delay(6_000); saveDumps(c, "bixby2") }
         var box = waitForBox(c, hands, 12_000)
         if (box == null && inCall(c)) {
             // Picked up as a plain call: switch it to a text call if the screen has that button.

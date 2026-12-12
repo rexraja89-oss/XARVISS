@@ -198,3 +198,18 @@ Built (v1.0.478):
   audio mode isn't normal (someone is in a call). AudioTrack/AudioRecord name their owner from
   `ActivityThread.currentOpPackageName()` / `AttributionSource.myAttributionSource()` (uid-based → com.android.shell),
   not from the caller, so only the policy check needed the cleared identity.
+- **v1.0.480 probe (no call on):** app-call line "voice in ok, sound out ok" — the identity fix works.
+- **Test 10 (12 Dec, v1.0.480, phone call from the test number):** ring #3 → "answered: Android's call service (shell)"
+  (acceptRingingCall, at once) → "line (phone call): voice in: ok (device type 18); her voice: ok" → the 13.5-s
+  greeting "4 parts; ok, 101% played" → turn 1 heard the caller (peak 9825) → script → after the call, offline → alarm.
+  **The caller heard total silence.** Android routed XARVIS's USAGE_CALL_ASSISTANT track to TELEPHONY_TX (device 18)
+  and played it, but Samsung's audio HAL didn't put it into the uplink (mode IN_CALL). Hearing the caller
+  (VOICE_DOWNLINK + call redirection) works. Samsung's Bixby text call does get its (Korean) voice into calls on the same
+  phone — so: **audio reports** through the helper (`dumpsys`, the shell user may run it): `calls dump
+  policy|flinger|audio|telecom [regex]` reads one now; XARVIS saves policy/flinger/audio reports 2 s into each line
+  call ("line"/"app") and 2.5 s + 8.5 s into each Bixby text call ("bixby"/"bixby2"); `calls dumps` lists them,
+  `calls dump N [regex]` reads one. `calls way bixby|line` picks which answers first (to capture Bixby's way).
+  `calls shell` now also says whether Android's call-screen audio mode is supported (AudioManager
+  .isCallScreeningModeSupported): on Pixel, MODE_CALL_SCREENING is where TELEPHONY_TX feeds the uplink with the mic
+  off; the shell user may set MODE_CALL_SCREENING / MODE_CALL_REDIRECT (MODIFY_PHONE_STATE).
+- Reading the log over the live line: don't cut at "screen after" (log lines contain it) — pick lines by timestamp.

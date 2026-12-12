@@ -45,6 +45,10 @@ class ShellAudioService() : Binder() {
         const val CLOSE = 5
         const val ANSWER = 6
         const val END_CALL = 7
+        const val DUMP = 8
+
+        /** Android's reports XARVIS may read through the helper (`dumpsys`): only the audio and call ones. */
+        val DUMPABLE = setOf("media.audio_policy", "media.audio_flinger", "audio", "telecom")
 
         /** Shizuku's "destroy" transaction (16777114 in AIDL terms). */
         const val DESTROY = 16777115
@@ -57,6 +61,7 @@ class ShellAudioService() : Binder() {
         private const val USAGE_CALL_ASSISTANT = 17 // AudioAttributes' hidden system usage for call redirection
         private const val MAX_BUFFER_S = 60
         private const val MAX_REPLY = 256 * 1024 // 8 s at 16 kHz
+        private const val MAX_DUMP = 4 * 1024 * 1024 // gzipped, a report this size is ~400 KB: under Binder's 1 MB
     }
 
     /**
@@ -97,11 +102,18 @@ class ShellAudioService() : Binder() {
             exitProcess(0)
         }
         if (code == IBinder.INTERFACE_TRANSACTION) { reply?.writeString(DESCRIPTOR); return true }
-        if (code !in PROBE..END_CALL) return super.onTransact(code, data, reply, flags)
+        if (code !in PROBE..DUMP) return super.onTransact(code, data, reply, flags)
         data.enforceInterface(DESCRIPTOR)
         if (code == HEAR) {
             val max = data.readInt()
             val bytes = runCatching { take(max) }.getOrDefault(ByteArray(0))
+            reply?.writeNoException()
+            reply?.writeByteArray(bytes)
+            return true
+        }
+        if (code == DUMP) {
+            val service = data.readString().orEmpty()
+            val bytes = runCatching { dump(service) }.getOrElse { gzip("error: ${why(it)}".toByteArray()) }
             reply?.writeNoException()
             reply?.writeByteArray(bytes)
             return true
@@ -164,6 +176,25 @@ class ShellAudioService() : Binder() {
         return "🔌 Call line helper: uid ${Process.myUid()}, pid ${Process.myPid()}, speaks as $identity. Rights: $rights. " +
             "Phone-call line (PSTN): $pstn. App-call line: $voip. Audio mode now $mode."
     }
+
+    /**
+     * Android's own report of [service] (`dumpsys`, which the shell user may run and an app may not), gzipped. Shows
+     * which output each sound goes to and with which flags, the audio mode and who set it — how Samsung's Bixby text
+     * call gets its voice into a call where XARVIS's track (12 Dec, test 10) played to the telephony device unheard.
+     */
+    private fun dump(service: String): ByteArray {
+        require(service in DUMPABLE) { "not a report XARVIS reads: $service" }
+        val p = ProcessBuilder("/system/bin/dumpsys", service).redirectErrorStream(true).start()
+        val out = java.io.ByteArrayOutputStream()
+        val reader = Thread({ runCatching { p.inputStream.use { it.copyTo(out) } } }, "xarvis-dump").apply { isDaemon = true; start() }
+        reader.join(30_000)
+        if (reader.isAlive) p.destroy()
+        val raw = out.toByteArray()
+        return gzip(if (raw.size > MAX_DUMP) raw.copyOf(MAX_DUMP) else raw)
+    }
+
+    private fun gzip(b: ByteArray): ByteArray =
+        java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
 
     private fun hasRight(permission: String): Boolean = runCatching {
         val am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)

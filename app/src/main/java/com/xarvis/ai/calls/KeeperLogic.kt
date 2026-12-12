@@ -453,6 +453,36 @@ Never share Rex's private information, never promise anything except passing the
 
     fun pcmShorts(b: ByteArray): ShortArray = ShortArray(b.size / 2) { i -> ((b[2 * i].toInt() and 0xff) or (b[2 * i + 1].toInt() shl 8)).toShort() }
 
+    /** Text that came gzipped (the helper's reports). */
+    fun gunzip(b: ByteArray): String = java.util.zip.GZIPInputStream(b.inputStream()).use { it.readBytes() }.toString(Charsets.UTF_8)
+
+    /**
+     * The lines of [text] matching [filter] (a regular expression, any case; taken literally if it isn't one), each
+     * with [around] lines either side, overlapping stretches merged and gaps marked "--"; at most [max] characters. With
+     * no filter, the start of [text].
+     */
+    fun grep(text: String, filter: String, around: Int = 2, max: Int = 48_000): String {
+        if (filter.isBlank()) return text.take(max)
+        val re = runCatching { Regex(filter, RegexOption.IGNORE_CASE) }.getOrElse { Regex(Regex.escape(filter), RegexOption.IGNORE_CASE) }
+        val lines = text.lines()
+        val keep = BooleanArray(lines.size)
+        var hits = 0
+        lines.forEachIndexed { i, l -> if (re.containsMatchIn(l)) { hits++; for (j in maxOf(0, i - around)..minOf(lines.lastIndex, i + around)) keep[j] = true } }
+        if (hits == 0) return "(no line matches \"$filter\" in ${lines.size} lines)"
+        val out = StringBuilder("$hits matching lines of ${lines.size}:\n")
+        var gap = false
+        var printed = false
+        for (i in lines.indices) {
+            if (!keep[i]) { gap = true; continue }
+            if (gap && printed) out.append("--\n")
+            gap = false
+            printed = true
+            out.append(lines[i]).append('\n')
+            if (out.length > max) return out.take(max).toString() + "\n… (cut at $max characters)"
+        }
+        return out.toString()
+    }
+
     /** [size] items cut into consecutive ranges of at most [max] (none for 0): how a long answer goes into the call. */
     fun parts(size: Int, max: Int): List<IntRange> = (0 until size step maxOf(1, max)).map { it until minOf(size, it + maxOf(1, max)) }
 

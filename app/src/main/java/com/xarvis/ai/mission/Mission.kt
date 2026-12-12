@@ -165,10 +165,12 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 }
                 // Call Keeper from a mission (11 Dec 2026): "calls log", "calls answer Test", "calls from Mum, Sara", "calls off", "calls status",
                 // "calls voice" (12 Dec: which voice engine speaks Hindi here, tested without a sound),
-                // "calls shell" (12 Dec: Shizuku's state, its "Allow XARVIS?" box when needed, the call line helper's report)
-                "calls" -> Regex("""^(log|status|off|messages|answer|from|voice|shell)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
+                // "calls shell" (12 Dec: Shizuku's state, its "Allow XARVIS?" box when needed, the call line helper's report),
+                // "calls dump policy Telephony" / "calls dumps" / "calls dump 2 incall" (Android's audio reports, now or saved
+                // during a call), "calls way bixby|line" (which way answers first)
+                "calls" -> Regex("""^(log|status|off|messages|answer|from|voice|shell|dumps|dump|way)\b\s*(.*)$""", RegexOption.IGNORE_CASE).find(rest)?.let {
                     val op = it.groupValues[1].lowercase(); val arg = it.groupValues[2].trim()
-                    if ((op == "answer" || op == "from") && arg.isEmpty()) null else s(Kind.CALLS, op, arg)
+                    if (op in setOf("answer", "from", "dump", "way") && arg.isEmpty()) null else s(Kind.CALLS, op, arg)
                 }
                 "list" -> {
                     // `list videos [N]`: names, sizes and dates only, so Claude can pick the right file to upload
