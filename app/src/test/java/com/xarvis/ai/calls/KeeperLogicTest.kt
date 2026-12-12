@@ -2,6 +2,7 @@ package com.xarvis.ai.calls
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,6 +43,31 @@ class KeeperLogicTest {
         assertEquals(1, k.add("Mum", 70_000)) // each person counts alone
         assertEquals(3, k.add("sara", 120_000))
         assertEquals(1, k.add("Sara", 120_000 + 11 * 60_000L)) // the old ones left the window
+    }
+
+    @Test fun aLongRingIsOneCall() {
+        // The phone test of 12 Dec: ring reports every 1.5 s for 30 s, "missed", a pause, the next call.
+        val k = KeeperLogic.Counter()
+        var t = 0L
+        while (t <= 30_000) { assertEquals(1, k.add("Sara", t)); t += 1_500 }
+        assertEquals(1, k.add("Sara", 31_000, missed = true))
+        assertEquals(2, k.add("Sara", 41_000))
+        t = 41_000; while (t <= 72_000) { assertEquals(2, k.add("Sara", t)); t += 1_500 }
+        assertEquals(2, k.add("Sara", 73_000, missed = true))
+        assertEquals(3, k.add("Sara", 80_000))
+        // A call only seen as "missed" notices (screen never seen) still counts each one.
+        val m = KeeperLogic.Counter()
+        assertEquals(1, m.add("Mum", 0, missed = true)); assertEquals(2, m.add("Mum", 50_000, missed = true))
+        // imo: one "incoming" notice, "missed" 45 s later = one call.
+        val i = KeeperLogic.Counter()
+        assertEquals(1, i.add("Mum", 0)); assertEquals(1, i.add("Mum", 45_000, missed = true))
+    }
+
+    @Test fun findsTheAnswerButton() {
+        assertTrue(KeeperLogic.isAnswerAction("Answer")); assertTrue(KeeperLogic.isAnswerAction("ACCEPT"))
+        assertTrue(KeeperLogic.isAnswerAction("Answer as audio"))
+        assertFalse(KeeperLogic.isAnswerAction("Decline")); assertFalse(KeeperLogic.isAnswerAction("Reject"))
+        assertFalse(KeeperLogic.isAnswerAction("Reply"))
     }
 
     @Test fun readsTheBrainsTurn() {

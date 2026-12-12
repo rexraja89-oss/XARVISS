@@ -91,6 +91,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                     com.xarvis.ai.calls.CallKeeper.onNotice(
                         this, pkg, e.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty(),
                         e.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty(), n.category,
+                        n.actions.orEmpty().mapNotNull { a -> a.actionIntent?.let { (a.title?.toString() ?: "") to it } },
                     )
                 }
                 val cb = HandsBridge.notification ?: return

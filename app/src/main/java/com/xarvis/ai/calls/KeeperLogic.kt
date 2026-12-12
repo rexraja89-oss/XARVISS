@@ -59,18 +59,39 @@ object KeeperLogic {
      * Counts separate rings per person. A ring's notification can arrive several times (updates, then "missed"), so
      * events closer than [sameRingMs] to the last counted one are the same ring.
      */
-    class Counter(private val windowMs: Long = 10 * 60_000L, private val sameRingMs: Long = 40_000L) {
-        private val rings = HashMap<String, ArrayList<Long>>()
+    /**
+     * Counts separate calls. While a call rings, the ringing screen reports every ~1.5 s, so a new call starts only
+     * after [quietMs] with nothing heard from that person; the "missed" notice that ends a ring belongs to it (up to
+     * [missedMs] after the last ring report), and a new ring right after a "missed" is the next call.
+     */
+    class Counter(private val windowMs: Long = 10 * 60_000L, private val quietMs: Long = 6_000L, private val missedMs: Long = 90_000L) {
+        private class Seen(val starts: ArrayList<Long> = ArrayList(), var last: Long = 0, var lastMissed: Boolean = false)
+        private val people = HashMap<String, Seen>()
 
-        /** Records an event; returns how many separate rings this person made in the window (this one included). */
-        fun add(name: String, now: Long): Int {
-            val list = rings.getOrPut(name.lowercase()) { ArrayList() }
-            list.removeAll { now - it > windowMs }
-            if (list.isEmpty() || now - list.last() >= sameRingMs) list += now
-            return list.size
+        /** Records an event; returns how many separate calls this person made in the window (this one included). */
+        fun add(name: String, now: Long, missed: Boolean = false): Int {
+            val s = people.getOrPut(name.lowercase()) { Seen() }
+            s.starts.removeAll { now - it > windowMs }
+            val gap = now - s.last
+            val newCall = s.starts.isEmpty() || when {
+                missed -> s.lastMissed || gap > missedMs
+                s.lastMissed -> gap > 2_000
+                else -> gap > quietMs
+            }
+            if (newCall) s.starts += now
+            s.last = now
+            s.lastMissed = missed
+            return s.starts.size
         }
 
-        fun clear(name: String) { rings.remove(name.lowercase()) }
+        fun clear(name: String) { people.remove(name.lowercase()) }
+    }
+
+    /** A notification button that picks the call up ("Answer", "Accept", "Pick up"), not "Decline". */
+    fun isAnswerAction(title: String): Boolean {
+        val t = title.lowercase().trim()
+        return t.isNotEmpty() && t.length <= 30 && !Regex("decline|reject|dismiss|end|ignore|silence").containsMatchIn(t) &&
+            Regex("answer|accept|pick up|receive|उठा|जवाब").containsMatchIn(t)
     }
 
     /** What the brain answered for one turn of the call. */

@@ -87,13 +87,19 @@ object CallKeeper {
     // ---- watching ----
 
     /** Every notification Hands sees (call notifications are "ongoing", so this runs before Board's filter). */
-    fun onNotice(c: Context, pkg: String, title: String, text: String, category: String?) {
+    fun onNotice(c: Context, pkg: String, title: String, text: String, category: String?, actions: List<Pair<String, PendingIntent>> = emptyList()) {
         if (pkg !in KeeperLogic.CALL_APPS && category != "call") return
         val list = people(c)
         if (list.isEmpty()) return
         val ring = KeeperLogic.ring(pkg, title, text, category, list.map { it.name }) ?: return
+        if (!ring.missed) actions.firstOrNull { KeeperLogic.isAnswerAction(it.first) }?.let {
+            answerButton = Triple(ring.name, System.currentTimeMillis(), it.second)
+        }
         onRing(c, ring, list)
     }
+
+    /** The newest ringing notification's own Answer button (who, when, what it does): the surest way to pick up. */
+    @Volatile private var answerButton: Triple<String, Long, PendingIntent>? = null
 
     /** A call screen came to the front (Samsung rings in a full-screen window, not a notification). */
     @Volatile private var lastScreenCheck = 0L
@@ -113,7 +119,7 @@ object CallKeeper {
 
     private fun onRing(c: Context, ring: KeeperLogic.Ring, list: List<KeeperLogic.Person>) {
         val now = System.currentTimeMillis()
-        val n = counter.add(ring.name, now)
+        val n = counter.add(ring.name, now, ring.missed)
         log(c, "${if (ring.missed) "missed" else "ring"} #$n from ${ring.name} on ${ring.app}")
         // Safety net: the 3rd missed call means I didn't manage to answer — wake Rex now.
         if (ring.missed && n >= THRESHOLD && !busy && now - lastAnswered > 3 * 60_000L) {
@@ -157,13 +163,16 @@ object CallKeeper {
             wakeRex(c, p.name, "${p.name} called $THRESHOLD times. Hands was off, so I couldn't answer.")
             return
         }
-        log(c, "screen before answering: ${hands.screenElements(25).take(600)}")
-        val answered = hands.pressAnywhere(listOf("Answer", "Accept", "Answer call", "Accept call", "Pick up", "Receive"))
+        if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
+        log(c, "screen before answering: ${hands.screenElements(60).take(3000)}")
+        val answered = answer(c, hands, p.name, app)
         if (answered == null) {
-            log(c, "no Answer button found — she may have hung up")
-            return // Rex wakes on the next ring's count anyway; nothing to answer
+            log(c, "couldn't pick up — waking Rex")
+            wakeRex(c, p.name, "${p.name} called $THRESHOLD times and I couldn't pick up — please call back.")
+            counter.clear(p.name)
+            return
         }
-        log(c, "pressed '$answered'")
+        log(c, "answered: $answered")
         lastAnswered = System.currentTimeMillis()
         delay(2_000)
         val speaker = hands.pressAnywhere(listOf("Speaker", "Speaker on", "Speakerphone", "Loudspeaker", "Handsfree", "Turn on speaker", "Audio"))
@@ -217,6 +226,47 @@ object CallKeeper {
         } finally {
             tts.close()
         }
+    }
+
+    /** Is a call (phone or app) connected? Before answering the mode is RINGTONE. */
+    private fun inCall(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode.let {
+        it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION
+    }
+
+    /**
+     * Picks the ringing call up; returns how, or null. Tries, in order: the call notification's own Answer button
+     * (imo, WhatsApp, a heads-up call), any Answer/Accept on screen, the headset button (phone calls), and last
+     * Samsung's green circle, dragged up the way a finger does. After each, it checks that a call is connected.
+     */
+    private suspend fun answer(c: Context, hands: HandsBridge.Hands, name: String, app: String): String? {
+        suspend fun connected(): Boolean { repeat(6) { if (inCall(c)) return true; delay(300) }; return inCall(c) }
+        answerButton?.takeIf { it.first.equals(name, true) && System.currentTimeMillis() - it.second < 120_000 }?.let { (_, _, pi) ->
+            val sent = runCatching { pi.send(); true }.getOrElse { log(c, "answer button failed: ${it.message}"); false }
+            if (sent && connected()) return "notification's Answer button"
+        }
+        repeat(2) { attempt ->
+            val label = hands.pressAnywhere(listOf("Answer", "Accept", "Answer call", "Accept call", "Swipe to answer", "Pick up", "Receive"))
+            if (label != null && connected()) return "'$label' on screen"
+            if (label == null && attempt == 0) delay(1_000) // the ringing screen may still be drawing
+        }
+        if (app == "phone") {
+            val am = c.getSystemService(AudioManager::class.java)
+            runCatching {
+                for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP))
+                    am.dispatchMediaKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_HEADSETHOOK))
+            }
+            if (connected()) return "headset button"
+            // Samsung's ringing screen: a green circle low on the left, picked up by dragging it out of its ring.
+            val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                c.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width().toFloat() to it.height().toFloat() }
+            } else c.resources.displayMetrics.let { it.widthPixels.toFloat() to it.heightPixels.toFloat() }
+            for ((fx, fy) in listOf(0.22f to 0.85f, 0.25f to 0.80f, 0.20f to 0.88f)) {
+                hands.gesture("swipe", w * fx, h * fy, w * 0.6f, h * (fy - 0.25f), 400)
+                if (connected()) return "swiped the green circle at ${(fx * 100).toInt()}%,${(fy * 100).toInt()}%"
+            }
+        }
+        log(c, "screen when giving up: ${hands.screenElements(60).take(3000)}")
+        return null
     }
 
     private suspend fun hangUp(c: Context) {

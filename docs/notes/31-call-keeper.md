@@ -16,3 +16,13 @@
 **Not proven yet:** Answer/Speaker labels in imo and WhatsApp, whether accessibility-stream TTS reaches the caller, whether the mic is silenced during each app's call, echo. First test: someone calls the S22; Claude sends `calls answer Test` and reads `calls log`. Samsung's own "Call assist" (Galaxy AI) exists in Settings too — compare.
 
 **First phone test (11–12 Dec 2026, SIM call from the G-Tab, v1.0.466):** four full rings → the log showed only `missed #1…#4`: Samsung rings in a full-screen in-call window, and the ringing itself never arrived as a notification Hands saw. v1.0.467: `KeeperLogic.ringingScreen` reads the in-call screen (`CALL_SCREENS`, window-state and content-changed events, ≤ every 1.5 s) for a watched name + Answer/Decline; any app's CATEGORY_CALL notification counts too. **Safety net:** a 3rd *missed* call within 10 min (= Call Keeper didn't manage to answer) sounds the wake alarm at once. Also learnt: after the first missed call, the carrier briefly sent the G-Tab's calls straight to voicemail (no ring at all, nothing in the S22's call list); forwarding was off (*#21#).
+
+**Second phone test (12 Dec, v1.0.467):** the ringing screen was seen and the 3rd call triggered, but (1) Samsung's
+green answer circle has no label, so "Answer" wasn't found, and (2) the counter counted one 30-second ring as two calls
+(it measured 40 s from the ring's start). Since v1.0.468: the counter starts a new call only after 6 s with no ring
+report (a "missed" notice belongs to the ring before it), and `answer()` tries in turn: the call notification's own
+Answer button (kept from the notification's actions), any Answer/Accept on screen, the headset button
+(`KEYCODE_HEADSETHOOK` via AudioManager), then a drag of Samsung's green circle (22%,85% and nearby) — each checked by
+the audio mode turning IN_CALL/IN_COMMUNICATION. If nothing picks up, Rex's alarm sounds. If a call is already
+connected after the grace (Rex answered), XARVIS stays out. No new permission (ANSWER_PHONE_CALLS would be surest for
+SIM calls but a new phone permission risks the install heuristic — see 27-lessons-learned).
