@@ -132,6 +132,8 @@ object CallKeeper {
         }
         if (!ring.missed && n < THRESHOLD) list.firstOrNull { it.name.equals(ring.name, true) }?.let { p ->
             scope.launch { runCatching { prepareGreeting(c.applicationContext, p) } }
+            // The line's shell helper takes a second or two to start: start it on her earlier rings.
+            if (ShellLink.allowed()) scope.launch { runCatching { ShellLink.connect(c.applicationContext) } }
         }
         if (ring.missed || n < THRESHOLD || busy) return
         // Rex's alarm already went off for her: let her calls ring through to him for 10 minutes.
@@ -174,6 +176,12 @@ object CallKeeper {
         if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
         val before = hands.screenElements(60)
         log(c, "screen before answering: ${before.take(3000)}")
+        // 12 Dec: with Shizuku's shell helper XARVIS has its own line into the call — its Hindi voice goes in, her voice
+        // comes out — so it's the first choice wherever Shizuku runs; the ways below are for a phone without it.
+        if (ShellLink.allowed()) {
+            if (lineCall(c, hands, p, app)) return
+            log(c, "line: not used — trying the other ways")
+        } else if (ShellLink.installed(c)) log(c, "line: ${ShellLink.state(c)}")
         // 12 Dec, test 7: XARVIS answered and spoke, but only the S22's own loudspeaker played it — the call's echo
         // canceller removes whatever the phone itself plays, so the caller heard nothing. Samsung's "Bixby text call"
         // speaks typed words into the call: on a phone call that offers it, XARVIS answers with it and types.
@@ -328,6 +336,215 @@ object CallKeeper {
         val t0 = System.currentTimeMillis()
         while (System.currentTimeMillis() - t0 < ms) { if (inCall(c)) return true; delay(300) }
         return inCall(c)
+    }
+
+    // ---- XARVIS's own line into the call (12 Dec 2026, Shizuku's shell helper: ShellLink / ShellAudioService) ----
+
+    /** "calls shell": Shizuku's state; asks for its permission when needed; then the helper's own report. */
+    suspend fun shellCheck(c: Context): String {
+        val s = ShellLink.state(c)
+        if (!ShellLink.running()) return "🔌 $s."
+        if (!ShellLink.allowed()) return if (ShellLink.askPermission()) "🔌 $s — Shizuku is asking now: tap Allow." else "🔌 $s (couldn't ask)."
+        return "🔌 $s.\n" + ShellLink.probe(c.applicationContext)
+    }
+
+    /** A WAV file (as TextToSpeech writes it) as samples at the line's rate; null if it isn't one. */
+    private fun pcmOf(f: java.io.File): ShortArray? = runCatching {
+        KeeperLogic.wavPcm(f.readBytes())?.let { (pcm, rate) -> KeeperLogic.resample(pcm, rate, ShellLink.RATE) }
+    }.getOrNull()
+
+    /**
+     * Answers and holds the call on XARVIS's own line: its Hindi voice straight into the call, her voice straight off
+     * it — no loudspeaker, no Bixby. true once the call was picked up (whatever came after); false if the call wasn't
+     * touched, so the other ways get their turn.
+     */
+    private suspend fun lineCall(c: Context, hands: HandsBridge.Hands, p: KeeperLogic.Person, app: String): Boolean {
+        val voip = app != "phone" && app != "test"
+        val mode = if (voip) ShellAudioService.VOIP else ShellAudioService.PSTN
+        if (ShellLink.connect(c) == null) { log(c, "line: the shell helper didn't start (${ShellLink.state(c)})"); return false }
+        val (engine, _) = pickVoice(c)
+        val roman = engine.isEmpty()
+        val voice = prefs(c).getString("voiceName", null)
+        val lines = KeeperLogic.Lines(p.address, roman)
+        val tts = Tts(c, engine.ifEmpty { null }, roman, voice, loud = false)
+        try {
+            val greeting = greetingCache(c, lines.greeting, engine, voice).takeIf { it.length() > 2_000 }?.let { pcmOf(it) }
+                ?: tts.prepare(lines.greeting)?.let { f -> pcmOf(f).also { f.delete() } }
+            if (greeting == null) { log(c, "line: no voice to greet her with"); return false }
+            // An app call's microphone must start on XARVIS's line, so that line opens before the call is picked up.
+            if (voip) {
+                val opened = ShellLink.open(c, mode)
+                log(c, "line (app call), before answering: $opened")
+                if (!opened.startsWith("voice in: ok")) return false
+            }
+            val how = when {
+                !voip && ShellLink.answer(c).startsWith("ok") && waitInCall(c, 6_000) -> "Android's call service (shell)"
+                inCall(c) -> "Android's call service (shell, slowly)"
+                else -> answer(c, hands, p.name, app)
+            }
+            if (how == null) {
+                log(c, "couldn't pick up — waking Rex")
+                wakeRex(c, p.name, "${p.name} called $THRESHOLD times and I couldn't pick up — please call back.")
+                counter.clear(p.name)
+                return true
+            }
+            log(c, "answered: $how")
+            lastAnswered = System.currentTimeMillis()
+            if (voip) {
+                // Which microphone source the app records with decides whether XARVIS's voice reaches her (it must be
+                // "voice communication", 7): logged for the first real app call.
+                delay(1_500)
+                log(c, "recording now: ${runCatching { c.getSystemService(AudioManager::class.java).activeRecordingConfigurations.joinToString { "source ${it.clientAudioSource}" } }.getOrDefault("?")}")
+            } else {
+                delay(500)
+                val opened = ShellLink.open(c, mode)
+                log(c, "line (phone call): $opened")
+                if (!opened.startsWith("voice in: ok")) {
+                    endLine(c, voip)
+                    wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I picked up but couldn't speak into the call ($opened) — please call her.")
+                    return true
+                }
+            }
+            lineTalk(c, p, lines, tts, greeting, voip)
+            return true
+        } finally {
+            log(c, "line: ${ShellLink.close(c)}")
+            tts.close()
+        }
+    }
+
+    private suspend fun endLine(c: Context, voip: Boolean) {
+        if (!inCall(c)) return
+        if (!voip) { val r = ShellLink.endCall(c); log(c, "hang up: $r"); delay(800) }
+        if (inCall(c)) hangUp(c)
+    }
+
+    private class LineHeard(val pcm: ShortArray, val ear: KeeperLogic.Ear, val ended: Boolean)
+
+    /** Her next turn, read off the line every 100 ms until KeeperLogic.Ear says she's done (or the call ended). */
+    private suspend fun hearTurn(c: Context): LineHeard {
+        val ear = KeeperLogic.Ear()
+        val parts = ArrayList<ShortArray>()
+        var last = System.currentTimeMillis()
+        while (true) {
+            delay(100)
+            val chunk = ShellLink.hear(c)
+            parts += chunk
+            val now = System.currentTimeMillis()
+            val done = ear.add(KeeperLogic.peak(chunk), (now - last).toInt())
+            last = now
+            if (!inCall(c)) return LineHeard(join(parts), ear, ended = true)
+            if (done) return LineHeard(join(parts), ear, ended = false)
+        }
+    }
+
+    private fun join(parts: List<ShortArray>): ShortArray {
+        val out = ShortArray(parts.sumOf { it.size })
+        var at = 0
+        parts.forEach { it.copyInto(out, at); at += it.size }
+        return out
+    }
+
+    /** The conversation on the line: greeting, then up to MAX_TURNS of hers, the brain if online, else the script. */
+    private suspend fun lineTalk(c: Context, p: KeeperLogic.Person, lines: KeeperLogic.Lines, tts: Tts, greeting: ShortArray, voip: Boolean) {
+        val brain = com.xarvis.ai.llm.CloudLlm(c)
+        suspend fun sayPcm(pcm: ShortArray, what: String) {
+            log(c, "said \"${what.take(40)}…\": ${ShellLink.speak(c, pcm)}")
+            ShellLink.hear(c, Int.MAX_VALUE / 4) // what came in while XARVIS spoke
+        }
+        suspend fun say(text: String) {
+            val pcm = tts.prepare(text)?.let { f -> pcmOf(f).also { f.delete() } }
+            if (pcm == null) log(c, "voice: couldn't make \"${text.take(40)}\"") else sayPcm(pcm, text)
+        }
+        val clips = ArrayList<ShortArray>()
+        val history = StringBuilder("XARVIS: ${lines.greeting}\n")
+        sayPcm(greeting, lines.greeting)
+        var unclear = 0
+        var answered = 0
+        for (turn in 1..MAX_TURNS) {
+            val heard = hearTurn(c)
+            log(c, "turn $turn: heard ${heard.ear.ms} ms, peak ${heard.ear.peak}, spoke ${heard.ear.spoke}${if (heard.ended) ", call ended" else ""}")
+            if (heard.ear.spoke) clips += heard.pcm
+            if (heard.ended) {
+                if (clips.isEmpty()) hungUp(c, p) else afterCall(c, p, clips, brain)
+                return
+            }
+            if (!heard.ear.spoke) {
+                unclear++
+                if (unclear >= 2) {
+                    say(lines.unheard)
+                    endLine(c, voip)
+                    wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered on my own line but couldn't hear her.")
+                    return
+                }
+                say(lines.sorry)
+                continue
+            }
+            answered++
+            val t = if (online(c)) withTimeoutOrNull(9_000) {
+                val wav = wav(KeeperLogic.pcmBytes(KeeperLogic.halve(heard.pcm)), ShellLink.RATE / 2)
+                scope.async {
+                    runCatching {
+                        brain.quickWithAudio(
+                            KeeperLogic.systemPrompt(p.name, p.address, lines.roman),
+                            "The call so far:\n$history\nThe attached audio is what she just said. Answer with the JSON only.",
+                            Base64.encodeToString(wav, Base64.NO_WRAP), "audio/wav", 400,
+                        )
+                    }.getOrNull()
+                }.await()
+            }?.text?.let { KeeperLogic.parseTurn(it) }?.takeIf { it.say.isNotBlank() } else null
+            if (t == null) {
+                // No brain (a phone call cuts the S22's mobile data): the script now, her recording understood after the call.
+                val s = KeeperLogic.lineScript(answered, lines)
+                log(c, "turn $turn: no brain (${if (online(c)) "too slow" else "offline"}) — script: ${s.intent}")
+                say(s.say)
+                if (s.intent == "message") { endLine(c, voip); afterCall(c, p, clips, brain); return }
+                continue
+            }
+            log(c, "turn $turn: she said \"${t.heard.take(150)}\" → ${t.intent} ${t.message.take(120)}")
+            history.append("Caller: ${t.heard.ifBlank { "(spoke)" }}\nXARVIS: ${t.say}\n")
+            say(t.say)
+            when (t.intent) {
+                "emergency" -> { endLine(c, voip); wakeRex(c, p.name, "🚨 ${p.name} says it's urgent: ${t.message.ifBlank { "please call her now" }}"); return }
+                "message" -> { endLine(c, voip); keepMessage(c, p.name, t.message.ifBlank { "she asked you to call back" }); return }
+                "bye" -> { endLine(c, voip); keepMessage(c, p.name, t.message.ifBlank { "she called $THRESHOLD times; no message" }); return }
+            }
+        }
+        say(lines.bye)
+        endLine(c, voip)
+        afterCall(c, p, clips, brain)
+    }
+
+    /**
+     * After a call the brain couldn't follow live: everything she said goes to the brain as soon as the phone is online
+     * again (a phone call's end gives the S22 its data back within seconds), and decides between Rex's alarm and a
+     * message. No answer within ~2 minutes → the alarm (when in doubt, wake Rex). Her voice is kept on the phone too.
+     */
+    private fun afterCall(c: Context, p: KeeperLogic.Person, clips: List<ShortArray>, brain: com.xarvis.ai.llm.CloudLlm) {
+        val wav = wav(KeeperLogic.pcmBytes(KeeperLogic.halve(KeeperLogic.joinClips(clips, ShellLink.RATE))), ShellLink.RATE / 2)
+        runCatching {
+            val dir = java.io.File(c.filesDir, "keeper-voice").apply { mkdirs() }
+            java.io.File(dir, "${System.currentTimeMillis()}-${p.name.filter { it.isLetterOrDigit() }}.wav").writeBytes(wav)
+            dir.listFiles()?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
+        }
+        log(c, "after the call: her ${clips.sumOf { it.size } / ShellLink.RATE} s of voice goes to the brain when online")
+        scope.launch {
+            val t0 = System.currentTimeMillis()
+            while (!online(c) && System.currentTimeMillis() - t0 < 90_000) delay(1_000)
+            val q = if (!online(c)) null else withTimeoutOrNull(40_000) {
+                runCatching {
+                    brain.quickWithAudio(KeeperLogic.afterCallPrompt(p.name), "Her recording is attached. Answer with the JSON only.",
+                        Base64.encodeToString(wav, Base64.NO_WRAP), "audio/wav", 400)
+                }.getOrNull()
+            }
+            val t = q?.text?.let { KeeperLogic.parseTurn(it) }
+            log(c, "after the call: ${q?.model?.ifEmpty { null } ?: "no brain"} → ${t?.intent} \"${t?.heard?.take(150)}\" ${t?.message?.take(120)}")
+            when {
+                t == null -> wakeRex(c, p.name, "${p.name} called $THRESHOLD times and left a voice message I couldn't understand (no internet) — please call her.")
+                t.intent == "emergency" -> wakeRex(c, p.name, "🚨 ${p.name}: ${t.message.ifBlank { t.heard }.ifBlank { "she sounded urgent — please call her now" }}")
+                else -> keepMessage(c, p.name, t.message.ifBlank { t.heard }.ifBlank { "she called $THRESHOLD times; no clear message" })
+            }
+        }
     }
 
     // ---- Bixby text call: XARVIS types, Bixby's voice says it into the call, her words come up as text ----
@@ -795,7 +1012,7 @@ object CallKeeper {
      * then played by our own MediaPlayer (accessibility usage, no audio focus asked), and the log says how much of
      * it played. If making the file fails, the engine speaks the old way.
      */
-    private class Tts(private val c: Context, engine: String?, private val roman: Boolean, private val voiceName: String? = null) {
+    private class Tts(private val c: Context, engine: String?, private val roman: Boolean, private val voiceName: String? = null, loud: Boolean = true) {
         @Volatile private var ok: Boolean? = null
         private val tts: TextToSpeech =
             if (engine.isNullOrEmpty()) TextToSpeech(c.applicationContext) { s -> ok = s == TextToSpeech.SUCCESS }
@@ -806,7 +1023,8 @@ object CallKeeper {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
         init {
-            runCatching {
+            // The loudspeaker ways need full volume; on XARVIS's own line nothing plays aloud, so the volumes stay.
+            if (loud) runCatching {
                 val am = c.getSystemService(AudioManager::class.java)
                 am.setStreamVolume(AudioManager.STREAM_ACCESSIBILITY, am.getStreamMaxVolume(AudioManager.STREAM_ACCESSIBILITY), 0)
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)

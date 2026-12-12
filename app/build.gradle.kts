@@ -98,6 +98,9 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
+    // Shizuku (12 Dec 2026): Android's shell rights for XARVIS's own line into calls (calls/ShellLink, ShellAudioService).
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     // XARVIS's own ears on the S22: the offline wake word "Xarvis" and the listening loop (:wake). The benco's
     // build has no microphone permission, so there the separate XARVIS Ears app (:ears) listens instead.
     "fullImplementation"(project(":wake"))

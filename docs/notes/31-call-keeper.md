@@ -143,3 +143,41 @@ Android 16), MediaTek phones — through Shizuku's shell user ("direct telephony
 Shizuku must be started again by hand after each reboot; on Samsung, Auto Blocker must be off. A prototype using
 Android 13's uplink-injection AudioTrack is device-dependent. `calls voice` now ends with a "Call line" report: whether
 the phone lists a TYPE_TELEPHONY output (into a call) / input, all audio devices, and whether Shizuku is installed.
+
+**XARVIS's own line into the call — Shizuku (12 Dec 2026, owner: "Start shizuku"):** `calls voice` on the S22 (v1.0.477)
+said "into a call (telephony out) YES, from a call (telephony in) YES" (outputs 1 earpiece, 2 speaker, 7/8 Bluetooth
+buds, **18 telephony**; inputs 15 mic, 7, **18 telephony**, 25 remote submix). Shizuku 13.6.0 installed from the Play
+Store (XARVIS tapped Install; a sponsored "Phone Cleaner" sits above it — tap the right Install by position).
+Developer options were already on. **Wireless debugging needs Wi-Fi** (the S22 was on mobile data; its switch doesn't
+turn on without Wi-Fi); pairing needs the owner to type the 6-digit code (never XARVIS). Android 13's shell user holds
+CALL_AUDIO_INTERCEPTION, CAPTURE_AUDIO_OUTPUT, MODIFY_PHONE_STATE, MODIFY_AUDIO_ROUTING (AOSP packages/Shell manifest).
+Built (v1.0.478):
+- `calls/ShellAudioService` — a plain Binder (no AIDL) that Shizuku runs as the shell user (`Shizuku.bindUserService`,
+  process `:callline`, non-daemon, version = build number). It nulls ActivityThread.mInitialApplication first, so
+  audio is attributed to "com.android.shell" (Shizuku's starter makes an Application from XARVIS's package, whose
+  name doesn't match uid 2000). Calls: PROBE, OPEN(mode, rate), SPEAK(pcm) (blocks until the head position has played
+  it), HEAR(max bytes) (drains a ≤60-s buffer filled by a 20-ms read thread), CLOSE, ANSWER/END_CALL
+  (ITelecomService.acceptRingingCall/endCall as "com.android.shell"), DESTROY = 16777115 (Shizuku's).
+  Tracks/recorders are built exactly like Android 13's hidden `getCallUplinkInjectionAudioTrack` /
+  `getCallDownlinkExtractionAudioRecord`: AudioTrack.Builder + `setCallRedirectionMode` (reflection) with
+  setSystemUsage(USAGE_CALL_ASSISTANT=17); AudioRecord.Builder.setAudioSource(VOICE_DOWNLINK) + `setCallRedirectionMode`.
+  **PSTN** (mode 1): FLAG_CALL_REDIRECTION → telephony TX/RX; opened after the call connects (MODE_IN_CALL).
+  **VoIP** (mode 2, imo/WhatsApp): the framework's loop-back policies — an injector for recorders with capture
+  preset VOICE_COMMUNICATION (the app's mic hears XARVIS) and a players mix for USAGE_VOICE_COMMUNICATION (her voice
+  instead of the earpiece) — opened BEFORE answering, since a recorder is routed when it starts. The probe registers
+  and drops both VoIP policies with no call (that's the permission check) and asks IAudioService.isPstnCallAudioInterceptable.
+- `calls/ShellLink` — client: installed/running/allowed/state, askPermission (Shizuku's own "Allow?" box), connect,
+  probe/open/speak/hear/close/answer/endCall; everything fails soft. Manifest: `rikka.shizuku.ShizukuProvider`
+  (authority `${applicationId}.shizuku`, INTERACT_ACROSS_USERS_FULL); the provider AAR adds uses-permission
+  `moe.shizuku.manager.permission.API_V23` — **keep it**: Shizuku's server sends its binder only to packages that request it.
+- `CallKeeper.lineCall` — first choice when `ShellLink.allowed()`: helper warmed up on her 1st/2nd ring; greeting from
+  the ready-made WAV (resampled to 16 kHz, `KeeperLogic.resample`); phone call answered through the call service
+  (shell), else the usual ways; nothing plays aloud (Tts `loud = false` leaves volumes alone). `lineTalk`: greeting →
+  `hearTurn` (100-ms HEAR polls, `KeeperLogic.Ear`: speech > 1200 peak then 1.2 s quiet; 8 s of nothing = didn't speak;
+  ≤ 15 s) → online: Gemini with her audio (9-s cap) → JSON turn as before; offline (a phone call cuts the S22's mobile
+  data): `KeeperLogic.lineScript` (thanks + "kuch aur kehna hai?", then goodbye) and `afterCall`: her turns joined
+  (`joinClips`, 8 kHz WAV, last 5 kept in filesDir/keeper-voice) go to Gemini with `afterCallPrompt` as soon as the
+  phone is online (≤ 90 s wait, 40-s cap) → emergency → alarm, else a message; no answer → alarm. App calls log the
+  active recorders' sources after answering ("source 7" = voice communication is what the injector reaches).
+- Live step **`calls shell`**: Shizuku's state; when not allowed it asks (tap "Allow"); when ready, the helper's probe
+  (uid, attribution, the 4 rights, PSTN interceptable, VoIP policies ok/error, audio mode).

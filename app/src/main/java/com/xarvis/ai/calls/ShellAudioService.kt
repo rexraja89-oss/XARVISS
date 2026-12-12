@@ -1,0 +1,265 @@
+package com.xarvis.ai.calls
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import android.os.Process
+import android.util.Log
+import kotlin.system.exitProcess
+
+/**
+ * XARVIS's line into calls (12 Dec 2026). This runs in its own small process as Android's **shell user**, started by
+ * Shizuku for [ShellLink], because only the shell user (or a system app) may play sound INTO a call and hear the far
+ * side. On 12 Dec the S22 proved both needs: a call's echo canceller wipes XARVIS's voice off the loudspeaker, and
+ * Bixby text call speaks only Korean on One UI 5.0 — while the S22 lists the hidden "telephony" audio device both
+ * ways. Android 13's call redirection does the rest (CALL_AUDIO_INTERCEPTION, held by the shell user):
+ *  - a phone call ([PSTN]): XARVIS's track goes to the telephony uplink, the downlink is recorded straight off the line;
+ *  - an app call ([VOIP], imo / WhatsApp): a loop-back policy feeds the app's microphone with XARVIS's track and takes
+ *    the app's call sound instead of the earpiece — opened before the call is picked up, so the app's mic starts on it.
+ * A plain Binder (no AIDL); [ShellLink] holds the matching client. Nothing here may touch XARVIS's app objects: this
+ * process has only the framework, our classes, and the shell user's rights.
+ */
+class ShellAudioService() : Binder() {
+
+    /** Shizuku looks for a constructor with a Context first. */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(context: Context) : this()
+
+    companion object {
+        const val DESCRIPTOR = "com.xarvis.ai.calls.ShellAudio"
+        const val PROBE = 1
+        const val OPEN = 2
+        const val SPEAK = 3
+        const val HEAR = 4
+        const val CLOSE = 5
+        const val ANSWER = 6
+        const val END_CALL = 7
+
+        /** Shizuku's "destroy" transaction (16777114 in AIDL terms). */
+        const val DESTROY = 16777115
+
+        /** As AudioManager's hidden CALL_REDIRECT_PSTN / CALL_REDIRECT_VOIP. */
+        const val PSTN = 1
+        const val VOIP = 2
+
+        private const val TAG = "XarvisCallLine"
+        private const val USAGE_CALL_ASSISTANT = 17 // AudioAttributes' hidden system usage for call redirection
+        private const val MAX_BUFFER_S = 60
+    }
+
+    /**
+     * Shizuku's starter gives this process an Application made from XARVIS's package, so Android's audio code would
+     * name "com.xarvis.ai" — not the shell user's package — as who is playing and recording, and may refuse it. With
+     * no Application, it names the shell user's own package ("com.android.shell"), which is right.
+     */
+    private val identity: String = runCatching {
+        val at = Class.forName("android.app.ActivityThread")
+        val current = at.getMethod("currentActivityThread").invoke(null)
+        if (current != null) {
+            val f = at.getDeclaredField("mInitialApplication")
+            f.isAccessible = true
+            f.set(current, null)
+        }
+        "shell"
+    }.getOrElse { "app (${it.javaClass.simpleName})" }
+
+    private val lock = Any()
+    @Volatile private var track: AudioTrack? = null
+    @Volatile private var record: AudioRecord? = null
+    @Volatile private var reader: Thread? = null
+    @Volatile private var lineRate = 16_000
+    @Volatile private var lineMode = 0
+    private val heard = java.io.ByteArrayOutputStream()
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code == DESTROY) {
+            runCatching { closeLine() }
+            reply?.writeNoException()
+            exitProcess(0)
+        }
+        if (code == IBinder.INTERFACE_TRANSACTION) { reply?.writeString(DESCRIPTOR); return true }
+        if (code !in PROBE..END_CALL) return super.onTransact(code, data, reply, flags)
+        data.enforceInterface(DESCRIPTOR)
+        if (code == HEAR) {
+            val max = data.readInt()
+            val bytes = runCatching { take(max) }.getOrDefault(ByteArray(0))
+            reply?.writeNoException()
+            reply?.writeByteArray(bytes)
+            return true
+        }
+        val answer = try {
+            when (code) {
+                PROBE -> probe()
+                OPEN -> open(data.readInt(), data.readInt())
+                SPEAK -> speak(data.createByteArray() ?: ByteArray(0))
+                CLOSE -> closeLine()
+                ANSWER -> answerCall()
+                else -> endCall()
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "call $code failed", t)
+            "error: ${why(t)}"
+        }
+        reply?.writeNoException()
+        reply?.writeString(answer)
+        return true
+    }
+
+    /** A failure in words (reflection wraps the real one). */
+    private fun why(t: Throwable): String {
+        val e = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
+        return "${e.javaClass.simpleName}: ${e.message}"
+    }
+
+    // ---- what the shell user may do here ----
+
+    private fun probe(): String {
+        val rights = listOf("CALL_AUDIO_INTERCEPTION", "CAPTURE_AUDIO_OUTPUT", "MODIFY_PHONE_STATE", "MODIFY_AUDIO_ROUTING").joinToString(", ") {
+            "$it ${if (hasRight("android.permission.$it")) "yes" else "no"}"
+        }
+        val pstn = runCatching { audioCall("isPstnCallAudioInterceptable") as Boolean }.fold({ if (it) "yes" else "no" }, { "? (${why(it)})" })
+        // An app-call line can be tried with no call: the loop-back policies register (that's the permission check) and go.
+        val voipOut = runCatching { injectTrack(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
+        val voipIn = runCatching { extractRecord(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
+        return "🔌 Call line helper: uid ${Process.myUid()}, pid ${Process.myPid()}, speaks as $identity. Rights: $rights. " +
+            "Phone-call line (PSTN): $pstn. App-call line: voice in $voipOut, sound out $voipIn. Audio mode now ${runCatching { audioCall("getMode") }.getOrNull()}."
+    }
+
+    private fun hasRight(permission: String): Boolean = runCatching {
+        val am = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)
+        val r = am!!.javaClass.getMethod("checkPermission", String::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            .invoke(am, permission, Process.myPid(), Process.myUid()) as Int
+        r == 0
+    }.getOrDefault(false)
+
+    private fun service(name: String, stub: String): Any {
+        val b = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, name) as IBinder
+        return Class.forName("$stub\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, b)!!
+    }
+
+    private fun audioCall(method: String): Any? = service("audio", "android.media.IAudioService").let { it.javaClass.getMethod(method).invoke(it) }
+
+    private fun telecom(method: String): Any? = service("telecom", "com.android.internal.telecom.ITelecomService").let {
+        it.javaClass.getMethod(method, String::class.java).invoke(it, "com.android.shell")
+    }
+
+    /** Picks up the ringing phone call through Android's call service (as the shell user, like a headset button). */
+    private fun answerCall(): String { telecom("acceptRingingCall"); return "ok" }
+
+    private fun endCall(): String = "ok ${telecom("endCall")}"
+
+    // ---- the line ----
+
+    private fun format(rate: Int, out: Boolean): AudioFormat = AudioFormat.Builder().setSampleRate(rate)
+        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+        .setChannelMask(if (out) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_IN_MONO).build()
+
+    /** The track whose sound goes into the call: as Android 13's own getCallUplinkInjectionAudioTrack builds it. */
+    private fun injectTrack(mode: Int, rate: Int): AudioTrack {
+        val attrs = AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        AudioAttributes.Builder::class.java.getMethod("setSystemUsage", Int::class.javaPrimitiveType).invoke(attrs, USAGE_CALL_ASSISTANT)
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val b = AudioTrack.Builder().setAudioAttributes(attrs.build()).setAudioFormat(format(rate, true))
+            .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min, rate / 2)) // ≥ 250 ms
+        AudioTrack.Builder::class.java.getMethod("setCallRedirectionMode", Int::class.javaPrimitiveType).invoke(b, mode)
+        val t = b.build()
+        if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("the call's track didn't start") }
+        return t
+    }
+
+    /** The recorder of the far side: as Android 13's own getCallDownlinkExtractionAudioRecord builds it. */
+    @SuppressLint("MissingPermission")
+    private fun extractRecord(mode: Int, rate: Int): AudioRecord {
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(rate / 5)
+        val b = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
+            .setAudioFormat(format(rate, false)).setBufferSizeInBytes(min * 4)
+        AudioRecord.Builder::class.java.getMethod("setCallRedirectionMode", Int::class.javaPrimitiveType).invoke(b, mode)
+        val r = b.build()
+        if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); throw IllegalStateException("the call's recorder didn't start") }
+        return r
+    }
+
+    /** Opens both directions of the line; what worked comes back in words (one direction may work alone). */
+    @SuppressLint("MissingPermission")
+    private fun open(mode: Int, rate: Int): String = synchronized(lock) {
+        closeLine()
+        lineRate = rate
+        lineMode = mode
+        val out = runCatching { injectTrack(mode, rate).also { it.play(); track = it } }
+        val inn = runCatching {
+            extractRecord(mode, rate).also { r ->
+                r.startRecording()
+                record = r
+                synchronized(heard) { heard.reset() }
+                reader = Thread({ readLoop(r) }, "xarvis-call-ear").apply { isDaemon = true; start() }
+            }
+        }
+        fun say(r: Result<*>) = r.exceptionOrNull()?.let { "error ${why(it)}" } ?: "ok"
+        val routed = runCatching { track?.routedDevice?.type }.getOrNull()
+        "voice in: ${say(out)}${routed?.let { " (device type $it)" }.orEmpty()}; her voice: ${say(inn)}"
+    }
+
+    private fun readLoop(r: AudioRecord) {
+        val buf = ByteArray(lineRate / 50 * 2) // 20 ms
+        while (record === r) {
+            val n = runCatching { r.read(buf, 0, buf.size) }.getOrDefault(-1)
+            if (n <= 0) { if (record !== r) break; Thread.sleep(10); continue }
+            synchronized(heard) {
+                // Keep at most a minute: XARVIS reads it every ~100 ms during a call.
+                if (heard.size() > MAX_BUFFER_S * lineRate * 2) heard.reset()
+                heard.write(buf, 0, n)
+            }
+        }
+    }
+
+    /** What the far side said since the last call, at most [max] bytes (the rest stays for the next). */
+    private fun take(max: Int): ByteArray = synchronized(heard) {
+        val all = heard.toByteArray()
+        val n = minOf(all.size, maxOf(0, max) and 1.inv())
+        heard.reset()
+        if (n < all.size) heard.write(all, n, all.size - n)
+        all.copyOf(n)
+    }
+
+    /** Plays [pcm] (16-bit mono at the line's rate) into the call and returns once it has been heard (or failed). */
+    private fun speak(pcm: ByteArray): String {
+        val t = track ?: return "error: the line isn't open"
+        if (pcm.isEmpty()) return "ok 0 ms"
+        val frames = pcm.size / 2
+        val ms = frames * 1000L / lineRate
+        val start = t.playbackHeadPosition
+        val began = System.currentTimeMillis()
+        val deadline = began + ms + 4_000
+        var at = 0
+        while (at < pcm.size && System.currentTimeMillis() < deadline) {
+            val n = t.write(pcm, at, pcm.size - at, AudioTrack.WRITE_NON_BLOCKING)
+            if (n < 0) return "error: write $n after ${at / 2} frames"
+            at += n
+            if (at < pcm.size) Thread.sleep(10)
+        }
+        // Return when the last sample has gone out (the head position counts frames played).
+        while (System.currentTimeMillis() < deadline && t.playbackHeadPosition - start < frames) Thread.sleep(20)
+        val played = t.playbackHeadPosition - start
+        return "ok ${System.currentTimeMillis() - began} ms, ${played * 100 / maxOf(frames, 1)}% played (${ms} ms of sound)"
+    }
+
+    private fun closeLine(): String = synchronized(lock) {
+        val r = record
+        record = null
+        reader = null
+        runCatching { r?.stop() }
+        runCatching { r?.release() }
+        val t = track
+        track = null
+        runCatching { t?.pause(); t?.flush(); t?.stop() }
+        runCatching { t?.release() }
+        "closed"
+    }
+}

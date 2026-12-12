@@ -154,6 +154,8 @@ object KeeperLogic {
             "Maaf kijiye, main aapki aawaaz theek se nahin sun paaya. Main abhi Rex ko jaga deta hoon, woh aapko turant call karenge. Allah Hafiz."
         else UNHEARD
         val bye = if (roman) "Theek hai, main Rex ko bata doonga. Allah Hafiz." else "ठीक है, मैं रेक्स को बता दूँगा। अल्लाह हाफ़िज़।"
+        val more = if (roman) TEXT_MORE else "शुक्रिया, मैं रेक्स को आपका मैसेज दे दूँगा। कुछ और कहना है?"
+        val waking = if (roman) TEXT_WAKING else WAKING
     }
 
     /** The opening words, in Devanagari for the Hindi voice. */
@@ -439,4 +441,91 @@ Never share Rex's private information, never promise anything except passing the
 
     /** Half the sample rate (pairs averaged): a phone call carries nothing above ~3.4 kHz, and the upload halves. */
     fun halve(pcm: ShortArray): ShortArray = ShortArray(pcm.size / 2) { i -> ((pcm[2 * i] + pcm[2 * i + 1]) / 2).toShort() }
+
+    // ---- XARVIS's own line into the call (12 Dec 2026): Shizuku's shell helper plays into the call and hears her ----
+
+    /** 16-bit samples as little-endian bytes (what AudioTrack and AudioRecord carry), and back. */
+    fun pcmBytes(pcm: ShortArray): ByteArray {
+        val out = ByteArray(pcm.size * 2)
+        for (i in pcm.indices) { out[2 * i] = (pcm[i].toInt() and 0xff).toByte(); out[2 * i + 1] = (pcm[i].toInt() shr 8 and 0xff).toByte() }
+        return out
+    }
+
+    fun pcmShorts(b: ByteArray): ShortArray = ShortArray(b.size / 2) { i -> ((b[2 * i].toInt() and 0xff) or (b[2 * i + 1].toInt() shl 8)).toShort() }
+
+    /** The loudest sample (absolute) in [pcm]. */
+    fun peak(pcm: ShortArray): Int { var p = 0; for (v in pcm) { val a = kotlin.math.abs(v.toInt()); if (a > p) p = a }; return p }
+
+    /**
+     * [pcm] at [from] Hz, as [to] Hz (linear interpolation). Going down, each sample is first averaged with its
+     * neighbours over one output step, so sounds too high for the new rate don't fold back as noise.
+     */
+    fun resample(pcm: ShortArray, from: Int, to: Int): ShortArray {
+        if (from == to || pcm.isEmpty() || from <= 0 || to <= 0) return pcm.copyOf()
+        val src = if (to < from) {
+            val w = (from + to - 1) / to
+            val sums = LongArray(pcm.size + 1)
+            for (i in pcm.indices) sums[i + 1] = sums[i] + pcm[i]
+            ShortArray(pcm.size) { i ->
+                val a = (i - w / 2).coerceAtLeast(0)
+                val b = (a + w).coerceAtMost(pcm.size)
+                ((sums[b] - sums[a]) / (b - a)).toInt().toShort()
+            }
+        } else pcm
+        val n = (src.size.toLong() * to / from).toInt()
+        val step = from.toDouble() / to
+        val last = src.size - 1
+        return ShortArray(n) { i ->
+            val pos = i * step
+            val j = pos.toInt().coerceAtMost(last)
+            val f = pos - j
+            val a = src[j].toInt()
+            val b = src[(j + 1).coerceAtMost(last)].toInt()
+            Math.round(a + (b - a) * f).toInt().coerceIn(-32768, 32767).toShort()
+        }
+    }
+
+    /**
+     * Listens to her turn chunk by chunk (her voice straight off the call, so a quiet line is near silence): the turn
+     * is over once she spoke (a chunk peaking above [loud]) and [quietMs] then passed quietly; or nothing came for
+     * [waitMs]; and never runs past [maxMs].
+     */
+    class Ear(private val loud: Int = 1_200, private val quietMs: Int = 1_200, private val waitMs: Int = 8_000, private val maxMs: Int = 15_000) {
+        var spoke = false; private set
+        var ms = 0; private set
+        var peak = 0; private set
+        private var quiet = 0
+
+        /** One chunk, [chunkMs] long, whose loudest sample was [chunkPeak]; true when her turn is over. */
+        fun add(chunkPeak: Int, chunkMs: Int): Boolean {
+            ms += chunkMs
+            if (chunkPeak > peak) peak = chunkPeak
+            if (chunkPeak > loud) { spoke = true; quiet = 0 } else quiet += chunkMs
+            return (spoke && quiet >= quietMs) || (!spoke && ms >= waitMs) || ms >= maxMs
+        }
+    }
+
+    /** Her turns one after another with [gapMs] of silence between: one recording for the brain. */
+    fun joinClips(clips: List<ShortArray>, rate: Int, gapMs: Int = 400): ShortArray {
+        val gap = rate * gapMs / 1000
+        val out = ShortArray(clips.sumOf { it.size } + gap * (clips.size - 1).coerceAtLeast(0))
+        var at = 0
+        clips.forEachIndexed { i, clip -> if (i > 0) at += gap; clip.copyInto(out, at); at += clip.size }
+        return out
+    }
+
+    /**
+     * The line call's script while the phone has no internet (a phone call cuts the S22's mobile data): thank her and
+     * ask once for more, then say goodbye. Her recording is understood the moment the call ends (afterCallPrompt).
+     */
+    fun lineScript(turn: Int, lines: Lines): Turn = if (turn <= 1) Turn(lines.more, "talk", "") else Turn(lines.bye, "message", "")
+
+    /** The brain's instructions after an offline call: the recording of everything she said → urgent or a message. */
+    fun afterCallPrompt(name: String): String = """
+You are XARVIS, Rex's personal AI assistant. Rex was asleep, so you answered a phone call from "$name" (close family) and recorded what she said. The phone had no internet during the call, so you could only reply with a fixed script; now decide what to do.
+The attached audio is everything she said (Hindi, Urdu or English; short gaps between her turns).
+Reply with JSON only: {"heard": "what she said, word for word as you understood it (Roman script), or empty if silent", "intent": "emergency|message", "message": "her message for Rex, in simple English"}
+- "emergency" if anything sounds urgent: she says emergency or urgent, someone is ill, hurt or in hospital, an accident, she is scared, crying or upset, she asks for Rex to be woken or to call right now — or the audio is silent or unclear. When in doubt, choose "emergency": Rex would rather be woken.
+- otherwise "message".
+""".trim()
 }

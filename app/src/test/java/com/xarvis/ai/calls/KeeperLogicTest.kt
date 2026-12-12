@@ -225,4 +225,55 @@ class KeeperLogicTest {
         assertTrue(prompt.contains("English-only speech-to-text") && prompt.contains("If her words are missing or make no sense twice"))
         assertTrue(prompt.contains("Saaraa ji"))
     }
+
+    @Test fun xarvisOwnLineTurnsSoundIntoTheCallAndHearsHerTurns() {
+        // Samples ↔ the little-endian bytes the line carries.
+        val pcm = shortArrayOf(0, 1, -1, 32767, -32768, 1234)
+        assertTrue(pcm.contentEquals(KeeperLogic.pcmShorts(KeeperLogic.pcmBytes(pcm))))
+        assertEquals(32768, KeeperLogic.peak(pcm))
+        // TextToSpeech's 24 kHz → the line's 16 kHz: two thirds as many samples, a steady tone keeps its level.
+        val tone = ShortArray(24_000) { i -> (10_000 * Math.sin(2 * Math.PI * 300 * i / 24_000.0)).toInt().toShort() }
+        val down = KeeperLogic.resample(tone, 24_000, 16_000)
+        assertEquals(16_000, down.size)
+        assertTrue(KeeperLogic.peak(down) in 9_000..10_001)
+        assertEquals(16_000, KeeperLogic.resample(ShortArray(8_000) { 500 }, 8_000, 16_000).size)
+        assertTrue(KeeperLogic.resample(ShortArray(8_000) { 500 }, 8_000, 16_000).all { it.toInt() == 500 })
+        assertTrue(KeeperLogic.resample(tone, 16_000, 16_000).contentEquals(tone))
+        assertEquals(0, KeeperLogic.resample(ShortArray(0), 24_000, 16_000).size)
+        // A sound too high for 16 kHz (10 kHz, above its 8 kHz limit) mostly goes instead of folding back loud.
+        val high = ShortArray(24_000) { i -> (10_000 * Math.sin(2 * Math.PI * 10_000 * i / 24_000.0)).toInt().toShort() }
+        assertTrue(KeeperLogic.peak(KeeperLogic.resample(high, 24_000, 16_000)) < 6_000)
+        // Her turn: speech, then 1.2 s of quiet → done; nothing for 8 s → done, not spoken; never past 15 s.
+        val ear = KeeperLogic.Ear()
+        assertFalse(ear.add(200, 100))
+        assertFalse(ear.add(5_000, 100))
+        repeat(11) { assertFalse(ear.add(300, 100)) }
+        assertTrue(ear.add(300, 100))
+        assertTrue(ear.spoke)
+        assertEquals(5_000, ear.peak)
+        val silent = KeeperLogic.Ear()
+        var turns = 0
+        while (!silent.add(150, 100)) turns++
+        assertFalse(silent.spoke)
+        assertEquals(79, turns) // 8 s
+        val talker = KeeperLogic.Ear()
+        var n = 0
+        while (!talker.add(4_000, 100)) n++
+        assertEquals(149, n) // 15 s at most
+        // Her turns joined with short gaps for the brain.
+        val joined = KeeperLogic.joinClips(listOf(ShortArray(10) { 7 }, ShortArray(5) { 9 }), 16_000, gapMs = 1)
+        assertEquals(31, joined.size)
+        assertEquals(7, joined[9].toInt()); assertEquals(0, joined[10].toInt()); assertEquals(9, joined[26].toInt())
+        assertEquals(0, KeeperLogic.joinClips(emptyList(), 16_000).size)
+        // Offline: thanks and "anything else?" once, then goodbye — her recording is judged after the call.
+        val lines = KeeperLogic.Lines("सारा जी", roman = false)
+        assertEquals("talk", KeeperLogic.lineScript(1, lines).intent)
+        assertTrue(KeeperLogic.lineScript(1, lines).say.contains("कुछ और"))
+        assertEquals("message", KeeperLogic.lineScript(2, lines).intent)
+        assertEquals(lines.bye, KeeperLogic.lineScript(3, lines).say)
+        assertEquals(KeeperLogic.TEXT_MORE, KeeperLogic.lineScript(1, KeeperLogic.Lines("सारा जी", roman = true)).say)
+        val after = KeeperLogic.afterCallPrompt("Sara")
+        assertTrue(after.contains("\"Sara\"") && after.contains("emergency|message") && after.contains("When in doubt"))
+        assertEquals("emergency", KeeperLogic.parseTurn("{\"heard\":\"jaldi aao\",\"intent\":\"emergency\",\"message\":\"come quickly\"}").intent)
+    }
 }
