@@ -769,8 +769,25 @@ object CallKeeper {
         c.filesDir.listFiles { f -> f.name.startsWith("keeper-greeting-") }?.forEach { it.delete() }
         preparing.clear()
         people(c).forEach { prepareGreeting(c.applicationContext, it) }
-        return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report $deep"
+        return "🗣 ${if (engine.isEmpty()) "No engine here speaks Hindi — calls use Roman letters with an English voice." else "Hindi voice: $engine."} $report $deep\n${callLine(c)}"
     }
+
+    /**
+     * Does this phone have the hidden line that plays sound straight INTO a call (and hears it)? 12 Dec: a call's echo
+     * canceller removes XARVIS's voice from the loudspeaker, and Bixby text call speaks only Korean on One UI 5.0.
+     * Android's own developer tools (shell, e.g. through Shizuku) may play into the call through a "telephony" device
+     * when the phone's audio setup has one: this lists the audio devices and says whether Shizuku is installed.
+     */
+    fun callLine(c: Context): String = runCatching {
+        val am = c.getSystemService(AudioManager::class.java)
+        fun list(flag: Int) = am.getDevices(flag).joinToString(", ") { "${it.type}${it.productName?.let { n -> " $n" }.orEmpty()}" }
+        val tel = android.media.AudioDeviceInfo.TYPE_TELEPHONY
+        val outTel = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == tel }
+        val inTel = am.getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.type == tel }
+        val shizuku = runCatching { c.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0).versionName }.getOrNull()
+        "📞 Call line: into a call (telephony out) ${if (outTel) "YES" else "no"}, from a call (telephony in) ${if (inTel) "YES" else "no"}; " +
+            "Shizuku ${shizuku?.let { "installed ($it)" } ?: "not installed"}.\nOutputs: ${list(AudioManager.GET_DEVICES_OUTPUTS)}\nInputs: ${list(AudioManager.GET_DEVICES_INPUTS)}"
+    }.getOrElse { "📞 Call line: couldn't check (${it.message})" }
 
     /**
      * XARVIS's voice in a call. On 12 Dec, TextToSpeech speaking straight out stopped after about a second once the

@@ -130,3 +130,16 @@ show as bubbles (hers on the left), and three round "S" "Y" "H" buttons sat abov
    ko aapka message de doonga. Kuch aur kehna hai?"; then (or silence) → "Theek hai, main Rex ko sab bata doonga.
    Allah Hafiz." and her words are kept as the message. A bare "hello" (`onlyHello`) isn't a message: XARVIS listens on.
    If she hangs up after speaking, her words are kept (urgent words still wake Rex).
+
+**Bixby text call is Korean-only on the S22 (12 Dec):** Phone → ⋮ → Settings → Bixby text call shows "On", Quick
+responses, Voice (Voice 2 / Voice 5 / Add voice) and "This service is available in Korean only." The S22 runs **One
+UI 5.0** (Android 13, build S908EXXS2BWA2, Jan 2023, SM-S908E Snapdragon); English came with One UI 5.1, other European
+languages later, Hindi reportedly only in One UI 8.5. Its page also says the owner "can't hear" the caller during a text
+call (no sound to listen to). Call settings also show "Call display while using apps: Small pop-up" (a call over an
+open app is a heads-up without the Bixby button — test with the screen off) and "Wi-Fi Calling: SIM1 On, SIM2 VoIP
+preferred". **Next road: Shizuku** (shell rights): a 2026 open project (sparkcyf/android-voice-sip-agent, a cellular ↔
+SIP gateway) gets two-way call audio on unrooted phones — Pixel, Motorola, POCO, vivo, a Samsung Galaxy A15 (One UI,
+Android 16), MediaTek phones — through Shizuku's shell user ("direct telephony" routing / call-audio interception);
+Shizuku must be started again by hand after each reboot; on Samsung, Auto Blocker must be off. A prototype using
+Android 13's uplink-injection AudioTrack is device-dependent. `calls voice` now ends with a "Call line" report: whether
+the phone lists a TYPE_TELEPHONY output (into a call) / input, all audio devices, and whether Shizuku is installed.
