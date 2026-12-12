@@ -3,7 +3,9 @@ package com.xarvis.ai.calls
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -23,6 +25,11 @@ import kotlin.system.exitProcess
  *  - a phone call ([PSTN]): XARVIS's track goes to the telephony uplink, the downlink is recorded straight off the line;
  *  - an app call ([VOIP], imo / WhatsApp): a loop-back policy feeds the app's microphone with XARVIS's track and takes
  *    the app's call sound instead of the earpiece — opened before the call is picked up, so the app's mic starts on it.
+ * On the S22 (12 Dec, test 10 and the audio-mode test) the call-redirection track played to the telephony device unheard,
+ * in IN_CALL and in MODE_CALL_REDIRECT: Samsung's audio chip feeds that output ("voice_tx") to nobody in a normal call.
+ * The second output to the telephony device, "incall_music_uplink", is mixed into the call's uplink — Bixby text call
+ * speaks through it. Android gives a track that output when it is aimed straight at the telephony device with usage
+ * MEDIA or VOICE_COMMUNICATION during a call ([MUSIC], [MUSIC_CALL]; AudioPolicyManager.getOutputForAttrInt, Android 13).
  * A plain Binder (no AIDL); [ShellLink] holds the matching client. Nothing here may touch XARVIS's app objects: this
  * process has only the framework, our classes, and the shell user's rights.
  *
@@ -62,6 +69,14 @@ class ShellAudioService() : Binder() {
         /** As AudioManager's hidden CALL_REDIRECT_PSTN / CALL_REDIRECT_VOIP. */
         const val PSTN = 1
         const val VOIP = 2
+
+        /**
+         * A phone call through Android's in-call music output (see the class comment): the track has usage MEDIA, as
+         * Bixby text call's does; [MUSIC_CALL] asks for the same output as call sound (usage VOICE_COMMUNICATION — Android
+         * mutes MEDIA players when a call starts ringing, which this one isn't). The far side is read as for [PSTN].
+         */
+        const val MUSIC = 3
+        const val MUSIC_CALL = 4
 
         private const val TAG = "XarvisCallLine"
         private const val USAGE_CALL_ASSISTANT = 17 // AudioAttributes' hidden system usage for call redirection
@@ -184,8 +199,9 @@ class ShellAudioService() : Binder() {
             val voipIn = runCatching { extractRecord(VOIP, 16_000).release(); "ok" }.getOrElse { "error ${why(it)}" }
             "voice in $voipOut, sound out $voipIn"
         }
+        val tel = runCatching { telephonyOut()?.let { "device ${it.id}" } ?: "not listed" }.getOrElse { "? (${why(it)})" }
         return "🔌 Call line helper: uid ${Process.myUid()}, pid ${Process.myPid()}, speaks as $identity. Rights: $rights. " +
-            "Phone-call line (PSTN): $pstn. App-call line: $voip. Audio mode now $mode."
+            "Phone-call line (PSTN): $pstn. Telephony output: $tel. App-call line: $voip. Audio mode now $mode."
     }
 
     /**
@@ -276,15 +292,49 @@ class ShellAudioService() : Binder() {
         return r
     }
 
+    /** The telephony output device ("to the far side of a call", TYPE_TELEPHONY) as Android lists it. */
+    private fun telephonyOut(): AudioDeviceInfo? {
+        @Suppress("UNCHECKED_CAST")
+        val all = AudioManager::class.java.getMethod("getDevicesStatic", Int::class.javaPrimitiveType)
+            .invoke(null, AudioManager.GET_DEVICES_OUTPUTS) as Array<AudioDeviceInfo>
+        return all.firstOrNull { it.type == AudioDeviceInfo.TYPE_TELEPHONY }
+    }
+
+    /**
+     * The track for [MUSIC] / [MUSIC_CALL]: aimed at the telephony device before it starts, so Android moves it to the
+     * in-call music output (it needs MODIFY_PHONE_STATE, which the shell user has). If Android routes it anywhere else
+     * it never plays: a voice meant for the call must not come out of the phone's loudspeaker next to a sleeping Rex.
+     */
+    private fun musicTrack(rate: Int, usage: Int): AudioTrack {
+        val dev = telephonyOut() ?: throw IllegalStateException("Android lists no telephony output")
+        val attrs = AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val t = AudioTrack.Builder().setAudioAttributes(attrs).setAudioFormat(format(rate, true))
+            .setTransferMode(AudioTrack.MODE_STREAM).setBufferSizeInBytes(maxOf(min, rate / 2)).build() // ≥ 250 ms
+        if (t.state != AudioTrack.STATE_INITIALIZED) { t.release(); throw IllegalStateException("the call's track didn't start") }
+        val routed = if (t.setPreferredDevice(dev)) t.routedDevice?.type else null
+        if (routed != AudioDeviceInfo.TYPE_TELEPHONY) {
+            t.release()
+            throw IllegalStateException("Android routed the track to ${routed?.let { "device type $it" } ?: "no device"}, not the call")
+        }
+        return t
+    }
+
     /** Opens both directions of the line; what worked comes back in words (one direction may work alone). */
     @SuppressLint("MissingPermission")
     private fun open(mode: Int, rate: Int): String = synchronized(lock) {
         closeLine()
         lineRate = rate
         lineMode = mode
-        val out = runCatching { injectTrack(mode, rate).also { it.play(); track = it } }
+        val out = runCatching {
+            when (mode) {
+                MUSIC -> musicTrack(rate, AudioAttributes.USAGE_MEDIA)
+                MUSIC_CALL -> musicTrack(rate, AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                else -> injectTrack(mode, rate)
+            }.also { it.play(); track = it }
+        }
         val inn = runCatching {
-            extractRecord(mode, rate).also { r ->
+            extractRecord(if (mode == VOIP) VOIP else PSTN, rate).also { r ->
                 r.startRecording()
                 record = r
                 synchronized(heard) { heard.reset() }

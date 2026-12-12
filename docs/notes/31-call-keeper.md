@@ -220,3 +220,25 @@ Built (v1.0.478):
   over Telecom's IN_CALL; MODE_NORMAL (or the helper's death: the token) withdraws it. The test says एक as answered,
   दो in MODE_CALL_REDIRECT (5), तीन in MODE_CALL_SCREENING (4; refused if unsupported), each line reopened after the
   switch and reports saved ("m1".."m3"); the caller says which came through.
+- **Audio-mode test result (12 Dec, v1.0.482):** एक (IN_CALL) and दो (MODE_CALL_REDIRECT: "asked for mode 5, now 5")
+  unheard; तीन never ran: `inCall()` counted only modes 2/3, so mode 5 looked like the call had ended (fixed: modes
+  2–6 are calls). The reports: XARVIS's track (uid 2000, USAGE_CALL_ASSISTANT) played on the **"voice_tx"** output
+  (flags NONE) → Telephony Tx in both modes. The S22's policy has a second output to Telephony Tx,
+  **"incall_music_uplink"** (AUDIO_OUTPUT_FLAG_INCALL_MUSIC). Bixby text call (the `audio` report's history): Telecom
+  keeps IN_CALL and mutes the mic (`setMicrophoneMute() from package=com.android.server.telecom`), Samsung's in-call
+  UI (uid 1001) takes USAGE_MEDIA focus and plays, RilServiceModeApp records VOICE_DOWNLINK.
+- **In-call music (v1.0.483).** AOSP android13 `AudioPolicyManager::getOutputForAttrInt` (read from LineageOS
+  lineage-20.0's copy: googlesource and the aosp-mirror frameworks_av aren't reachable from here): a track gets
+  AUDIO_OUTPUT_FLAG_INCALL_MUSIC when its device was set explicitly (setPreferredDevice) to TELEPHONY_TX, its stream is
+  MUSIC or its usage VOICE_COMMUNICATION, it's linear PCM and the mode is IN_CALL / CALL_SCREEN / CALL_REDIRECT. Output
+  type TELEPHONY_TX needs MODIFY_PHONE_STATE (the shell user has it). Also from AOSP: Android mutes MEDIA/GAME players
+  that exist when a call starts ringing (MediaFocusControl, 100 ms after), not ones made later. The helper's OPEN takes
+  `MUSIC` (3, usage MEDIA) or `MUSIC_CALL` (4, usage VOICE_COMMUNICATION): the device comes from the hidden static
+  `AudioManager.getDevicesStatic`, setPreferredDevice is called before play, and the track is released unplayed if
+  `routedDevice` isn't TYPE_TELEPHONY (a call voice must never come out of the loudspeaker). The phone-call line now
+  opens `MUSIC` (`calls way linecall` → `MUSIC_CALL`) and mutes the phone's mic (AudioManager.setMicrophoneMute — it is
+  Android-wide, so lineCall's `finally` switches it back on, prefs `micMuted` remembers, and `micSafety` unmutes at the
+  first notification after a crash/restart). `calls shell`'s probe lists "Telephony output: device N".
+- **Sound test (`calls way test`, v1.0.483):** एक `MUSIC`, mic on; दो `MUSIC`, mic muted; तीन `MUSIC_CALL`, mic muted;
+  चार MODE_CALL_SCREENING + the call-redirection (PSTN) track. Reports "t1".."t4"; each word logs "heard N ms of her
+  side, peak P" (whether XARVIS hears the caller that way). The caller says which words came through.

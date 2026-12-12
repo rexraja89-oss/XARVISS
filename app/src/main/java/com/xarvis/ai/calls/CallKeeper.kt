@@ -89,6 +89,7 @@ object CallKeeper {
 
     /** Every notification Hands sees (call notifications are "ongoing", so this runs before Board's filter). */
     fun onNotice(c: Context, pkg: String, title: String, text: String, category: String?, actions: List<Pair<String, PendingIntent>> = emptyList()) {
+        micSafety(c)
         if (pkg !in KeeperLogic.CALL_APPS && category != "call") return
         val list = people(c)
         if (list.isEmpty()) return
@@ -291,10 +292,12 @@ object CallKeeper {
         return KeeperLogic.looksRinging(runCatching { hands.allText() }.getOrDefault(""))
     }
 
-    /** Is a call (phone or app) connected? Before answering the mode is RINGTONE. */
-    private fun inCall(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode.let {
-        it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION
-    }
+    /**
+     * Is a call (phone or app) connected? Before answering the mode is RINGTONE. Modes 4-6 (call screening, call
+     * redirect, communication redirect) are calls too: 12 Dec, the audio-mode test stopped after asking for mode 5,
+     * taking the call for ended.
+     */
+    private fun inCall(c: Context): Boolean = c.getSystemService(AudioManager::class.java).mode in AudioManager.MODE_IN_CALL..6
 
     /**
      * Picks the ringing call up; returns how, or null. Tries, in order: the call notification's own Answer button
@@ -352,19 +355,45 @@ object CallKeeper {
         return "🔌 $s. Android's call-screen audio mode supported: $screening. Answering way: ${way(c)}.\n" + ShellLink.probe(c.applicationContext)
     }
 
-    /** Which way answers first where Shizuku runs: "line" (XARVIS's own voice line) or "bixby" (Bixby text call). */
+    /**
+     * Which way answers first where Shizuku runs: "line" (XARVIS's own voice line, through Android's in-call music output
+     * as media), "linecall" (the same, as call sound) or "bixby" (Bixby text call); "test" makes the next call a sound test.
+     */
     private fun way(c: Context): String = prefs(c).getString("way", "line") ?: "line"
 
-    /** "calls way line|bixby" — "bixby" lets a test call show (in the saved reports) how Bixby's voice gets into a call. */
+    /** "calls way line|linecall|bixby|test" — "bixby" lets a test call show (in the saved reports) how Bixby's voice gets in. */
     fun setWay(c: Context, arg: String): String {
         val w = arg.trim().lowercase()
-        if (w !in setOf("line", "bixby", "test")) return "Answering way is ${way(c)} — say \"calls way line\", \"calls way bixby\" or \"calls way test\"."
+        if (w !in setOf("line", "linecall", "bixby", "test")) return "Answering way is ${way(c)} — say \"calls way line\", \"calls way linecall\", \"calls way bixby\" or \"calls way test\"."
         prefs(c).edit().putString("way", w).apply()
         return when (w) {
             "bixby" -> "Next calls: Bixby text call first (XARVIS's own line stays ready; reports are saved during the call)."
-            "test" -> "The next phone call XARVIS answers is a sound test: it says एक, दो, तीन — each in another audio mode — then hangs up. Once."
+            "test" -> "The next phone call XARVIS answers is a sound test: it says एक, दो, तीन, चार — each another way into the call — then hangs up. Once."
+            "linecall" -> "Next calls: XARVIS's own line first, its voice sent as call sound."
             else -> "Next calls: XARVIS's own line first."
         }
+    }
+
+    /**
+     * The phone's own microphone while XARVIS holds a phone call on its line: muted, as Samsung's Bixby text call has
+     * Telecom do (12 Dec, its audio history) — the caller hears XARVIS, not the room. It is Android-wide (every app's
+     * recording, the wake word too), so XARVIS always switches it back on, and [micSafety] does after a crash.
+     */
+    private fun micMute(c: Context, on: Boolean): String {
+        val am = c.getSystemService(AudioManager::class.java)
+        runCatching { am.isMicrophoneMute = on }
+        val now = runCatching { am.isMicrophoneMute }.getOrDefault(!on)
+        prefs(c).edit().putBoolean("micMuted", now).apply()
+        return "mic ${if (now) "muted" else "on"}${if (now != on) " (Android refused)" else ""}"
+    }
+
+    @Volatile private var micChecked = false
+
+    /** Once per start of XARVIS: a microphone an unfinished call left muted (see [micMute]) is switched back on. */
+    private fun micSafety(c: Context) {
+        if (micChecked) return
+        micChecked = true
+        if (!busy && prefs(c).getBoolean("micMuted", false)) log(c, "the mic was left muted by an unfinished call: ${micMute(c, false)}")
     }
 
     // ---- Android's audio reports through the shell helper (12 Dec, test 10: XARVIS's voice played to the telephony
@@ -467,49 +496,57 @@ object CallKeeper {
                 scope.launch { delay(1_500); saveDumps(c, "app") }
             } else {
                 delay(500)
-                val opened = ShellLink.open(c, mode)
+                if (way(c) == "test") { soundTest(c, tts); endLine(c, voip); return true }
+                // 12 Dec: the call-redirection track ([mode]) played unheard; Android's in-call music output reaches her.
+                val music = if (way(c) == "linecall") ShellAudioService.MUSIC_CALL else ShellAudioService.MUSIC
+                val opened = ShellLink.open(c, music)
                 log(c, "line (phone call): $opened")
                 if (!opened.startsWith("voice in: ok")) {
                     endLine(c, voip)
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I picked up but couldn't speak into the call ($opened) — please call her.")
                     return true
                 }
-                if (way(c) == "test") { modeTest(c, tts); endLine(c, voip); return true }
+                log(c, "line: ${micMute(c, true)}")
                 scope.launch { delay(2_000); saveDumps(c, "line") } // while the greeting plays
             }
             lineTalk(c, p, lines, tts, greeting, voip)
             return true
         } finally {
+            if (prefs(c).getBoolean("micMuted", false)) log(c, "line: ${micMute(c, false)}")
             log(c, "line: ${ShellLink.close(c)}")
             tts.close()
         }
     }
 
     /**
-     * "calls way test" (once): which audio mode lets XARVIS's voice into a phone call. It says एक as answered (IN_CALL),
-     * दो in MODE_CALL_REDIRECT, तीन in MODE_CALL_SCREENING — the caller says which numbers came through — with the
-     * audio reports saved during each; the call's own mode comes back at the end.
+     * "calls way test" (once): which way gets XARVIS's voice into a phone call — the caller says which words came
+     * through. एक: Android's in-call music output as media (Bixby text call's way), the phone's mic on; दो: the same with
+     * the mic muted (as Bixby's call has it); तीन: the same output asked for as call sound, mic muted; चार: Android's
+     * call-screen mode with the call-redirection track (12 Dec: in IN_CALL and in call-redirect mode it was unheard).
+     * Audio reports are saved during each word, and how loud the caller's side was is logged (whether XARVIS hears her
+     * that way); the call's own mode and the mic come back at the end.
      */
-    private suspend fun modeTest(c: Context, tts: Tts) {
+    private suspend fun soundTest(c: Context, tts: Tts) {
         prefs(c).edit().putString("way", "line").apply()
-        suspend fun phase(n: Int, word: String, mode: Int?) {
+        suspend fun phase(n: Int, word: String, line: Int, mute: Boolean, mode: Int? = null) {
             if (!inCall(c)) return
-            if (mode != null) {
-                log(c, "test $n: ${ShellLink.setMode(c, mode)}")
-                log(c, "test $n line: ${ShellLink.open(c, ShellAudioService.PSTN)}")
-            }
+            if (mode != null) log(c, "test $n: ${ShellLink.setMode(c, mode)}")
+            log(c, "test $n line: ${ShellLink.open(c, line)}; ${micMute(c, mute)}")
             val pcm = tts.prepare("$word। $word। $word।")?.let { f -> pcmOf(f).also { f.delete() } }
             if (pcm == null) { log(c, "test $n: no voice for \"$word\""); return }
-            scope.launch { delay(800); saveDumps(c, "m$n") }
+            scope.launch { delay(800); saveDumps(c, "t$n") }
             log(c, "test $n said \"$word\": ${ShellLink.speak(c, pcm)}")
             delay(2_500)
+            val heard = ShellLink.hear(c, ShellLink.RATE * 8)
+            log(c, "test $n heard ${heard.size * 1000 / ShellLink.RATE} ms of her side, peak ${KeeperLogic.peak(heard)}")
         }
         try {
-            phase(1, "एक", null)
-            phase(2, "दो", ShellAudioService.MODE_CALL_REDIRECT)
-            phase(3, "तीन", ShellAudioService.MODE_CALL_SCREENING)
+            phase(1, "एक", ShellAudioService.MUSIC, mute = false)
+            phase(2, "दो", ShellAudioService.MUSIC, mute = true)
+            phase(3, "तीन", ShellAudioService.MUSIC_CALL, mute = true)
+            phase(4, "चार", ShellAudioService.PSTN, mute = false, mode = ShellAudioService.MODE_CALL_SCREENING)
         } finally {
-            log(c, "test end: ${ShellLink.setMode(c, ShellAudioService.MODE_NORMAL)}")
+            log(c, "test end: ${micMute(c, false)}; ${ShellLink.setMode(c, ShellAudioService.MODE_NORMAL)}")
         }
     }
 

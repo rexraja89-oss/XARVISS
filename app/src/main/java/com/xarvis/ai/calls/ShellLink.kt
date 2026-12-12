@@ -90,7 +90,11 @@ object ShellLink {
 
     suspend fun probe(c: Context): String = text(call(c, ShellAudioService.PROBE, {}) { it.readString() })
 
-    /** Opens both directions of the line ([ShellAudioService.PSTN] or [ShellAudioService.VOIP]) at [RATE]. */
+    /**
+     * Opens both directions of the line at [RATE]: a phone call through the in-call music output
+     * ([ShellAudioService.MUSIC] / [ShellAudioService.MUSIC_CALL]) or the call-redirection track ([ShellAudioService.PSTN]),
+     * an app call ([ShellAudioService.VOIP]).
+     */
     suspend fun open(c: Context, mode: Int): String = text(call(c, ShellAudioService.OPEN, { it.writeInt(mode); it.writeInt(RATE) }) { it.readString() })
 
     /**
