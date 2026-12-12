@@ -148,4 +148,54 @@ class KeeperLogicTest {
         assertTrue(KeeperLogic.pitch(pcm, rate) in 130..150)
         assertNull(KeeperLogic.wavPcm(ByteArray(44)))
     }
+
+    // A Samsung ringing screen as Hands lists it (12 Dec test; the caller's name swapped for a placeholder).
+    private val ringing = """{"w":1080,"h":2316,"app":"Call","pkg":"com.samsung.android.incallui","els":[
+        {"t":"Incoming call","c":true,"e":false,"p":false,"x":602,"y":162},
+        {"t":"Sara","c":false,"e":false,"p":false,"x":539,"y":389},
+        {"t":"Bixby text call","c":true,"e":false,"p":false,"x":540,"y":1658},
+        {"t":"Answer, Drag right with two fingers to answer call.","c":true,"e":false,"p":false,"x":237,"y":1897},
+        {"t":"Decline, Drag left with two fingers to decline call.","c":true,"e":false,"p":false,"x":845,"y":1897},
+        {"t":"Send message","c":true,"e":false,"p":false,"x":540,"y":2264}]}"""
+
+    @Test fun findsBixbyTextCallAndTheGreenCircle() {
+        val els = KeeperLogic.elements(ringing)
+        assertEquals(6, els.size)
+        assertEquals(KeeperLogic.El("Bixby text call", true, false, 540, 1658), KeeperLogic.textCallButton(els))
+        assertEquals(237, KeeperLogic.answerCircle(els)?.x)
+        assertNull(KeeperLogic.replyBox(els))
+        assertNull(KeeperLogic.textCallButton(KeeperLogic.elements("""{"els":[{"t":"Send message","c":true}]}""")))
+        assertTrue(KeeperLogic.elements("not json").isEmpty())
+    }
+
+    @Test fun readsTheCallersWordsOffTheTextCallScreen() {
+        val greeting = KeeperLogic.textGreeting("सारा जी")
+        assertTrue(greeting, greeting.startsWith("Assalam-o-Alaikum Saaraa ji. Main XARVIS hoon"))
+        val start = listOf(
+            KeeperLogic.El("Voice call", true, false, 900, 160), KeeperLogic.El("00:03", false, false, 540, 160),
+            KeeperLogic.El("Sara", false, false, 540, 300),
+            KeeperLogic.El("Can't talk now. What's up?", true, false, 540, 1800),
+            KeeperLogic.El("Enter message", true, true, 480, 2200), KeeperLogic.El("Send", true, false, 1000, 2200),
+        )
+        val seen = start.map { KeeperLogic.norm(it.t) }.toMutableSet()
+        assertEquals(480, KeeperLogic.replyBox(start)?.x)
+        assertTrue(KeeperLogic.callerLines(start, seen, emptyList()).isEmpty())
+        val later = start + listOf(
+            KeeperLogic.El("00:19", false, false, 540, 160), // the clock moved on
+            KeeperLogic.El("Hi, I'm Bixby, an automated assistant answering for Rex.", false, false, 540, 600),
+            KeeperLogic.El(greeting, false, false, 700, 800), // ours, shown back
+            KeeperLogic.El("Main XARVIS hoon, Rex ka assistant.", false, false, 700, 900), // ours, a sentence a bubble
+            KeeperLogic.El("Listening…", false, false, 540, 2000),
+            KeeperLogic.El("Hello who is this rex co bolo call carry", true, false, 300, 1100),
+        )
+        assertEquals(listOf("Hello who is this rex co bolo call carry"), KeeperLogic.callerLines(later, seen, listOf(greeting)))
+        // A word she says that XARVIS's text also has is still hers.
+        assertEquals(listOf("Emergency!"), KeeperLogic.callerLines(start + KeeperLogic.El("Emergency!", false, false, 300, 1200), seen, listOf(greeting)))
+        assertFalse(KeeperLogic.isOurs("Rex ko bata", listOf("Haan ji")))
+        assertTrue(KeeperLogic.isOurs("rex abhi aaraam kar rahe hain", listOf(greeting)))
+        assertTrue(KeeperLogic.speakMs(greeting) in 10_000L..25_000L)
+        val prompt = KeeperLogic.textCallPrompt("Sara", "सारा जी")
+        assertTrue(prompt.contains("English-only speech-to-text") && prompt.contains("If her words are missing or make no sense twice"))
+        assertTrue(prompt.contains("Saaraa ji"))
+    }
 }

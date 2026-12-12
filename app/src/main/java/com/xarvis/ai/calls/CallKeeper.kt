@@ -116,11 +116,13 @@ object CallKeeper {
     }
 
     @Volatile private var lastAnswered = 0L
+    @Volatile private var lastRingLine = ""
 
     private fun onRing(c: Context, ring: KeeperLogic.Ring, list: List<KeeperLogic.Person>) {
         val now = System.currentTimeMillis()
         val n = counter.add(ring.name, now, ring.missed)
-        log(c, "${if (ring.missed) "missed" else "ring"} #$n from ${ring.name} on ${ring.app}")
+        val line = "${if (ring.missed) "missed" else "ring"} #$n from ${ring.name} on ${ring.app}"
+        if (line != lastRingLine) { lastRingLine = line; log(c, line) }
         // Safety net: the 3rd missed call means I didn't manage to answer — wake Rex now.
         if (ring.missed && n >= THRESHOLD && !busy && now - lastAnswered > 3 * 60_000L) {
             wakeRex(c.applicationContext, ring.name, "${ring.name} called $n times on ${ring.app} and I couldn't answer — please call back.")
@@ -169,7 +171,15 @@ object CallKeeper {
             return
         }
         if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
-        log(c, "screen before answering: ${hands.screenElements(60).take(3000)}")
+        val before = hands.screenElements(60)
+        log(c, "screen before answering: ${before.take(3000)}")
+        // 12 Dec, test 7: XARVIS answered and spoke, but only the S22's own loudspeaker played it — the call's echo
+        // canceller removes whatever the phone itself plays, so the caller heard nothing. Samsung's "Bixby text call"
+        // speaks typed words into the call: on a phone call that offers it, XARVIS answers with it and types.
+        if (app == "phone" || app == "test") KeeperLogic.textCallButton(KeeperLogic.elements(before))?.let { button ->
+            if (textCall(c, hands, p, button)) return
+            log(c, "text call didn't pick up — trying the other ways")
+        }
         // While it still rings: the voice, the greeting's sound file and the brain's model list, so she hears XARVIS at once.
         val (engine, found) = pickVoice(c)
         val roman = engine.isEmpty()
@@ -298,9 +308,7 @@ object CallKeeper {
         }
         if (app == "phone" && ringingScreenInFront(c, hands)) {
             // Samsung's ringing screen: a green circle low on the left, picked up by dragging it out of its ring.
-            val (w, h) = if (android.os.Build.VERSION.SDK_INT >= 30) {
-                c.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width().toFloat() to it.height().toFloat() }
-            } else c.resources.displayMetrics.let { it.widthPixels.toFloat() to it.heightPixels.toFloat() }
+            val (w, h) = screenSize(c)
             for ((fx, fy) in listOf(0.22f to 0.85f, 0.25f to 0.80f, 0.20f to 0.88f)) {
                 if (!ringingScreenInFront(c, hands) || frontPkg(hands) !in KeeperLogic.CALL_SCREENS) break
                 hands.gesture("swipe", w * fx, h * fy, w * 0.6f, h * (fy - 0.25f), 400)
@@ -309,6 +317,155 @@ object CallKeeper {
         }
         log(c, "screen when giving up: ${hands.screenElements(60).take(3000)}")
         return null
+    }
+
+    private fun screenSize(c: Context): Pair<Float, Float> = if (android.os.Build.VERSION.SDK_INT >= 30) {
+        c.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds.let { it.width().toFloat() to it.height().toFloat() }
+    } else c.resources.displayMetrics.let { it.widthPixels.toFloat() to it.heightPixels.toFloat() }
+
+    private suspend fun waitInCall(c: Context, ms: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < ms) { if (inCall(c)) return true; delay(300) }
+        return inCall(c)
+    }
+
+    // ---- Bixby text call: XARVIS types, Bixby's voice says it into the call, her words come up as text ----
+
+    /**
+     * Answers with Samsung's Bixby text call and holds the conversation by typing; true once the call was picked up
+     * (whatever came after), false if it never was — then the other ways of answering get their turn.
+     */
+    private suspend fun textCall(c: Context, hands: HandsBridge.Hands, p: KeeperLogic.Person, button: KeeperLogic.El): Boolean {
+        val brain = com.xarvis.ai.llm.CloudLlm(c)
+        scope.launch { runCatching { brain.warmUp() } }
+        if (!ringingScreenInFront(c, hands)) delay(1_000)
+        if (!ringingScreenInFront(c, hands)) { log(c, "text call: no ringing call screen in front (${frontPkg(hands)})"); return false }
+        log(c, "text call: pressed '${button.t}' (${hands.pressExact(button.t, false)})")
+        if (!waitInCall(c, 3_000)) {
+            // It may want the green circle dragged as well, with Bixby text call now chosen.
+            val s = hands.screenElements(60)
+            log(c, "text call: not picked up yet — screen: ${s.take(2500)}")
+            val circle = KeeperLogic.answerCircle(KeeperLogic.elements(s))
+            if (circle != null && ringingScreenInFront(c, hands) && frontPkg(hands) in KeeperLogic.CALL_SCREENS) {
+                val (w, h) = screenSize(c)
+                hands.gesture("swipe", circle.x.toFloat(), circle.y.toFloat(), w * 0.6f, circle.y - h * 0.25f, 400)
+                log(c, "text call: dragged the green circle at ${circle.x},${circle.y}")
+            }
+            if (!waitInCall(c, 3_000)) return false
+        }
+        lastAnswered = System.currentTimeMillis()
+        log(c, "answered: Bixby text call")
+        var box = waitForBox(c, hands, 8_000)
+        if (box == null && inCall(c)) {
+            // Picked up as a plain call: switch it to a text call if the screen offers that.
+            val sw = hands.pressAnywhere(listOf("Bixby text call", "Text call"))
+            log(c, "text call: no text box — switching: ${sw ?: "no such button"}")
+            if (sw != null) box = waitForBox(c, hands, 6_000)
+        }
+        log(c, "text call screen: ${hands.screenElements(120).take(3000)}")
+        if (box == null) {
+            if (!inCall(c)) { hungUp(c, p); return true }
+            hangUp(c)
+            wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I picked up, but Bixby text call didn't open — please call her.")
+            return true
+        }
+        // Let Bixby's own opening words settle, then note what's on screen: only new words count as hers.
+        delay(1_500)
+        val seen = HashSet<String>()
+        KeeperLogic.elements(hands.screenElements(150)).forEach { seen += KeeperLogic.norm(it.t) }
+        val sent = ArrayList<String>()
+        suspend fun type(text: String): Boolean {
+            val b = KeeperLogic.replyBox(KeeperLogic.elements(hands.screenElements(150)))
+                ?: return false.also { log(c, "text call: the text box is gone") }
+            val put = hands.setField(b.x, b.y, text)
+            delay(300)
+            val pressed = hands.pressExact("Send", true) || hands.typeText("", true)
+            sent += text
+            log(c, "text call: typed \"${text.take(50)}…\" (box $put, send $pressed)")
+            return put && pressed
+        }
+        suspend fun finish(last: String) {
+            if (inCall(c)) { type(last); delay(KeeperLogic.speakMs(last)) }
+            hangUp(c)
+        }
+        val greeting = KeeperLogic.textGreeting(p.address)
+        type(greeting)
+        var speaking = KeeperLogic.speakMs(greeting)
+        val history = StringBuilder("XARVIS: $greeting\n")
+        var unclear = 0
+        for (turn in 1..MAX_TURNS) {
+            val words = awaitCaller(c, hands, seen, sent, speaking + 15_000)
+            if (!inCall(c)) {
+                if (words != null) log(c, "turn $turn: her last words on screen: \"${words.take(200)}\"")
+                hungUp(c, p); return true
+            }
+            if (words == null) {
+                unclear++
+                log(c, "turn $turn: no words from her on screen")
+                if (unclear >= 2) {
+                    finish(KeeperLogic.TEXT_UNCLEAR)
+                    wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered with Bixby text call but couldn't read her words — please call her.")
+                    return true
+                }
+                type(KeeperLogic.TEXT_SORRY); speaking = KeeperLogic.speakMs(KeeperLogic.TEXT_SORRY)
+                continue
+            }
+            log(c, "turn $turn: on screen \"${words.take(200)}\"")
+            val q = runCatching {
+                brain.quickWithAudio(
+                    KeeperLogic.textCallPrompt(p.name, p.address),
+                    "The call so far:\n$history\nHer words just now, from the call's speech-to-text: \"$words\"\nAnswer with the JSON only.",
+                    null, null, 400,
+                )
+            }.getOrElse { e -> com.xarvis.ai.llm.CloudLlm.QuickAnswer(null, "", "error: ${e.message}") }
+            log(c, "brain: ${q.model.ifEmpty { "no answer" }} — ${q.notes.take(400)}")
+            val t = q.text?.let { KeeperLogic.parseTurn(it) }
+            if (t == null || t.say.isBlank()) {
+                finish(KeeperLogic.TEXT_UNCLEAR)
+                wakeRex(c, p.name, "${p.name} called $THRESHOLD times. She said: \"${words.take(150)}\" — my brain couldn't answer (no internet or Gemini limit).")
+                return true
+            }
+            log(c, "turn $turn: she said \"${t.heard.take(150)}\" → ${t.intent} ${t.message.take(120)}")
+            history.append("Caller: $words\nXARVIS: ${t.say}\n")
+            when (t.intent) {
+                "emergency" -> { finish(t.say); wakeRex(c, p.name, "🚨 ${p.name} says it's urgent: ${t.message.ifBlank { "please call her now" }}"); return true }
+                "message" -> { finish(t.say); keepMessage(c, p.name, t.message.ifBlank { "she asked you to call back" }); return true }
+                "bye" -> { finish(t.say); keepMessage(c, p.name, t.message.ifBlank { "she called $THRESHOLD times; no message" }); return true }
+                else -> { type(t.say); speaking = KeeperLogic.speakMs(t.say) }
+            }
+        }
+        finish(KeeperLogic.Lines(p.address, true).bye)
+        keepMessage(c, p.name, "she called $THRESHOLD times and talked with me; please call her back")
+        return true
+    }
+
+    private suspend fun waitForBox(c: Context, hands: HandsBridge.Hands, ms: Long): KeeperLogic.El? {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < ms && inCall(c)) {
+            KeeperLogic.replyBox(KeeperLogic.elements(hands.screenElements(120)))?.let { return it }
+            delay(500)
+        }
+        return null
+    }
+
+    /**
+     * Her words on the text-call screen once they stop changing for 2 s (Bixby may write them out as she speaks);
+     * null if none came within [ms]. What's returned joins [seen], so it isn't read twice.
+     */
+    private suspend fun awaitCaller(c: Context, hands: HandsBridge.Hands, seen: MutableSet<String>, sent: List<String>, ms: Long): String? {
+        val t0 = System.currentTimeMillis()
+        var pending = emptyList<String>()
+        var since = t0
+        while (System.currentTimeMillis() - t0 < ms && inCall(c)) {
+            val fresh = KeeperLogic.callerLines(KeeperLogic.elements(hands.screenElements(150)), seen, sent)
+            val now = System.currentTimeMillis()
+            if (fresh != pending) { pending = fresh; since = now }
+            else if (fresh.isNotEmpty() && now - since >= 2_000) break
+            delay(500)
+        }
+        if (pending.isEmpty()) return null
+        pending.forEach { seen += KeeperLogic.norm(it) }
+        return pending.joinToString(" ")
     }
 
     /** She ended the call before XARVIS had a clear message: when in doubt, wake Rex. */
@@ -764,7 +921,7 @@ object CallKeeper {
     fun log(c: Context, line: String) {
         val stamp = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date())
         val old = prefs(c).getString("log", "").orEmpty().lines().filter { it.isNotBlank() }
-        prefs(c).edit().putString("log", (old + "$stamp $line").takeLast(40).joinToString("\n")).apply()
+        prefs(c).edit().putString("log", (old + "$stamp $line").takeLast(80).joinToString("\n")).apply()
         HandsBridge.log("Call Keeper: $line")
     }
 

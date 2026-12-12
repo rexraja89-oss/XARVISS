@@ -162,6 +162,87 @@ object KeeperLogic {
     const val WAKING = "ठीक है, मैं अभी रेक्स को इमरजेंसी अलार्म से जगा रहा हूँ। वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
     const val UNHEARD = "माफ़ कीजिए, मैं आपकी आवाज़ ठीक से नहीं सुन पाया। मैं अभी रेक्स को जगा देता हूँ, वो आपको तुरंत कॉल करेंगे। अल्लाह हाफ़िज़।"
 
+    // ---- Bixby text call ----
+    // 12 Dec, test 7: XARVIS answered and spoke, but only the S22's own loudspeaker played it — a call's echo canceller
+    // removes whatever the phone itself plays, so the caller heard nothing. Samsung's "Bixby text call" (a button on its
+    // ringing screen) speaks typed words INTO the call and shows the caller's words as text: XARVIS types and reads.
+
+    /** One thing on screen, from Hands' screen listing: label, tappable, editable, centre in px. */
+    data class El(val t: String, val c: Boolean, val e: Boolean, val x: Int, val y: Int)
+
+    fun elements(screenJson: String): List<El> = runCatching {
+        val a = JSONObject(screenJson).optJSONArray("els") ?: return@runCatching emptyList<El>()
+        (0 until a.length()).map { i ->
+            a.getJSONObject(i).let { El(it.optString("t"), it.optBoolean("c"), it.optBoolean("e"), it.optInt("x"), it.optInt("y")) }
+        }
+    }.getOrDefault(emptyList())
+
+    private val TEXT_CALL = Regex("""^(bixby\s+)?text\s+call$""", RegexOption.IGNORE_CASE)
+
+    /** The ringing screen's "Bixby text call" button. */
+    fun textCallButton(els: List<El>): El? = els.firstOrNull { it.c && TEXT_CALL.matches(it.t.trim()) }
+
+    /** The green answer circle ("Answer, Drag right with two fingers to answer call."), not Decline. */
+    fun answerCircle(els: List<El>): El? = els.firstOrNull { it.c && isAnswerAction(it.t.substringBefore(',')) }
+
+    /** The box Bixby text call takes a typed reply in (the lowest one on screen). */
+    fun replyBox(els: List<El>): El? = els.lastOrNull { it.e }
+
+    /** Lower-case letters and digits only, single spaces: how two screen texts are compared. */
+    fun norm(s: String): String = s.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
+    /**
+     * Is this screen line XARVIS's own typing shown back: all of it, or a run of 3+ of its words (a sentence a bubble)?
+     * A word or two that also occurs in XARVIS's text ("emergency") is hers.
+     */
+    fun isOurs(line: String, sent: List<String>): Boolean {
+        val l = norm(line)
+        if (l.isEmpty()) return true
+        return sent.any { s ->
+            val n = norm(s)
+            n.isNotEmpty() && (n == l || (l.split(' ').size >= 3 && " $n ".contains(" $l ")) || " $l ".contains(" $n "))
+        }
+    }
+
+    private val CLOCK = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+    private val BUTTONISH = Regex(
+        """\b(listening|speaking|typing|transcrib\w*|connecting|on hold|text call|voice call|end call|enter message|type a message|send message)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BIXBY_OWN = Regex("""\b(bixby|automated)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * What the caller said since XARVIS last looked: text on the text-call screen that wasn't there before ([seen],
+     * as [norm] gives it), isn't XARVIS's own typing ([sent]), Bixby's own words, the call clock or a button.
+     */
+    fun callerLines(els: List<El>, seen: Set<String>, sent: List<String>): List<String> =
+        els.asSequence().filter { !it.e }.map { it.t.trim() }
+            .filter { t ->
+                t.length >= 2 && norm(t).isNotEmpty() && norm(t) !in seen && !CLOCK.matches(t) && !BIXBY_OWN.containsMatchIn(t) &&
+                    !(t.length <= 40 && BUTTONISH.containsMatchIn(t)) && !isOurs(t, sent)
+            }
+            .distinct().toList()
+
+    /** About how long Bixby's English voice takes to read [text] out, in ms. */
+    fun speakMs(text: String): Long = 1_500L + text.length * 75L
+
+    /** XARVIS's first typed words on a text call (an English voice reads them: Roman letters, short sentences). */
+    fun textGreeting(address: String): String {
+        val a = roman(address)
+        return "Assalam-o-Alaikum $a. Main XARVIS hoon, Rex ka assistant. Rex abhi aaraam kar rahe hain, aur unka phone silent par hai. " +
+            "Agar emergency hai, to emergency boliye, main unhe abhi jaga doonga. Warna apna message boliye, main unhe bata doonga."
+    }
+
+    const val TEXT_SORRY = "Maaf kijiye, main samajh nahin paaya. Kya aap phir se bolengi?"
+    const val TEXT_UNCLEAR = "Maaf kijiye, main samajh nahin paaya. Main abhi Rex ko jaga deta hoon, woh aapko turant call karenge. Allah Hafiz."
+
+    /** The brain's instructions on a text call: her words arrive as English speech-to-text, its reply is read out in English. */
+    fun textCallPrompt(name: String, address: String): String =
+        systemPrompt(name, address, roman = true).replace("If the audio is silent or unclear twice", "If her words are missing or make no sense twice") + "\n" + """
+Her words reach you as text from the call's English-only speech-to-text, so Hindi/Urdu comes out as English words that sound alike (e.g. "bowl now key" may be "bolna ki", "sub take hay" may be "sab theek hai"). Work out what she meant from how it sounds; English words (emergency, hospital, call, message) come through as they are.
+An English voice reads your "say" into the call: one or two short sentences of simple Roman Hindustani, spelled so an English reader says it right (e.g. "Ji, main samajh gaya. Main Rex ko bata doonga.").
+""".trim()
+
     private val ROMAN_WORDS = mapOf("मैम" to "Mam", "मैडम" to "Madam", "अम्मा" to "Ammaa", "अम्मी" to "Ammi", "रेक्स" to "Rex", "सर" to "Sir", "जी" to "ji")
     private val VOWELS = mapOf('अ' to "a", 'आ' to "aa", 'इ' to "i", 'ई' to "ee", 'उ' to "u", 'ऊ' to "oo", 'ए' to "e", 'ऐ' to "ai", 'ओ' to "o", 'औ' to "au", 'ऋ' to "ri")
     private val SIGNS = mapOf('ा' to "aa", 'ि' to "i", 'ी' to "ee", 'ु' to "u", 'ू' to "oo", 'े' to "e", 'ै' to "ai", 'ो' to "o", 'ौ' to "au", 'ृ' to "ri", 'ॉ' to "o", 'ॅ' to "e")

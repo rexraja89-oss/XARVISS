@@ -225,7 +225,8 @@ class CloudLlm(context: Context) : Brain {
      * (the favourite at once, the next 1.5 s later, and so on) and the first good answer wins; thinking is off (or
      * minimal on 3.x), 12 s per model, 20 s in all. The slower requests finish on their own in the background.
      */
-    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String, mime: String, maxTokens: Int): QuickAnswer {
+    /** [audioB64] null: text only (a Bixby text call gives her words as text). */
+    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String?, mime: String?, maxTokens: Int): QuickAnswer {
         val key = keys.get(BrainKeys.GEMINI) ?: return QuickAnswer(null, "", "no Gemini key")
         val models = withContext(Dispatchers.IO) { com.xarvis.ai.calls.KeeperLogic.callModels(modelsToTry(key), quickWorking).take(4) }
         val notes = java.util.concurrent.ConcurrentLinkedQueue<String>()

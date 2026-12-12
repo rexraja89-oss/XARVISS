@@ -82,3 +82,22 @@ call screen (or a calling app's own) in front whose text looks ringing (`KeeperL
 green-circle drag; the headset-key try is gone (it never answered). The greeting is made ahead — on her 1st/2nd ring
 or after `calls voice` — and kept as `files/keeper-greeting-<hash of text|engine|voice>.wav`; on the 3rd call it plays
 at once while the engine starts for the replies, and the brain's model list is fetched in the background.
+
+**Seventh phone test (12 Dec, v1.0.472):** the pick-up worked (green-circle drag, ~6 s after the 3rd call began),
+speaker on, the ready-made greeting played in full (13.7 s) on the S22's loudspeaker in the male Hindi voice — and
+**the caller heard nothing**: a call's echo canceller takes out whatever the phone's own speaker plays (the "one
+second of voice, then silence" of tests 3-4 was the canceller catching up). XARVIS's microphone also got almost
+nothing that turn (peak 28): earlier "heard" turns were most likely the tester's voice in the room, not the call.
+An app can't put sound into a SIM call's uplink (Android keeps that for system apps), but Samsung's own **Bixby
+text call** can: its button sits on the S22's ringing screen ("Bixby text call", tappable; also "Answer, Drag right
+with two fingers…" / "Decline, …" labels for the circles). Bixby answers, says it is an automated voice, reads typed
+text into the call in its English voice, and writes the caller's words on screen (English/Korean speech-to-text
+only). **Since v1.0.473, on a phone call that offers it, XARVIS answers with Bixby text call** (press, then the
+green-circle drag if it still rings), waits for the text box, notes what's on screen, types a Roman-letters
+greeting (`KeeperLogic.textGreeting`: asks her to say "emergency" for an emergency — English words survive the
+English speech-to-text) and presses Send; her words are the new lines on screen (`KeeperLogic.callerLines`: not
+seen before, not XARVIS's own typing — a 3+-word run of it — not Bixby's own lines, the clock or a status), taken
+once they stop changing for 2 s; the brain reads them as text (`quickWithAudio` with no audio,
+`KeeperLogic.textCallPrompt`: Hindi/Urdu arrives as sound-alike English words) and XARVIS types its reply. No text
+box → hang up and wake Rex. Imo/WhatsApp calls still use XARVIS's own voice (to be tested). The log keeps 80 lines
+and writes a ring line only when it changes (a long ring had written 26 identical lines).
