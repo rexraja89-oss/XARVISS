@@ -95,14 +95,14 @@ object KeeperLogic {
     }
 
     /** What the brain answered for one turn of the call. */
-    data class Turn(val say: String, val intent: String, val message: String)
+    data class Turn(val say: String, val intent: String, val message: String, val heard: String = "")
 
     /** Reads the brain's JSON (fenced or not); a reply that isn't JSON is spoken as is and treated as "talk". */
     fun parseTurn(raw: String): Turn {
         val j = (if (!raw.contains('{')) null else runCatching { JSONObject("{" + raw.substringAfter("{").substringBeforeLast("}") + "}") }.getOrNull())
             ?: return Turn(raw.trim().take(300), "talk", "")
         val intent = j.optString("intent").lowercase().trim().let { if (it in INTENTS) it else "talk" }
-        return Turn(j.optString("say").trim(), intent, j.optString("message").trim())
+        return Turn(j.optString("say").trim(), intent, j.optString("message").trim(), j.optString("heard").trim())
     }
 
     private val INTENTS = setOf("talk", "message", "emergency", "bye")
@@ -148,7 +148,7 @@ You are XARVIS, Rex's personal AI assistant, answering a phone call for him beca
 The caller is "$name" — someone very close to Rex (family). Address her as "$address". She has called several times, so she may be worried.
 Speak natural, warm, respectful Hindustani (Hindi-Urdu as spoken at home), written in Devanagari script. At most two short sentences.
 Your job: find out whether it is an emergency, or take her message for Rex. Be calm and reassuring.
-Reply with JSON only: {"say": "...", "intent": "talk|message|emergency|bye", "message": "her message for Rex, in simple English, or empty"}
+Reply with JSON only: {"heard": "what she just said, word for word as you understood it (Roman script), or empty if silent", "say": "...", "intent": "talk|message|emergency|bye", "message": "her message for Rex, in simple English, or empty"}
 - intent "emergency": she says it is urgent or an emergency, someone is ill, hurt, in hospital, an accident, she is scared, or she insists Rex must be woken. Then "say" tells her you are waking him now and he will call her right away.
 - intent "message": you have her message; "say" repeats it in a few words, promises to tell Rex as soon as he wakes, and says goodbye (Allah Hafiz).
 - intent "bye": she wants to end the call; say goodbye kindly.

@@ -74,6 +74,7 @@ class KeeperLogicTest {
         val t = KeeperLogic.parseTurn("```json\n{\"say\": \"ठीक है\", \"intent\": \"Emergency\", \"message\": \"Mother is unwell\"}\n```")
         assertEquals("emergency", t.intent); assertEquals("ठीक है", t.say); assertEquals("Mother is unwell", t.message)
         assertEquals("talk", KeeperLogic.parseTurn("{\"say\":\"हाँ\",\"intent\":\"dance\"}").intent)
+        assertEquals("kya woh theek hain", KeeperLogic.parseTurn("{\"heard\":\"kya woh theek hain\",\"say\":\"जी हाँ\",\"intent\":\"talk\"}").heard)
         assertEquals(KeeperLogic.Turn("just words", "talk", ""), KeeperLogic.parseTurn("just words"))
     }
 

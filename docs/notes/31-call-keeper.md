@@ -26,3 +26,20 @@ Answer button (kept from the notification's actions), any Answer/Accept on scree
 the audio mode turning IN_CALL/IN_COMMUNICATION. If nothing picks up, Rex's alarm sounds. If a call is already
 connected after the grace (Rex answered), XARVIS stays out. No new permission (ANSWER_PHONE_CALLS would be surest for
 SIM calls but a new phone permission risks the install heuristic — see 27-lessons-learned).
+
+**Third phone test (12 Dec, v1.0.468):** counting right, picked up by dragging Samsung's green circle (22%,85%),
+speaker on. But the caller heard only ~1 s of a voice, then silence, and both listening turns were `silenced=true,
+peak 0`. Reading the log times: the 12-second greeting "finished" within ~3 s and the later prompts took ~0 s, so the
+TTS engine stopped speaking once the call was connected (likely its own audio-focus request, which Android refuses
+during a call) — not necessarily the echo canceller. And the plain `MIC` source is silenced in a call. Android's
+docs (developer.android.com/media/platform/sharing-audio-input): during a voice call "the app can capture audio if it
+is an accessibility service"; for an accessibility service, "if the service's UI is on top, both the service and the
+app receive audio input". AOSP's rule (as remembered, not re-read here: googlesource is blocked) lets an accessibility
+uid that counts as on top capture with VOICE_RECOGNITION or HOTWORD only. Since v1.0.469: each sentence is
+synthesized to a WAV file (synthesizeToFile) and played by our own MediaPlayer (accessibility usage, no focus); the
+greeting file is made while it still rings; the log says "voice: played X of Y ms (output device type N)". Listening
+tries VOICE_RECOGNITION, UNPROCESSED, MIC, CAMCORDER, VOICE_COMMUNICATION in turn (700 ms of zeros or
+isClientSilenced = next) and keeps the one that works ("mic <name>" in the log). The brain's JSON now has "heard"
+(what she said), logged per turn. Call volume is set to max after pick-up so her voice is loud for the microphone.
+Still unknown: whether the phone's own echo canceller removes XARVIS's played voice from the call (if so, next idea:
+play through the earpiece while the call is on the loudspeaker, or the reverse).

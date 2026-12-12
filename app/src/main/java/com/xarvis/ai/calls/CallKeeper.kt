@@ -165,8 +165,12 @@ object CallKeeper {
         }
         if (inCall(c)) { log(c, "a call is already connected (Rex picked up?) — staying out"); return }
         log(c, "screen before answering: ${hands.screenElements(60).take(3000)}")
-        val answered = answer(c, hands, p.name, app)
+        val tts = Tts(c)
+        val greeting = KeeperLogic.greeting(p.address)
+        val greetingFile = tts.prepare(greeting) // made while it still rings, so she hears XARVIS at once
+        val answered = try { answer(c, hands, p.name, app) } catch (e: Exception) { tts.close(); throw e }
         if (answered == null) {
+            tts.close()
             log(c, "couldn't pick up — waking Rex")
             wakeRex(c, p.name, "${p.name} called $THRESHOLD times and I couldn't pick up — please call back.")
             counter.clear(p.name)
@@ -177,21 +181,25 @@ object CallKeeper {
         delay(2_000)
         val speaker = hands.pressAnywhere(listOf("Speaker", "Speaker on", "Speakerphone", "Loudspeaker", "Handsfree", "Turn on speaker", "Audio"))
         log(c, "speaker: ${speaker ?: "not found"}")
+        val am = c.getSystemService(AudioManager::class.java)
         @Suppress("DEPRECATION")
-        runCatching { c.getSystemService(AudioManager::class.java).isSpeakerphoneOn = true }
+        runCatching { am.isSpeakerphoneOn = true }
+        // Her voice as loud as it goes from the speaker, so the microphone hears her well.
+        runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0) }
+        @Suppress("DEPRECATION")
+        log(c, "audio: mode ${am.mode}, speaker ${am.isSpeakerphoneOn}, call volume ${am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)}/${am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)}")
         log(c, "screen in call: ${hands.screenElements(25).take(600)}")
 
-        val tts = Tts(c)
+        goodSource = null
         try {
-            if (!tts.ready()) log(c, "Hindi voice not ready; speaking anyway")
-            tts.say(KeeperLogic.greeting(p.address))
+            tts.play(greetingFile, greeting)
             val brain = com.xarvis.ai.llm.CloudLlm(c)
-            val history = StringBuilder("XARVIS: ${KeeperLogic.greeting(p.address)}\n")
+            val history = StringBuilder("XARVIS: $greeting\n")
             var unclear = 0
             for (turn in 1..MAX_TURNS) {
                 val heard = listen(c)
-                log(c, "turn $turn: heard ${heard.ms} ms, peak ${heard.peak}, silenced=${heard.silenced}")
-                if (heard.silenced || heard.peak < 300) {
+                log(c, "turn $turn: heard ${heard.ms} ms, peak ${heard.peak}, silenced=${heard.silenced}, mic ${heard.source}")
+                if (heard.deaf || heard.peak < 300) {
                     unclear++
                     if (unclear >= 2) { tts.say(KeeperLogic.UNHEARD); hangUp(c); wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered but couldn't hear her."); return }
                     tts.say("माफ़ कीजिए, आवाज़ नहीं आई। क्या आप फिर से बोलेंगी?")
@@ -211,8 +219,8 @@ object CallKeeper {
                     wakeRex(c, p.name, "${p.name} called $THRESHOLD times. I answered but my brain couldn't understand (no internet or Gemini limit).")
                     return
                 }
-                log(c, "turn $turn: ${t.intent} — ${t.message.take(120)}")
-                history.append("Caller: (spoke)\nXARVIS: ${t.say}\n")
+                log(c, "turn $turn: she said \"${t.heard.take(150)}\" → ${t.intent} ${t.message.take(120)}")
+                history.append("Caller: ${t.heard.ifBlank { "(spoke)" }}\nXARVIS: ${t.say}\n")
                 tts.say(t.say)
                 when (t.intent) {
                     "emergency" -> { hangUp(c); wakeRex(c, p.name, "🚨 ${p.name} says it's urgent: ${t.message.ifBlank { "please call her now" }}"); return }
@@ -278,16 +286,46 @@ object CallKeeper {
 
     // ---- listening ----
 
-    private class Heard(val wav: ByteArray, val ms: Int, val peak: Int, val silenced: Boolean)
+    private class Heard(val wav: ByteArray, val ms: Int, val peak: Int, val silenced: Boolean, val source: String, val deaf: Boolean = false)
+
+    /**
+     * Which microphone "source" to ask for. On 12 Dec the plain MIC gave pure silence during the call
+     * (isClientSilenced). Android lets an accessibility service capture during a call when its UI counts as on top
+     * and it asks for VOICE_RECOGNITION (or HOTWORD), so that comes first; the rest are tried in turn if Android
+     * silences one, and the one that works is kept for the rest of the call.
+     */
+    private val SOURCES = listOf(
+        MediaRecorder.AudioSource.VOICE_RECOGNITION to "voice-recognition",
+        MediaRecorder.AudioSource.UNPROCESSED to "unprocessed",
+        MediaRecorder.AudioSource.MIC to "mic",
+        MediaRecorder.AudioSource.CAMCORDER to "camcorder",
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION to "voice-communication",
+    )
+    @Volatile private var goodSource: Int? = null
 
     /** Records until 1.3 s of quiet after speech (or 10 s); 16 kHz mono WAV. */
+    private suspend fun listen(c: Context): Heard {
+        val order = SOURCES.sortedBy { if (it.first == goodSource) 0 else 1 }
+        var last: Heard? = null
+        for ((src, name) in order) {
+            val h = capture(c, src, name)
+            if (!h.deaf) { goodSource = src; return h }
+            log(c, "mic $name: silenced by Android — trying the next")
+            last = h
+        }
+        return last ?: Heard(ByteArray(0), 0, 0, true, "none")
+    }
+
     @SuppressLint("MissingPermission")
-    private suspend fun listen(c: Context): Heard = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    private suspend fun capture(c: Context, source: Int, name: String): Heard = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val rate = 16_000
         val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
-        val rec = AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2)
+        val rec = runCatching { AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 2) }.getOrNull()
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            runCatching { rec?.release() }
+            return@withContext Heard(ByteArray(0), 0, 0, false, name, deaf = true)
+        }
         var silenced = false
-        // Android 10+ tells whether the call's capture policy silences us (it shouldn't, for an accessibility service).
         val cb = if (android.os.Build.VERSION.SDK_INT >= 29) object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>?) {
                 configs?.firstOrNull { it.clientAudioSessionId == rec.audioSessionId }?.let { if (it.isClientSilenced) silenced = true }
@@ -299,6 +337,7 @@ object CallKeeper {
         var spoke = false
         var quietMs = 0
         var ms = 0
+        var deaf = false
         try {
             rec.startRecording()
             while (ms < 10_000) {
@@ -308,6 +347,8 @@ object CallKeeper {
                 for (i in 0 until n) { val v = kotlin.math.abs(buf[i].toInt()); if (v > loud) loud = v; pcm.write(buf[i].toInt() and 0xff); pcm.write(buf[i].toInt() shr 8 and 0xff) }
                 if (loud > peak) peak = loud
                 ms += n * 1000 / rate
+                // A real microphone in a room is never exactly zero; zeros (or Android's own flag) mean silenced.
+                if (ms >= 700 && !spoke && (silenced || peak == 0)) { deaf = true; break }
                 if (loud > 900) { spoke = true; quietMs = 0 } else quietMs += n * 1000 / rate
                 if (spoke && quietMs >= 1_300) break
                 if (!spoke && ms >= 7_000) break
@@ -317,7 +358,7 @@ object CallKeeper {
             if (cb != null && android.os.Build.VERSION.SDK_INT >= 29) runCatching { rec.unregisterAudioRecordingCallback(cb) }
             rec.release()
         }
-        Heard(wav(pcm.toByteArray(), rate), ms, peak, silenced)
+        Heard(wav(pcm.toByteArray(), rate), ms, peak, silenced, name, deaf)
     }
 
     private fun wav(pcm: ByteArray, rate: Int): ByteArray {
@@ -333,9 +374,19 @@ object CallKeeper {
     // ---- speaking ----
 
     /** A Hindi voice that plays where a call can be heard: the accessibility stream (TalkBack's), at full volume. */
-    private class Tts(c: Context) {
-        private var ok: Boolean? = null
+    /**
+     * XARVIS's voice in a call. On 12 Dec, TextToSpeech speaking straight out stopped after about a second once the
+     * call was connected (the greeting "took" 1 s instead of 12). So each sentence is first written to a WAV file,
+     * then played by our own MediaPlayer (accessibility usage, no audio focus asked), and the log says how much of
+     * it played. If making the file fails, the engine speaks the old way.
+     */
+    private class Tts(private val c: Context) {
+        @Volatile private var ok: Boolean? = null
         private val tts: TextToSpeech = TextToSpeech(c.applicationContext) { s -> ok = s == TextToSpeech.SUCCESS }
+        private var n = 0
+        private val waiting = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CancellableContinuation<Boolean>>()
+        private val speech = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
 
         init {
             runCatching {
@@ -345,30 +396,93 @@ object CallKeeper {
             }
         }
 
+        private fun finish(id: String?, done: Boolean) {
+            id ?: return
+            waiting.remove(id)?.let { if (it.isActive) it.resume(done) }
+        }
+
+        private var configured = false
+
         suspend fun ready(): Boolean {
+            if (configured) return true
             withTimeoutOrNull(4_000) { while (ok == null) delay(100) }
-            if (ok != true) return false
-            tts.language = Locale("hi", "IN")
-            tts.setAudioAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-            )
+            if (ok != true) { CallKeeper.log(c, "voice: engine didn't start"); return false }
+            configured = true
+            val lang = runCatching { tts.setLanguage(Locale("hi", "IN")) }.getOrDefault(-99)
+            CallKeeper.log(c, "voice: engine ${tts.defaultEngine}, hi-IN=$lang, voice ${runCatching { tts.voice?.name }.getOrNull()}")
+            tts.setAudioAttributes(speech)
             tts.setSpeechRate(0.95f)
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) = finish(id, true)
+                @Deprecated("old API") override fun onError(id: String?) = finish(id, false)
+                override fun onError(id: String?, errorCode: Int) { CallKeeper.log(c, "voice: engine error $errorCode"); finish(id, false) }
+            })
             return true
         }
 
-        suspend fun say(text: String) {
-            if (ok == null) ready()
+        /** Writes [text] to a WAV file; null if the engine couldn't. */
+        suspend fun prepare(text: String): java.io.File? {
+            if (!ready()) return null
+            val id = "keeper-file-${n++}"
+            val f = java.io.File(c.cacheDir, "$id.wav")
+            val done = withTimeoutOrNull(15_000) {
+                suspendCancellableCoroutine<Boolean> { k ->
+                    waiting[id] = k
+                    if (tts.synthesizeToFile(text, Bundle(), f, id) != TextToSpeech.SUCCESS) finish(id, false)
+                }
+            } ?: false
+            if (done && f.length() > 2_000) return f
+            CallKeeper.log(c, "voice: couldn't make the sound file (${f.length()} bytes)")
+            f.delete()
+            return null
+        }
+
+        suspend fun say(text: String) = play(prepare(text), text)
+
+        /** Plays a prepared file through our own player (falls back to the engine speaking [text] itself). */
+        suspend fun play(f: java.io.File?, text: String) {
+            if (f == null) { speakDirect(text); return }
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(speech)
+                mp.setDataSource(f.path)
+                mp.prepare()
+                val total = mp.duration
+                val began = System.currentTimeMillis()
+                var routed: Int? = null
+                withTimeoutOrNull(total + 4_000L) {
+                    suspendCancellableCoroutine<Unit> { k ->
+                        mp.setOnCompletionListener { if (k.isActive) k.resume(Unit) }
+                        mp.setOnErrorListener { _, what, extra -> CallKeeper.log(c, "voice: player error $what/$extra"); if (k.isActive) k.resume(Unit); true }
+                        mp.start()
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            if (android.os.Build.VERSION.SDK_INT >= 28) routed = runCatching { mp.routedDevice?.type }.getOrNull()
+                        }, 400)
+                    }
+                }
+                CallKeeper.log(c, "voice: played ${System.currentTimeMillis() - began} of $total ms (output device type $routed)")
+            } catch (e: Exception) {
+                CallKeeper.log(c, "voice: player failed (${e.message}); the engine speaks instead")
+                speakDirect(text)
+            } finally {
+                runCatching { mp.release() }
+                f.delete()
+            }
+            delay(250)
+        }
+
+        private suspend fun speakDirect(text: String) {
+            if (!ready()) return
+            val id = "keeper-say-${n++}"
+            val began = System.currentTimeMillis()
             withTimeoutOrNull(30_000) {
-                suspendCancellableCoroutine { cont ->
-                    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(id: String?) {}
-                        override fun onDone(id: String?) { if (cont.isActive) cont.resume(Unit) }
-                        @Deprecated("old API") override fun onError(id: String?) { if (cont.isActive) cont.resume(Unit) }
-                    })
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "keeper")
+                suspendCancellableCoroutine<Boolean> { k ->
+                    waiting[id] = k
+                    if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id) != TextToSpeech.SUCCESS) finish(id, false)
                 }
             }
+            CallKeeper.log(c, "voice: engine spoke for ${System.currentTimeMillis() - began} ms")
             delay(250)
         }
 
