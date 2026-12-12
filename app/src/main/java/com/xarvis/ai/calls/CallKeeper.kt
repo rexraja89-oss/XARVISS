@@ -382,10 +382,19 @@ object CallKeeper {
                 ?: return false.also { log(c, "text call: the text box is gone") }
             val put = hands.setField(b.x, b.y, text)
             delay(300)
-            val pressed = hands.pressExact("Send", true) || hands.typeText("", true)
+            val btn = KeeperLogic.sendButton(KeeperLogic.elements(hands.screenElements(150)), b)
+            var how = when {
+                btn == null -> "no Send button"
+                btn.t.isNotBlank() && hands.pressExact(btn.t, true) -> "pressed '${btn.t}'"
+                else -> { hands.gesture("tap", btn.x.toFloat(), btn.y.toFloat(), 0f, 0f, 60); "tapped ${btn.x},${btn.y}" }
+            }
+            delay(700)
+            if (KeeperLogic.stillInBox(KeeperLogic.replyBox(KeeperLogic.elements(hands.screenElements(150))), text)) {
+                how += "; still in the box, so Enter (${hands.typeText("", true)})"
+            }
             sent += text
-            log(c, "text call: typed \"${text.take(50)}…\" (box $put, send $pressed)")
-            return put && pressed
+            log(c, "text call: typed \"${text.take(50)}…\" (box $put, $how)")
+            return put
         }
         suspend fun finish(last: String) {
             if (inCall(c)) { type(last); delay(KeeperLogic.speakMs(last)) }

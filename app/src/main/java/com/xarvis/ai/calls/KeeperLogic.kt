@@ -167,15 +167,30 @@ object KeeperLogic {
     // removes whatever the phone itself plays, so the caller heard nothing. Samsung's "Bixby text call" (a button on its
     // ringing screen) speaks typed words INTO the call and shows the caller's words as text: XARVIS types and reads.
 
-    /** One thing on screen, from Hands' screen listing: label, tappable, editable, centre in px. */
-    data class El(val t: String, val c: Boolean, val e: Boolean, val x: Int, val y: Int)
+    /** One thing on screen, from Hands' screen listing: label, tappable, editable, centre in px, view id, a box's text. */
+    data class El(val t: String, val c: Boolean, val e: Boolean, val x: Int, val y: Int, val i: String = "", val v: String = "")
 
     fun elements(screenJson: String): List<El> = runCatching {
         val a = JSONObject(screenJson).optJSONArray("els") ?: return@runCatching emptyList<El>()
         (0 until a.length()).map { i ->
-            a.getJSONObject(i).let { El(it.optString("t"), it.optBoolean("c"), it.optBoolean("e"), it.optInt("x"), it.optInt("y")) }
+            a.getJSONObject(i).let {
+                El(it.optString("t"), it.optBoolean("c"), it.optBoolean("e"), it.optInt("x"), it.optInt("y"), it.optString("i"), it.optString("v"))
+            }
         }
     }.getOrDefault(emptyList())
+
+    private val SEND = Regex("""send( button)?""", RegexOption.IGNORE_CASE)
+
+    /** Bixby text call's Send: a button called "Send" (or with "send" in its id), else something tappable right of the box on its row. */
+    fun sendButton(els: List<El>, box: El): El? =
+        els.firstOrNull { !it.e && it.c && (SEND.matches(it.t.trim()) || it.i.contains("send", ignoreCase = true)) }
+            ?: els.filter { !it.e && it.c && kotlin.math.abs(it.y - box.y) < 150 && it.x > box.x + 150 }.minByOrNull { it.x }
+
+    /** Is the reply still sitting in the box (the box's text, at most 80 letters, is the start of what was typed)? */
+    fun stillInBox(box: El?, typed: String): Boolean {
+        val v = norm(box?.v.orEmpty())
+        return v.isNotEmpty() && norm(typed).startsWith(v.take(30))
+    }
 
     private val TEXT_CALL = Regex("""^(bixby\s+)?text\s+call$""", RegexOption.IGNORE_CASE)
 

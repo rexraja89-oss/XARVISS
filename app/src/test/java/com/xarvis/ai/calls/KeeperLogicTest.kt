@@ -187,6 +187,14 @@ class KeeperLogicTest {
         )
         val seen = start.map { KeeperLogic.norm(it.t) }.toMutableSet()
         assertEquals(480, KeeperLogic.replyBox(start)?.x)
+        assertEquals("Send", KeeperLogic.sendButton(start, KeeperLogic.replyBox(start)!!)?.t)
+        // No "Send" label: the tappable thing right of the box on its row.
+        val box = KeeperLogic.El("Enter message", true, true, 480, 2200)
+        val icons = listOf(KeeperLogic.El("Voice call", true, false, 900, 160), box, KeeperLogic.El("Submit", true, false, 1000, 2210))
+        assertEquals("Submit", KeeperLogic.sendButton(icons, box)?.t)
+        assertEquals(1000, KeeperLogic.sendButton(listOf(box, KeeperLogic.El("", true, false, 1000, 2200, i = "btn_send")), box)?.x)
+        assertTrue(KeeperLogic.stillInBox(box.copy(v = "Assalam-o-Alaikum Saaraa ji. Main XARVIS hoon, Rex ka assi"), greeting))
+        assertFalse(KeeperLogic.stillInBox(box, greeting))
         assertTrue(KeeperLogic.callerLines(start, seen, emptyList()).isEmpty())
         val later = start + listOf(
             KeeperLogic.El("00:19", false, false, 540, 160), // the clock moved on
