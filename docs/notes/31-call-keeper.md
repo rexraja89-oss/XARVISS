@@ -110,3 +110,23 @@ nothing and Rex's alarm went off while it still rang. Since v1.0.474 `KeeperLogi
 clickable "… to answer call" label (never decline/reject), and after the press XARVIS swipes that circle to the right
 (as its label says), then up if needed; the text box gets 12 s to appear; the screen is logged after the greeting and
 when no words come.
+
+**Ninth phone test (12 Dec, v1.0.475): XARVIS picked up with Bixby text call.** Press → Bixby's middle circle swiped
+→ connected in 2 s. The text-call screen (incallui): clock, name, "Voice call" (337,478), "End call" (816,478),
+"Type response" box (446,2093, editable, hint "Type response"), "Send" (945,2094); Bixby's opening line and her words
+show as bubbles (hers on the left), and three round "S" "Y" "H" buttons sat above the box. Found:
+1. **Bixby text call's language was Korean** (its first line "안녕하세요, 텍스트로 전화 받기 중입니다…", her "hello" written "헬로", and
+   XARVIS's Roman Hindi read in a Korean voice — Rex couldn't follow it). Set Phone → ⋮ → Settings → Bixby text call →
+   Language and voice to English.
+2. The 260-letter greeting stayed in the box (Send pressed, Enter too) while Bixby was speaking; a later 110-letter
+   message went at once. Since v1.0.476: two short greeting messages, and Send is pressed again each second (≤ 15 s)
+   until the box is empty.
+3. **The S22 has no internet during a phone call**: Gemini failed in 3 ms ("Unable to resolve host"), and the model
+   list fetch waited ~36 s on DNS first — 48 s of silence for the caller. (Also why the live line goes quiet during
+   calls, and likely the brain "timeouts" of test 5.) Since v1.0.476 the call runs on a script unless the phone is
+   online (`online()`: validated internet); the brain gets 7 s at most (async + timeout), else the script:
+   `KeeperLogic.scriptedTurn` — an urgent word (`soundsUrgent`: emergency, urgent, hospital, accident, help, jaldi,
+   uthao, jagao, bimar…) → "Theek hai, main Rex ko abhi jaga raha hoon…" + alarm; first message → "Shukriya, main Rex
+   ko aapka message de doonga. Kuch aur kehna hai?"; then (or silence) → "Theek hai, main Rex ko sab bata doonga.
+   Allah Hafiz." and her words are kept as the message. A bare "hello" (`onlyHello`) isn't a message: XARVIS listens on.
+   If she hangs up after speaking, her words are kept (urgent words still wake Rex).

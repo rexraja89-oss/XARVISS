@@ -26,6 +26,7 @@ import com.xarvis.ai.hands.HandsBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -388,9 +389,20 @@ object CallKeeper {
                 btn.t.isNotBlank() && hands.pressExact(btn.t, true) -> "pressed '${btn.t}'"
                 else -> { hands.gesture("tap", btn.x.toFloat(), btn.y.toFloat(), 0f, 0f, 60); "tapped ${btn.x},${btn.y}" }
             }
+            // 12 Dec test 9: the first message stayed in the box for 48 s while Bixby was still speaking its own words;
+            // the next one went at once. So Send is pressed again (each second, up to 15 s) until the box is empty.
+            var again = 0
             delay(700)
+            while (inCall(c) && again < 15 && KeeperLogic.stillInBox(KeeperLogic.replyBox(KeeperLogic.elements(hands.screenElements(150))), text)) {
+                again++
+                KeeperLogic.sendButton(KeeperLogic.elements(hands.screenElements(150)), b)?.let { bt ->
+                    if (bt.t.isNotBlank()) hands.pressExact(bt.t, true) else hands.gesture("tap", bt.x.toFloat(), bt.y.toFloat(), 0f, 0f, 60)
+                }
+                delay(1_000)
+            }
+            if (again > 0) how += "; pressed again ×$again"
             if (KeeperLogic.stillInBox(KeeperLogic.replyBox(KeeperLogic.elements(hands.screenElements(150))), text)) {
-                how += "; still in the box, so Enter (${hands.typeText("", true)})"
+                how += "; STILL in the box, Enter (${hands.typeText("", true)})"
             }
             sent += text
             log(c, "text call: typed \"${text.take(50)}…\" (box $put, $how)")
@@ -400,18 +412,40 @@ object CallKeeper {
             if (inCall(c)) { type(last); delay(KeeperLogic.speakMs(last)) }
             hangUp(c)
         }
-        val greeting = KeeperLogic.textGreeting(p.address)
-        type(greeting)
-        delay(2_000)
+        val parts = KeeperLogic.textGreeting(p.address)
+        parts.forEach { type(it) }
+        val greeting = parts.joinToString(" ")
+        delay(1_000)
         log(c, "text call: screen after the greeting: ${hands.screenElements(120).take(2500)}")
-        var speaking = KeeperLogic.speakMs(greeting)
+        var speaking = KeeperLogic.speakMs(parts.last())
         val history = StringBuilder("XARVIS: $greeting\n")
         var unclear = 0
+        val said = ArrayList<String>()
+        log(c, "network: ${if (online(c)) "online" else "none (a phone call cuts the S22's mobile data) — the script answers"}")
         for (turn in 1..MAX_TURNS) {
-            val words = awaitCaller(c, hands, seen, sent, speaking + 15_000)
+            var words = awaitCaller(c, hands, seen, sent, speaking + 15_000)
+            val first = words
+            if (first != null && KeeperLogic.onlyHello(first) && inCall(c)) {
+                log(c, "turn $turn: \"$first\" — only a hello, listening on")
+                val more = awaitCaller(c, hands, seen, sent, 12_000)
+                if (more != null) words = "$first $more"
+            }
             if (!inCall(c)) {
-                if (words != null) log(c, "turn $turn: her last words on screen: \"${words.take(200)}\"")
-                hungUp(c, p); return true
+                words?.let { log(c, "turn $turn: her last words on screen: \"${it.take(200)}\""); said += it }
+                val all = said.joinToString(" / ")
+                when {
+                    said.isEmpty() || said.all { KeeperLogic.onlyHello(it) } -> hungUp(c, p)
+                    KeeperLogic.soundsUrgent(all) -> wakeRex(c, p.name, "🚨 ${p.name} hung up after saying: \"${all.take(200)}\"")
+                    else -> keepMessage(c, p.name, "her words (Bixby's speech-to-text): \"${all.take(300)}\"")
+                }
+                return true
+            }
+            if (words == null && said.any { !KeeperLogic.onlyHello(it) }) {
+                // She gave her message and said nothing more when asked: goodbye.
+                log(c, "turn $turn: nothing more from her")
+                finish(KeeperLogic.TEXT_BYE)
+                keepMessage(c, p.name, "her words (Bixby's speech-to-text): \"${said.joinToString(" / ").take(300)}\"")
+                return true
             }
             if (words == null) {
                 unclear++
@@ -424,34 +458,45 @@ object CallKeeper {
                 type(KeeperLogic.TEXT_SORRY); speaking = KeeperLogic.speakMs(KeeperLogic.TEXT_SORRY)
                 continue
             }
-            log(c, "turn $turn: on screen \"${words.take(200)}\"")
-            val q = runCatching {
-                brain.quickWithAudio(
-                    KeeperLogic.textCallPrompt(p.name, p.address),
-                    "The call so far:\n$history\nHer words just now, from the call's speech-to-text: \"$words\"\nAnswer with the JSON only.",
-                    null, null, 400,
-                )
-            }.getOrElse { e -> com.xarvis.ai.llm.CloudLlm.QuickAnswer(null, "", "error: ${e.message}") }
-            log(c, "brain: ${q.model.ifEmpty { "no answer" }} — ${q.notes.take(400)}")
-            val t = q.text?.let { KeeperLogic.parseTurn(it) }
-            if (t == null || t.say.isBlank()) {
-                finish(KeeperLogic.TEXT_UNCLEAR)
-                wakeRex(c, p.name, "${p.name} called $THRESHOLD times. She said: \"${words.take(150)}\" — my brain couldn't answer (no internet or Gemini limit).")
-                return true
-            }
-            log(c, "turn $turn: she said \"${t.heard.take(150)}\" → ${t.intent} ${t.message.take(120)}")
-            history.append("Caller: $words\nXARVIS: ${t.say}\n")
+            val heard = words ?: ""
+            said += heard
+            log(c, "turn $turn: on screen \"${heard.take(200)}\"")
+            // An urgent word needs no brain; otherwise the brain if the internet is there (7 s at most), else the script.
+            val t = (if (KeeperLogic.soundsUrgent(heard) || !online(c)) null else {
+                val ask = scope.async {
+                    runCatching {
+                        brain.quickWithAudio(
+                            KeeperLogic.textCallPrompt(p.name, p.address),
+                            "The call so far:\n$history\nHer words just now, from the call's speech-to-text: \"$heard\"\nAnswer with the JSON only.",
+                            null, null, 400,
+                        )
+                    }.getOrNull()
+                }
+                val q = withTimeoutOrNull(7_000) { ask.await() }
+                log(c, "brain: ${q?.model?.ifEmpty { "no answer" } ?: "no answer in 7 s"} — ${q?.notes?.take(300).orEmpty()}")
+                q?.text?.let { KeeperLogic.parseTurn(it) }?.takeIf { it.say.isNotBlank() }
+            }) ?: KeeperLogic.scriptedTurn(heard, said.size).also { log(c, "turn $turn: the script answers (${it.intent})") }
+            log(c, "turn $turn: → ${t.intent} ${t.message.take(120)}")
+            history.append("Caller: $heard\nXARVIS: ${t.say}\n")
+            val all = said.joinToString(" / ")
             when (t.intent) {
-                "emergency" -> { finish(t.say); wakeRex(c, p.name, "🚨 ${p.name} says it's urgent: ${t.message.ifBlank { "please call her now" }}"); return true }
-                "message" -> { finish(t.say); keepMessage(c, p.name, t.message.ifBlank { "she asked you to call back" }); return true }
-                "bye" -> { finish(t.say); keepMessage(c, p.name, t.message.ifBlank { "she called $THRESHOLD times; no message" }); return true }
+                "emergency" -> { finish(t.say); wakeRex(c, p.name, "🚨 ${p.name} says it's urgent: \"${all.take(200)}\"${t.message.takeIf { it.isNotBlank() && it != heard }?.let { " ($it)" }.orEmpty()}"); return true }
+                "message", "bye" -> { finish(t.say); keepMessage(c, p.name, "${t.message.takeIf { it.isNotBlank() && it != heard }?.let { "$it — " }.orEmpty()}her words (Bixby's speech-to-text): \"${all.take(300)}\""); return true }
                 else -> { type(t.say); speaking = KeeperLogic.speakMs(t.say) }
             }
         }
-        finish(KeeperLogic.Lines(p.address, true).bye)
-        keepMessage(c, p.name, "she called $THRESHOLD times and talked with me; please call her back")
+        finish(KeeperLogic.TEXT_BYE)
+        keepMessage(c, p.name, "she talked with me; her words (Bixby's speech-to-text): \"${said.joinToString(" / ").take(300)}\"")
         return true
     }
+
+    /** Whether the phone has working internet now (12 Dec test 9: none during a phone call on the S22). */
+    private fun online(c: Context): Boolean = runCatching {
+        val cm = c.getSystemService(android.net.ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(false)
 
     private suspend fun waitForBox(c: Context, hands: HandsBridge.Hands, ms: Long): KeeperLogic.El? {
         val t0 = System.currentTimeMillis()

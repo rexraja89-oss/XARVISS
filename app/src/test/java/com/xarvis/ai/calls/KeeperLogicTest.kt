@@ -177,8 +177,10 @@ class KeeperLogicTest {
     }
 
     @Test fun readsTheCallersWordsOffTheTextCallScreen() {
-        val greeting = KeeperLogic.textGreeting("सारा जी")
-        assertTrue(greeting, greeting.startsWith("Assalam-o-Alaikum Saaraa ji. Main XARVIS hoon"))
+        val parts = KeeperLogic.textGreeting("सारा जी")
+        assertTrue(parts[0], parts[0].startsWith("Assalam-o-Alaikum Saaraa ji. Main XARVIS hoon"))
+        assertTrue(parts.all { it.length <= 130 }) // short messages: a long one stayed in Bixby's box (12 Dec)
+        val greeting = parts.joinToString(" ")
         val start = listOf(
             KeeperLogic.El("Voice call", true, false, 900, 160), KeeperLogic.El("00:03", false, false, 540, 160),
             KeeperLogic.El("Sara", false, false, 540, 300),
@@ -208,8 +210,17 @@ class KeeperLogicTest {
         // A word she says that XARVIS's text also has is still hers.
         assertEquals(listOf("Emergency!"), KeeperLogic.callerLines(start + KeeperLogic.El("Emergency!", false, false, 300, 1200), seen, listOf(greeting)))
         assertFalse(KeeperLogic.isOurs("Rex ko bata", listOf("Haan ji")))
-        assertTrue(KeeperLogic.isOurs("rex abhi aaraam kar rahe hain", listOf(greeting)))
+        assertTrue(KeeperLogic.isOurs("rex abhi so rahe hain", listOf(greeting)))
         assertTrue(KeeperLogic.speakMs(greeting) in 10_000L..25_000L)
+        // Without the internet (a phone call cuts the S22's data): an urgent word wakes Rex, else her words are the message.
+        assertEquals("emergency", KeeperLogic.scriptedTurn("it's an emergency please", 1).intent)
+        assertEquals("emergency", KeeperLogic.scriptedTurn("Hospital me hai", 2).intent)
+        assertEquals("talk", KeeperLogic.scriptedTurn("ghar par sab theek hai", 1).intent)
+        assertEquals(KeeperLogic.TEXT_BYE, KeeperLogic.scriptedTurn("bas itna hi", 2).say)
+        assertEquals("message", KeeperLogic.scriptedTurn("bas itna hi", 2).intent)
+        assertTrue(KeeperLogic.onlyHello("Hello?") && KeeperLogic.onlyHello("hello, Xarvis") && KeeperLogic.onlyHello("헬로") && KeeperLogic.onlyHello("Assalamualaikum"))
+        assertFalse(KeeperLogic.onlyHello("hello Rex ko bolo call kare"))
+        assertFalse(KeeperLogic.soundsUrgent("ghar par sab theek hai"))
         val prompt = KeeperLogic.textCallPrompt("Sara", "सारा जी")
         assertTrue(prompt.contains("English-only speech-to-text") && prompt.contains("If her words are missing or make no sense twice"))
         assertTrue(prompt.contains("Saaraa ji"))

@@ -249,15 +249,47 @@ object KeeperLogic {
     /** About how long Bixby's English voice takes to read [text] out, in ms. */
     fun speakMs(text: String): Long = 1_500L + text.length * 75L
 
-    /** XARVIS's first typed words on a text call (an English voice reads them: Roman letters, short sentences). */
-    fun textGreeting(address: String): String {
-        val a = roman(address)
-        return "Assalam-o-Alaikum $a. Main XARVIS hoon, Rex ka assistant. Rex abhi aaraam kar rahe hain, aur unka phone silent par hai. " +
-            "Agar emergency hai, to emergency boliye, main unhe abhi jaga doonga. Warna apna message boliye, main unhe bata doonga."
-    }
+    /**
+     * XARVIS's first typed words on a text call, as two short messages (an English voice reads them: Roman letters).
+     * 12 Dec test 9: one 260-letter message stayed in the box while Bixby was still speaking; shorter ones went.
+     */
+    fun textGreeting(address: String): List<String> = listOf(
+        "Assalam-o-Alaikum ${roman(address)}. Main XARVIS hoon, Rex ka assistant. Rex abhi so rahe hain, unka phone silent par hai.",
+        "Agar emergency hai, to emergency boliye, main unhe abhi jaga doonga. Warna apna message boliye.",
+    )
 
     const val TEXT_SORRY = "Maaf kijiye, main samajh nahin paaya. Kya aap phir se bolengi?"
     const val TEXT_UNCLEAR = "Maaf kijiye, main samajh nahin paaya. Main abhi Rex ko jaga deta hoon, woh aapko turant call karenge. Allah Hafiz."
+    const val TEXT_WAKING = "Theek hai, main Rex ko abhi jaga raha hoon. Woh aapko turant call karenge. Allah Hafiz."
+    const val TEXT_MORE = "Shukriya, main Rex ko aapka message de doonga. Kuch aur kehna hai?"
+    const val TEXT_BYE = "Theek hai, main Rex ko sab bata doonga. Allah Hafiz."
+
+    private val URGENT = Regex(
+        """\b(emergency|emergancy|emergensi|urgent|hospital|accident|ambulance|police|help|serious|bachao|jaldi|uthao|jagao|bimar|beemar|bimaar)\b|이머전시|응급|긴급""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Does what she said sound urgent? English words come through the call's English speech-to-text as they are. */
+    fun soundsUrgent(words: String): Boolean = URGENT.containsMatchIn(words)
+
+    private val ONLY_HELLO = Regex(
+        """^(hello|helo|hallo|hi|hey|salam|salaam|assalam\w*|as salam\w*|walaikum\w*|alaikum\w*|haan|han|ji|yes|ok|okay|hm+|xarvis|jarvis|rex|헬로|여보세요|안녕하세요)([\s,.!?]+(hello|helo|hi|salam|alaikum\w*|ji|xarvis|jarvis|rex|헬로|여보세요))*[\s,.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** "Hello", "Hello Xarvis?", "Salam" — a greeting, not a message yet. */
+    fun onlyHello(words: String): Boolean = ONLY_HELLO.matches(words.trim())
+
+    /**
+     * The call's script when the brain can't be reached (12 Dec test 9: the S22 has no internet during a phone call —
+     * Gemini failed in 3 ms, "Unable to resolve host"): an urgent word wakes Rex; otherwise her words are the message —
+     * XARVIS thanks her, asks once whether there's more, then says goodbye. [turn] counts her messages, from 1.
+     */
+    fun scriptedTurn(words: String, turn: Int): Turn = when {
+        soundsUrgent(words) -> Turn(TEXT_WAKING, "emergency", words, words)
+        turn <= 1 -> Turn(TEXT_MORE, "talk", words, words)
+        else -> Turn(TEXT_BYE, "message", words, words)
+    }
 
     /** The brain's instructions on a text call: her words arrive as English speech-to-text, its reply is read out in English. */
     fun textCallPrompt(name: String, address: String): String =
