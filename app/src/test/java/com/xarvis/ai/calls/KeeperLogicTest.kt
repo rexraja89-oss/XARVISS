@@ -19,10 +19,19 @@ class KeeperLogicTest {
     @Test fun ignoresOtherPeopleAppsAndOwnCalls() {
         assertNull(KeeperLogic.ring("com.whatsapp", "Atiq", "Incoming voice call", "call", watched))
         assertNull(KeeperLogic.ring("com.whatsapp", "Sara", "Hi, how are you?", "msg", watched)) // a chat message
-        assertNull(KeeperLogic.ring("com.facebook.orca", "Sara", "Incoming call", "call", watched)) // not a watched app
+        assertNull(KeeperLogic.ring("com.facebook.orca", "Sara", "Incoming call", "msg", watched)) // another app, not a call notification
         assertNull(KeeperLogic.ring("com.whatsapp", "Sara", "Ongoing voice call", "call", watched))
         assertNull(KeeperLogic.ring("com.whatsapp", "Sara", "Calling…", "call", watched)) // Rex calling her
         assertNull(KeeperLogic.ring("com.whatsapp", "Sarakhan", "Incoming voice call", "call", watched)) // whole word only
+    }
+
+    @Test fun recognisesSamsungsRingingScreen() {
+        val screen = "Sara Mobile 050 123 4567 Answer Decline Send message"
+        assertEquals(KeeperLogic.Ring("phone", "Sara", false), KeeperLogic.ringingScreen("com.samsung.android.incallui", screen, watched))
+        assertNull(KeeperLogic.ringingScreen("com.samsung.android.incallui", "Sara 00:12 End call Speaker Mute", watched)) // already talking
+        assertNull(KeeperLogic.ringingScreen("com.samsung.android.incallui", "Atiq Answer Decline", watched))
+        assertNull(KeeperLogic.ringingScreen("com.whatsapp", "Sara Answer Decline", watched)) // WhatsApp's chats aren't call screens
+        assertEquals("com.example.voip", KeeperLogic.ring("com.example.voip", "Mum", "Incoming call", "call", watched)?.app) // any app's call notification
     }
 
     @Test fun countsSeparateRingsInTenMinutes() {

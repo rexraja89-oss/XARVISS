@@ -88,12 +88,39 @@ object CallKeeper {
 
     /** Every notification Hands sees (call notifications are "ongoing", so this runs before Board's filter). */
     fun onNotice(c: Context, pkg: String, title: String, text: String, category: String?) {
-        if (pkg !in KeeperLogic.CALL_APPS) return
+        if (pkg !in KeeperLogic.CALL_APPS && category != "call") return
         val list = people(c)
         if (list.isEmpty()) return
         val ring = KeeperLogic.ring(pkg, title, text, category, list.map { it.name }) ?: return
-        val n = counter.add(ring.name, System.currentTimeMillis())
+        onRing(c, ring, list)
+    }
+
+    /** A call screen came to the front (Samsung rings in a full-screen window, not a notification). */
+    @Volatile private var lastScreenCheck = 0L
+
+    fun onScreen(c: Context, pkg: String, screen: () -> String) {
+        if (pkg !in KeeperLogic.CALL_SCREENS || busy) return
+        val now = System.currentTimeMillis()
+        if (now - lastScreenCheck < 1_500) return // content changes come in bursts
+        lastScreenCheck = now
+        val list = people(c)
+        if (list.isEmpty()) return
+        val ring = KeeperLogic.ringingScreen(pkg, screen(), list.map { it.name }) ?: return
+        onRing(c, ring, list)
+    }
+
+    @Volatile private var lastAnswered = 0L
+
+    private fun onRing(c: Context, ring: KeeperLogic.Ring, list: List<KeeperLogic.Person>) {
+        val now = System.currentTimeMillis()
+        val n = counter.add(ring.name, now)
         log(c, "${if (ring.missed) "missed" else "ring"} #$n from ${ring.name} on ${ring.app}")
+        // Safety net: the 3rd missed call means I didn't manage to answer — wake Rex now.
+        if (ring.missed && n >= THRESHOLD && !busy && now - lastAnswered > 3 * 60_000L) {
+            wakeRex(c.applicationContext, ring.name, "${ring.name} called $n times on ${ring.app} and I couldn't answer — please call back.")
+            counter.clear(ring.name)
+            return
+        }
         if (ring.missed || n < THRESHOLD || busy) return
         val person = list.first { it.name.equals(ring.name, true) }
         busy = true
@@ -137,6 +164,7 @@ object CallKeeper {
             return // Rex wakes on the next ring's count anyway; nothing to answer
         }
         log(c, "pressed '$answered'")
+        lastAnswered = System.currentTimeMillis()
         delay(2_000)
         val speaker = hands.pressAnywhere(listOf("Speaker", "Speaker on", "Speakerphone", "Loudspeaker", "Handsfree", "Turn on speaker", "Audio"))
         log(c, "speaker: ${speaker ?: "not found"}")

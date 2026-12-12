@@ -51,6 +51,11 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         if (event != null && teach != null) runCatching { teachEvent(event)?.let(teach) }
         // Awareness (aware/Board): notifications and the app in front, for Rex's other phones.
         if (event != null) runCatching { awareEvent(event) }
+        // Call Keeper: the ringing screen fills in its text a moment after it opens.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            val pkg = event.packageName?.toString()
+            if (pkg != null && pkg in com.xarvis.ai.calls.KeeperLogic.CALL_SCREENS) runCatching { com.xarvis.ai.calls.CallKeeper.onScreen(this, pkg) { allText() } }
+        }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) runCatching { bannerStepAside() }
     }
 
@@ -81,7 +86,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
                 val n = event.parcelableData as? android.app.Notification ?: return
                 // Call Keeper: incoming-call notifications are "ongoing", so they go there before the filter below.
-                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_APPS) runCatching {
+                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_APPS || n.category == android.app.Notification.CATEGORY_CALL) runCatching {
                     val e = n.extras
                     com.xarvis.ai.calls.CallKeeper.onNotice(
                         this, pkg, e.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty(),
@@ -99,6 +104,10 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                 cb(pkg, title, text)
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                // Call Keeper: Samsung rings in a full-screen window; its text has the caller's name and Answer.
+                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_SCREENS) runCatching {
+                    com.xarvis.ai.calls.CallKeeper.onScreen(this, pkg) { allText() }
+                }
                 // Keyboards and the notification shade aren't "the app in front".
                 if (pkg == packageName || pkg.startsWith("com.android.systemui") || pkg.contains("inputmethod") ||
                     pkg.contains("honeyboard") || pkg.contains("keyboard")

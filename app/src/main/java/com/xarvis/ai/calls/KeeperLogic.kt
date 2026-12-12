@@ -23,9 +23,26 @@ object KeeperLogic {
     private val MISSED = Regex("""missed""", RegexOption.IGNORE_CASE)
     private val NOT_RINGING = Regex("""ongoing|outgoing|on hold|dial(l)?ing|calling…|calling\.\.\.|\b\d{1,2}:\d{2}\b""", RegexOption.IGNORE_CASE)
 
+    /** Packages whose ringing screen (not a notification) shows an incoming call. */
+    val CALL_SCREENS = setOf("com.samsung.android.incallui", "com.android.incallui", "com.google.android.dialer", "com.android.dialer")
+
+    private val RINGING_SCREEN = Regex("""\b(answer|accept|decline|reject|incoming|swipe)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * A ringing call screen (11 Dec 2026 test: Samsung's in-call screen rang four times and only the "missed call"
+     * notifications reached Hands — the ring itself is a full-screen window). The screen's text has the caller's
+     * name and Answer/Decline.
+     */
+    fun ringingScreen(pkg: String, screen: String, watched: List<String>): Ring? {
+        val app = CALL_APPS[pkg] ?: return null
+        if (pkg !in CALL_SCREENS || !RINGING_SCREEN.containsMatchIn(screen)) return null
+        val name = matchName(screen, watched) ?: return null
+        return Ring(app, name, missed = false)
+    }
+
     /** Who is calling, if it's a call notification from a watched person; null otherwise. */
     fun ring(pkg: String, title: String, text: String, category: String?, watched: List<String>): Ring? {
-        val app = CALL_APPS[pkg] ?: return null
+        val app = CALL_APPS[pkg] ?: (if (category == "call") pkg else return null)
         val all = "$title $text"
         val name = matchName(title, watched) ?: matchName(text, watched) ?: return null
         if (MISSED.containsMatchIn(all)) return Ring(app, name, missed = true)
