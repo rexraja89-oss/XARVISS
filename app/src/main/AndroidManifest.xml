@@ -62,8 +62,6 @@
         <package android:name="com.xarvis.updater" />
         <!-- XARVIS Remote, so "update my S22" can say which version it's on afterwards. -->
         <package android:name="com.xarvis.remote" />
-        <!-- Shizuku (Android's developer tools for apps), which the Call Keeper may use to speak into a phone call. -->
-        <package android:name="moe.shizuku.privileged.api" />
         <!-- XARVIS Ears, so XARVIS can wake it (it holds the microphone for "Xarvis" where XARVIS may not). -->
         <package android:name="com.xarvis.ears" />
         <!-- The phone's text-to-speech engine, for XARVIS's voice. -->
@@ -343,11 +341,6 @@
             android:name=".remind.ProactiveReceiver"
             android:exported="false" />
 
-        <!-- Call Keeper: the "Stop alarm" button of the wake alarm. -->
-        <receiver
-            android:name=".calls.CallKeeper$StopReceiver"
-            android:exported="false" />
-
         <receiver
             android:name=".service.BootReceiver"
             android:exported="true">
@@ -359,15 +352,5 @@
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
             </intent-filter>
         </receiver>
-
-        <!-- Shizuku (12 Dec 2026): Shizuku's server hands XARVIS its binder here, for the Call Keeper's own line into calls.
-             The permission is one only the shell user holds, so only Shizuku (and XARVIS itself) can reach it. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

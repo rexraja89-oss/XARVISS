@@ -1,5 +1,14 @@
 # Call Keeper — XARVIS answers family calls (11 Dec 2026)
 
+> **UNDONE on 13 Dec 2026 at Rex's request.** Once Shizuku and Wireless debugging were on, his banking apps refused to
+> run (they took the phone for a developer/rooted one). Rex: "undo all the work up to 10 Dec 2026… don't remove XARVIS
+> ever". The app code went back to its 10 Dec state (commit 82bcf1d: no `calls/` package, no Shizuku provider, the
+> 11 Dec mission media change undone too) in a forward release, so XARVIS and its data stayed. Shizuku was uninstalled
+> and Wireless debugging turned off on the S22; Developer options were already on before 10 Dec and stayed as they were.
+> Everything below is a **record only**. To bring Call Keeper back, revert the undo commit — but **never Shizuku or
+> Wireless debugging again** without Rex deciding it (banking). The last finding (v1.0.485, never tested in a call): on
+> the S22 an aimed AudioTrack moves only when it starts, so the in-call music way was never really tried.
+
 **Why:** Rex asked for XARVIS to pick up when a person he names calls a 3rd time within 10 minutes while the phone is on silent, talk with them like a real assistant, and wake him only if it matters. (Background and the people's names are in the private bridge repo / on the phone only.)
 
 **What it does** (`calls/CallKeeper.kt`, pure rules in `calls/KeeperLogic.kt`, `KeeperLogicTest`):

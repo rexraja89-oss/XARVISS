@@ -267,41 +267,6 @@ class MissionTest {
         assertTrue(r.lines[1].contains("uploaded the newest recording #2"))
     }
 
-    @Test fun uploadsOneFileByNameAndListsWithoutUploading() = runBlocking {
-        val m = Mission.parse("list videos\nlist screen recordings 5\nupload video named Rag_doll_falling\nupload the picture called \"cover art\"\nlist my bank\nupload video 3")
-        assertEquals(listOf("line 5: I don't understand \"list my bank\""), m.problems)
-        assertEquals(Mission.Kind.LIST, m.steps[0].kind); assertEquals("video", m.steps[0].arg); assertEquals("15", m.steps[0].arg2)
-        assertEquals("recording", m.steps[1].arg); assertEquals("5", m.steps[1].arg2)
-        assertEquals(Mission.Kind.UPLOAD, m.steps[2].kind); assertEquals("video", m.steps[2].arg); assertEquals("name:Rag_doll_falling", m.steps[2].arg2)
-        assertEquals("picture", m.steps[3].arg); assertEquals("name:cover art", m.steps[3].arg2)
-        assertEquals("3", m.steps[4].arg2)
-        assertEquals(listOf("voice", "shell"), Mission.parse("calls voice\ncalls shell").steps.map { it.arg })
-        // Android's audio reports (now, or saved during a call) and which way answers first.
-        val d = Mission.parse("calls dump policy Telephony|incall\ncalls dumps\ncalls dump 2 call_screen\ncalls way bixby\ncalls dump\ncalls way")
-        assertEquals(listOf("line 5: I don't understand \"calls dump\"", "line 6: I don't understand \"calls way\""), d.problems)
-        assertEquals(listOf("dump", "dumps", "dump", "way"), d.steps.map { it.arg })
-        assertEquals(listOf("policy Telephony|incall", "", "2 call_screen", "bixby"), d.steps.map { it.arg2 })
-        // The routing test with no call, the phone-call rule, an app's code strings.
-        val rt = Mission.parse("calls route\ncalls way phone on\ncalls dump apk com.example.app incall|music")
-        assertEquals(emptyList<String>(), rt.problems)
-        assertEquals(listOf("route", "way", "dump"), rt.steps.map { it.arg })
-        assertEquals(listOf("", "phone on", "apk com.example.app incall|music"), rt.steps.map { it.arg2 })
-        val k = Mission.parse("calls log\ncalls answer Test\ncalls from Mum, Sara\ncalls answer\ncalls dance")
-        assertEquals(listOf("line 4: I don't understand \"calls answer\"", "line 5: I don't understand \"calls dance\""), k.problems)
-        assertEquals(Mission.Kind.CALLS, k.steps[0].kind); assertEquals("log", k.steps[0].arg)
-        assertEquals("answer", k.steps[1].arg); assertEquals("Test", k.steps[1].arg2); assertEquals("Mum, Sara", k.steps[2].arg2)
-        val calls = ArrayList<String>()
-        val phone = Phone(mapOf("home" to PhoneAgent.Screen("x", emptyList(), 1080, 2316)), "home")
-        val io = object : MissionRunner.Io by Clock() {
-            override suspend fun upload(what: String, nth: Int): String { calls += "nth $what $nth"; return "ok" }
-            override suspend fun uploadNamed(what: String, part: String): String { calls += "named $what $part"; return "ok" }
-            override suspend fun listMedia(what: String, n: Int): String { calls += "list $what $n"; return "1. a.mp4" }
-        }
-        val r = MissionRunner(phone, io).run(Mission.parse("list videos 3\nupload video named Rag\nupload video 2"))
-        assertTrue(r.summary, r.finished)
-        assertEquals(listOf("list video 3", "named video Rag", "nth video 2"), calls)
-    }
-
     @Test fun dragsAnIconOntoTheHomeScreen() = runBlocking {
         val m = Mission.parse("drag King Ludo to 50% 60%\ndrag nowhere")
         assertEquals(listOf("line 2: I don't understand \"drag nowhere\""), m.problems)

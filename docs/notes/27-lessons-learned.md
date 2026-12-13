@@ -25,3 +25,8 @@
 **Never test a network change over the network you'd lose (7 Dec 2026).** Chasing 5G on the G-Tab (Wi-Fi off, the live line on mobile data), Claude set the phone-info screen's network type to "NR only" with a FINALLY switch-back in the same batch; the line dropped, the switch-back never took effect, and the G-Tab sat with no mobile data until Rex turned on Wi-Fi (Rex: "don't repeat such dumb move"). Fixed by choosing Settings › Network & internet › Mobile network › ETISALAT › Preferred network type › 5G (recommended) again. Rule: no radio experiments (network type, airplane mode, APN) unless the phone has another working connection (Wi-Fi) the change can't touch — and even then, only through Settings, not the `*#*#4636#*#*` test screen.
 
 - **Never fetch phone media "by number" in a loop (11 Dec 2026).** The Nth newest video is whatever the phone has, including Rex's private ones, and a big one blocks the live line for many minutes. `list videos` first, then `upload video named …`.
+- **13 Dec 2026 — banking apps vs developer tools.** After Shizuku was installed and Wireless debugging turned on (12 Dec,
+  for Call Keeper's call voice), Rex's banking apps refused to run ("developer / root access"). Rex had all work after
+  10 Dec undone (code back to 10 Dec in a forward release, Shizuku uninstalled, Wireless debugging off). Never install
+  Shizuku-like tools or turn on Wireless/USB debugging on Rex's phones without telling him first that banking apps may
+  stop working. And never "undo" by uninstalling XARVIS: undo = a new release with the old code (data stays).

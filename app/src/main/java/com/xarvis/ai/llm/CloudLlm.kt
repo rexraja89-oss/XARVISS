@@ -4,13 +4,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -129,9 +124,6 @@ class CloudLlm(context: Context) : Brain {
 
     private class ModelNotFound(message: String) : Exception(message)
 
-    /** Asks the key for its models now (Call Keeper does it while the phone still rings, so the first turn is quick). */
-    suspend fun warmUp() = withContext(Dispatchers.IO) { runCatching { keys.get(BrainKeys.GEMINI)?.let { modelsToTry(it) } } }
-
     /** The models to try, best first: the last working one, then everything the key lists. */
     private fun modelsToTry(key: String): List<String> {
         val discovered = cachedModels ?: discoverModels(key).also { if (it.isNotEmpty()) cachedModels = it }
@@ -216,60 +208,13 @@ class CloudLlm(context: Context) : Brain {
             throw quota ?: lastError ?: IllegalStateException("Gemini didn't answer")
         }
 
-    /** A live call's answer: the text, the model that gave it, and how each model tried did (for the call log). */
-    class QuickAnswer(val text: String?, val model: String, val notes: String)
-
-    /**
-     * One fast answer for a live phone call (Call Keeper). The 12 Dec tests: the chat path took 47 s; then three
-     * models one after another each hit a 12-s timeout. So now up to four fast models are asked in a staggered race
-     * (the favourite at once, the next 1.5 s later, and so on) and the first good answer wins; thinking is off (or
-     * minimal on 3.x), 12 s per model, 20 s in all. The slower requests finish on their own in the background.
-     */
-    /** [audioB64] null: text only (a Bixby text call gives her words as text). */
-    suspend fun quickWithAudio(systemPrompt: String, message: String, audioB64: String?, mime: String?, maxTokens: Int): QuickAnswer {
-        val key = keys.get(BrainKeys.GEMINI) ?: return QuickAnswer(null, "", "no Gemini key")
-        val models = withContext(Dispatchers.IO) { com.xarvis.ai.calls.KeeperLogic.callModels(modelsToTry(key), quickWorking).take(4) }
-        val notes = java.util.concurrent.ConcurrentLinkedQueue<String>()
-        val winner = kotlinx.coroutines.CompletableDeferred<Pair<String, String>?>()
-        val left = java.util.concurrent.atomic.AtomicInteger(models.size)
-        val began = System.currentTimeMillis()
-        val race = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        models.forEachIndexed { i, model ->
-            race.launch {
-                delay(i * 1_500L)
-                if (!winner.isCompleted) {
-                    val t0 = System.currentTimeMillis()
-                    try {
-                        val a = call(model, key, systemPrompt, message, maxTokens, audioB64, mime, quick = true)
-                        notes += "$model ${System.currentTimeMillis() - t0} ms"
-                        winner.complete(a to model)
-                    } catch (e: Exception) {
-                        if (e is QuotaReached) rest(model)
-                        notes += "$model failed after ${System.currentTimeMillis() - t0} ms (${e.message?.take(60)})"
-                    }
-                }
-                if (left.decrementAndGet() == 0) winner.complete(null)
-            }
-        }
-        val got = withTimeoutOrNull(20_000) { winner.await() }
-        if (got != null) quickWorking = got.second
-        return QuickAnswer(got?.first, got?.second.orEmpty(), "${notes.joinToString("; ")} [${System.currentTimeMillis() - began} ms in all]")
-    }
-
-    private fun call(
-        model: String, key: String, systemPrompt: String, message: String, maxTokens: Int,
-        imageB64: String? = null, mime: String? = null, quick: Boolean = false,
-    ): String {
+    private fun call(model: String, key: String, systemPrompt: String, message: String, maxTokens: Int, imageB64: String? = null, mime: String? = null): String {
         val url = URL("$BASE/models/$model:generateContent?key=$key")
         val gen = JSONObject().put("maxOutputTokens", maxTokens).put("temperature", 0.7)
         // 2.5+ flash "thinks" first, and thinking counts against maxOutputTokens: unbounded, it once used the whole
         // budget and left no text. So it gets a fixed thinking budget and that much more room on top (Rex, 14 Nov 2026:
         // "make it strong in logic" — with thinking off, answers were quick but shallow).
-        if (quick) {
-            // A phone call can't wait for thinking: 2.5 turns it off with a 0 budget; 3.x only goes down to "low".
-            if (versionAtLeast(model, 3, 0)) gen.put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
-            else if (versionAtLeast(model, 2, 5)) gen.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
-        } else if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
+        if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
             gen.put("thinkingConfig", JSONObject().put("thinkingBudget", THINKING_BUDGET))
             gen.put("maxOutputTokens", maxTokens + THINKING_BUDGET)
         }
@@ -283,8 +228,8 @@ class CloudLlm(context: Context) : Brain {
             .put("generationConfig", gen)
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = if (quick) 6_000 else 15_000
-            readTimeout = if (quick) 12_000 else 45_000
+            connectTimeout = 15_000
+            readTimeout = 45_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
@@ -313,9 +258,6 @@ class CloudLlm(context: Context) : Brain {
     }
 
     companion object {
-        /** The model that answered the last live call quickly (Call Keeper); kept across calls. */
-        @Volatile private var quickWorking: String? = null
-
         /** Tokens Gemini may think with before answering (a few seconds; enough for a real check of its reasoning). */
         private const val THINKING_BUDGET = 1024
 

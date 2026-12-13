@@ -51,11 +51,6 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         if (event != null && teach != null) runCatching { teachEvent(event)?.let(teach) }
         // Awareness (aware/Board): notifications and the app in front, for Rex's other phones.
         if (event != null) runCatching { awareEvent(event) }
-        // Call Keeper: the ringing screen fills in its text a moment after it opens.
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            val pkg = event.packageName?.toString()
-            if (pkg != null && pkg in com.xarvis.ai.calls.KeeperLogic.CALL_SCREENS) runCatching { com.xarvis.ai.calls.CallKeeper.onScreen(this, pkg) { allText() } }
-        }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) runCatching { bannerStepAside() }
     }
 
@@ -84,17 +79,8 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         val pkg = event.packageName?.toString() ?: return
         when (event.eventType) {
             AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED -> {
-                val n = event.parcelableData as? android.app.Notification ?: return
-                // Call Keeper: incoming-call notifications are "ongoing", so they go there before the filter below.
-                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_APPS || n.category == android.app.Notification.CATEGORY_CALL) runCatching {
-                    val e = n.extras
-                    com.xarvis.ai.calls.CallKeeper.onNotice(
-                        this, pkg, e.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty(),
-                        e.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty(), n.category,
-                        n.actions.orEmpty().mapNotNull { a -> a.actionIntent?.let { (a.title?.toString() ?: "") to it } },
-                    )
-                }
                 val cb = HandsBridge.notification ?: return
+                val n = event.parcelableData as? android.app.Notification ?: return
                 val skip = android.app.Notification.FLAG_ONGOING_EVENT or android.app.Notification.FLAG_GROUP_SUMMARY or
                     android.app.Notification.FLAG_FOREGROUND_SERVICE
                 if (n.flags and skip != 0) return
@@ -105,10 +91,6 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                 cb(pkg, title, text)
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                // Call Keeper: Samsung rings in a full-screen window; its text has the caller's name and Answer.
-                if (pkg in com.xarvis.ai.calls.KeeperLogic.CALL_SCREENS) runCatching {
-                    com.xarvis.ai.calls.CallKeeper.onScreen(this, pkg) { allText() }
-                }
                 // Keyboards and the notification shade aren't "the app in front".
                 if (pkg == packageName || pkg.startsWith("com.android.systemui") || pkg.contains("inputmethod") ||
                     pkg.contains("honeyboard") || pkg.contains("keyboard")

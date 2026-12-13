@@ -238,26 +238,6 @@ object MissionBridge {
             withContext(Dispatchers.IO) { saveFromRepo(c, gh ?: throw IllegalStateException("no bridge repo"), path) }
         override suspend fun upload(what: String, nth: Int): String =
             withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, nth) }
-        override suspend fun uploadNamed(what: String, part: String): String =
-            withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, named = part) }
-        override suspend fun listMedia(what: String, n: Int): String = withContext(Dispatchers.IO) { MediaUpload.list(c, what, n) }
-        override suspend fun calls(op: String, arg: String): String {
-            val k = com.xarvis.ai.calls.CallKeeper
-            return when (op) {
-                "log" -> k.logText(c)
-                "answer" -> k.answerNow(c, arg)
-                "from" -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Watch(arg))
-                "off" -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Off)
-                "messages" -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Messages)
-                "voice" -> k.voiceCheck(c)
-                "shell" -> k.shellCheck(c)
-                "dump" -> k.dumpCmd(c, arg)
-                "dumps" -> k.dumpsList(c)
-                "way" -> k.setWay(c, arg)
-                "route" -> k.routeTest(c)
-                else -> k.handle(c, com.xarvis.ai.calls.KeeperLogic.Cmd.Status)
-            }
-        }
     }
 
     // ---- the live line (LiveLine) ----

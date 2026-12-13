@@ -13,6 +13,7 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 - Only upload recordings Claude made; never toggle Do not disturb in missions.
 - Never put personal data in this public repo. Commit messages: no model identifier; end with the session's Co-Authored-By / Claude-Session lines.
 - Lucky Ludo (branch `ludo`) is for fun at home, never money.
+- **Banking apps must keep working** (13 Dec 2026): no Shizuku, no Wireless/USB debugging on Rex's phones unless he decides it knowing banks may refuse to run. Never uninstall XARVIS; to undo work, release the old code as a new version.
 
 ## How a change ships
 
@@ -67,4 +68,4 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 | `docs/notes/26-photos-linking.md` | Photos and linking phones |
 | `docs/notes/27-lessons-learned.md` | **Things learned the hard way** — skim before risky changes (installs, permissions) |
 | `docs/notes/28-architecture.md`, `29-cloud-brain.md`, `30-roadmap.md` | Architecture, cloud brain chain, Rex's roadmap / bucket list |
-| `docs/notes/31-call-keeper.md` | Call Keeper: XARVIS answers a named person's 3rd call in 10 min, talks, takes a message or wakes Rex |
+| `docs/notes/31-call-keeper.md` | Call Keeper (**undone 13 Dec 2026** at Rex's request — code back to 10 Dec; a record only) |
