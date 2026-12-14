@@ -52,7 +52,7 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 | `docs/notes/07-wake-word.md` | "Xarvis" wake word, XARVIS Ears, mic rules |
 | `docs/notes/08-shield.md` | Scam/link checks, security checkup |
 | `docs/notes/09-watch-mode.md` | S22 as a silent room camera |
-| `docs/notes/10-rescue.md` | Getting the S22 unstuck |
+| `docs/notes/10-rescue.md` | Getting the S22 unstuck; **network check** recipe (slow internet, stuck uploads) |
 | `docs/notes/11-restart-direct-boot.md` | Restart from afar, XARVIS Remote before first unlock |
 | `docs/notes/12-sentinel-face.md`, `13-sentinel-door.md` | Sentinel welcome animation; face check at the door |
 | `docs/notes/14-missions.md` | Claude's missions (language, runner, bridge repo) |
