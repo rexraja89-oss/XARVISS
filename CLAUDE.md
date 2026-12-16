@@ -12,7 +12,8 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 - Don't drive the S22's screen while Rex is using it (check with a `read` first; screen-free missions — `QUIET` steps — are fine). To update the S22 while he uses it: type "update my S22" in the G-Tab's XARVIS chat.
 - Only upload recordings Claude made; never toggle Do not disturb in missions.
 - Never put personal data in this public repo. Commit messages: no model identifier; end with the session's Co-Authored-By / Claude-Session lines.
-- Lucky Ludo (branch `ludo`) is for fun at home, never money.
+- **XARVIS is never for sale** (16 Dec 2026): it is only for Rex and his loved ones; never suggest selling or publishing it.
+- **Lucky Ludo** (branch `ludo`): ads are fine in the Google Play version, never betting or real-money play (16 Dec 2026).
 - **Banking apps must keep working** (13 Dec 2026): no Shizuku, no Wireless/USB debugging on Rex's phones unless he decides it knowing banks may refuse to run. Never uninstall XARVIS; to undo work, release the old code as a new version.
 
 ## How a change ships
@@ -69,3 +70,4 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 | `docs/notes/27-lessons-learned.md` | **Things learned the hard way** — skim before risky changes (installs, permissions) |
 | `docs/notes/28-architecture.md`, `29-cloud-brain.md`, `30-roadmap.md` | Architecture, cloud brain chain, Rex's roadmap / bucket list |
 | `docs/notes/31-call-keeper.md` | Call Keeper (**undone 13 Dec 2026** at Rex's request — code back to 10 Dec; a record only) |
+| `docs/notes/32-google-play.md` | Google Play developer account (Rex Imagination Studio), Lucky Ludo with ads, new projects |
