@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** ☰ → 🛠 Claude's missions: connect the private bridge repo, switch missions on, see what ran. */
+/** ☰ → 📱 My devices → 🛠 Claude's missions: connect the private bridge repo, switch missions on, see what ran. */
 class MissionActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var state: TextView
@@ -29,6 +29,9 @@ class MissionActivity : Activity() {
     private lateinit var repoBox: EditText
     private lateinit var codexState: TextView
     private lateinit var codexRepoBox: EditText
+    private lateinit var codexSwitch: Switch
+    /** Set while [showCodex] moves the switch to match XARVIS (e.g. after Claude's `codex on`): not a tap. */
+    private var syncing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         intent.getStringExtra(EXTRA_ASK)?.let { perm ->
@@ -111,17 +114,19 @@ class MissionActivity : Activity() {
         }
         root.addView(codexRepoBox)
         root.addView(button("💾 Save Codex's repo") { saveCodexRepo() })
-        root.addView(Switch(this).apply {
+        codexSwitch = Switch(this).apply {
             text = "Let Codex use this phone"
             textSize = 16f
             isChecked = CodexBridge.on(this@MissionActivity)
             setPadding(0, dp(12), 0, dp(8))
             setOnCheckedChangeListener { _, on ->
-                saveCodexRepo()
+                if (syncing) return@setOnCheckedChangeListener
                 CodexBridge.setOn(this@MissionActivity, on)
+                saveCodexRepo()
                 showCodex()
             }
-        })
+        }
+        root.addView(codexSwitch)
         root.addView(button("🔁 New Codex key (the old one stops working)") {
             CodexBridge.newKey(this@MissionActivity)
             showCodex()
@@ -148,6 +153,11 @@ class MissionActivity : Activity() {
 
     private fun showCodex() {
         val on = CodexBridge.on(this)
+        if (::codexSwitch.isInitialized && codexSwitch.isChecked != on) {
+            syncing = true
+            codexSwitch.isChecked = on
+            syncing = false
+        }
         codexState.text = (if (on) "🟢 Codex may use this phone. " else "⚪ Codex is off on this phone. ") + CodexBridge.status.value
     }
 

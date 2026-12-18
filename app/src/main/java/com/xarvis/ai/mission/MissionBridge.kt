@@ -33,7 +33,7 @@ import java.util.Locale
 /**
  * Claude's missions (Rex, 24 Nov 2026): Claude writes `missions/<id>.txt` into Rex's private bridge repo; XARVIS looks
  * every [POLL_MS], runs a new one with its Hands ([MissionRunner]) and writes `reports/<id>/report.md` (+ `shot-N.jpg`)
- * back. Off until Rex turns it on in ☰ → 🛠 Claude's missions. Uses the GitHub key XARVIS Code already has.
+ * back. Off until Rex turns it on in ☰ → 📱 My devices → 🛠 Claude's missions. Uses the GitHub key XARVIS Code already has.
  */
 object MissionBridge {
     private const val PREFS = "mission"
@@ -246,6 +246,12 @@ object MissionBridge {
             withContext(Dispatchers.IO) { saveFromRepo(c, gh ?: throw IllegalStateException("no bridge repo"), path) }
         override suspend fun upload(what: String, nth: Int): String =
             withContext(Dispatchers.IO) { MediaUpload.upload(c, gh ?: throw IllegalStateException("no bridge repo"), id, what, nth) }
+        // Rex's Codex switch without touching the screen he may be using (only when he asks Claude to).
+        override suspend fun codex(on: Boolean): String {
+            CodexBridge.setOn(c, on)
+            return if (on) "Codex may use this phone now (its own key, written to ${CodexBridge.repo(c)})"
+            else "Codex switched off on this phone: it can't reach it until the switch is on again"
+        }
     }
 
     // ---- the live line (LiveLine) ----

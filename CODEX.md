@@ -35,7 +35,7 @@ This is your own notebook, like Claude's CLAUDE.md (Rex, 18 Dec 2026: "It must k
 - Your bridge is your private repo `xarvis-codex`. Each phone writes `live/<build>.json` there (your own key, Ably channels and ntfy topics; `benco` = G-Tab, `full` = S22) and `status/<build>.md`.
 - `python3 tools/live.py do tab|s22 [--no-shots] "step" "step"` in that repo: about 1.5–2.5 s a round over Ably, with ntfy.sh as the fallback. It needs Python's `cryptography` and internet access to realtime.ably.io, rest.ably.io and ntfy.sh (GET and POST).
 - The step language is in docs/notes/14-missions.md; the live line in docs/notes/16-live-line.md. A locked phone answers "locked": ask Rex to unlock it.
-- Rex switches your line on and off in ☰ → 🛠 Claude's missions → "Let Codex use this phone". When it's off the phone doesn't answer at all ("no answer in 120 s"): ask him whether it's on. While you drive, the red banner says "Codex is controlling this phone"; its STOP pauses the phone's lines for 5 minutes.
+- Rex switches your line on and off in ☰ → 📱 My devices → 🛠 Claude's missions → "Let Codex use this phone". When it's off the phone doesn't answer at all ("no answer in 120 s"): ask him whether it's on. While you drive, a small red ✱ shows in the status bar; tapped, it says "Codex is controlling this phone" with STOP, which pauses the phone's lines for 5 minutes. Claude can also switch your line for Rex without his screen (its `codex on|off` step), when he asks.
 - Phones (Dec 2026): Galaxy S22 Ultra (main phone, `full` build, Android 13, Hands built in); G-Tab Model S (second phone, `benco` build, Android 16, no camera/GPS, separate XARVIS Hands app). Both have XARVIS, XARVIS Remote and XARVIS Updater, and are linked to each other.
 
 ## Shared notes

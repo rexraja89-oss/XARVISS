@@ -31,6 +31,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
         suspend fun keep(name: String, value: String): String = throw IllegalStateException("keys can't be kept here")
         /** Sends the phone's newest recording/video/picture to the bridge repo; a line saying where it went. */
         suspend fun upload(what: String, nth: Int = 1): String = throw IllegalStateException("uploads aren't possible here")
+        /** Rex's "Let Codex use this phone" switch, set without the screen (`codex on|off`, Claude's line only). */
+        suspend fun codex(on: Boolean): String = throw IllegalStateException("Codex's switch isn't changed from this line")
     }
 
     data class Look(val n: Int, val afterStep: Int, val title: String, val jpeg: ByteArray?, val text: String)
@@ -213,6 +215,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
             Outcome(ok, if (ok) "opened ${step.arg}" else "couldn't open the browser")
         }
         Mission.Kind.UNLINK -> Outcome(true, io.unlink(step.arg))
+        Mission.Kind.CODEX -> Outcome(true, io.codex(step.arg == "on"))
         Mission.Kind.KEEP -> {
             val s = phone.screen()
             val found = s.elements.asSequence().flatMap { sequenceOf(it.label, it.value) }.mapNotNull { KEY.find(it)?.value }.firstOrNull()
@@ -304,11 +307,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
 
     companion object {
         const val MAX_MS = 15 * 60_000L
-        private val QUIET = setOf(Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT)
+        private val QUIET = setOf(Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT, Mission.Kind.CODEX)
         const val TAP_WAIT_MS = 8_000L
         /** A `try` or `if` tap: the label is probably there or not at all, so don't wait long. */
         const val TRY_WAIT_MS = 3_000L
-        private val PROGRESS = Regex("""[▶🧹] \d+/\d+: |Claude's mission""")
+        private val PROGRESS = Regex("""[▶🧹] \d+/\d+: |Claude's mission(?!s)""")
         const val POLL_MS = 500L
         const val SETTLE_MS = 700L
         /** Back/Home/Recents: Android's own quick animations (live line, 5 Dec 2026: each round waited 0.9 s). */

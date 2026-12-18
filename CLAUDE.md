@@ -33,7 +33,7 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 - **Live line** (fastest, ~1.5–2.5 s a round): `python3 tools/live.py do tab|s22 [--no-shots] "step" "step"` in the bridge repo clone; `serve &` keeps the line open. Ably road (keys in `live/<build>.json`, never print them). Details: `docs/notes/16-live-line.md`.
 - **Missions** (GitHub files, slower): `missions/<id>.txt` → `reports/<id>/report.md`. Language and rules: `docs/notes/14-missions.md`.
 - A locked phone answers "locked" — ask Rex to unlock; Android's install prompts and the reCAPTCHA need his tap.
-- **Codex (OpenAI) has its own bridge** (Rex, 18 Dec 2026: "So I can choose any of you anytime"): its own key and private repo `xarvis-codex`, its own switch (☰ → 🛠 Claude's missions → "Let Codex use this phone"); no locked rules on its line (XARVIS's checks are off for Codex only), Rex's rules for it are in `CODEX.md`. Its code comes as `codex/` pull requests that go out by themselves after CI. Don't use its key; it doesn't use ours. Details: `docs/notes/16-live-line.md`.
+- **Codex (OpenAI) has its own bridge** (Rex, 18 Dec 2026: "So I can choose any of you anytime"): its own key and private repo `xarvis-codex`, its own switch (☰ → 📱 My devices → 🛠 Claude's missions → "Let Codex use this phone"); no locked rules on its line (XARVIS's checks are off for Codex only), Rex's rules for it are in `CODEX.md`. Its code comes as `codex/` pull requests that go out by themselves after CI. Don't use its key; it doesn't use ours. Details: `docs/notes/16-live-line.md`.
 
 ## Phones (Dec 2026)
 

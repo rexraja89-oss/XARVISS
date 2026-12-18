@@ -25,7 +25,7 @@ import java.util.Locale
  * Codex reaches it) and `status/<build>.md`. Nothing of Claude's line (its key, the bridge repo, the relay login)
  * goes there.
  *
- * Rex's switch (☰ → 🛠 Claude's missions → "Let Codex use this phone"; off until he turns it on): off, XARVIS doesn't
+ * Rex's switch (☰ → 📱 My devices → 🛠 Claude's missions → "Let Codex use this phone"; off until he turns it on): off, XARVIS doesn't
  * listen for Codex at all and Claude's line carries on; on again, the same key works again (Rex: "use a month or few
  * month or off any time than use again anytime"). "New Codex key" makes a new key and channels, so the old ones stop
  * at once. No locked rules for Codex in XARVIS (Rex: "No lock rules in xarvis only my given rules in .md", then "No
@@ -223,7 +223,7 @@ object CodexBridge {
             runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() != null -> "on (XARVIS Hands app)"
             else -> "OFF (steps that use the screen fail until it's on)"
         }
-        val line = if (on(c)) "ON" else "OFF (Rex's switch: ☰ → 🛠 Claude's missions → Let Codex use this phone)"
+        val line = if (on(c)) "ON" else "OFF (Rex's switch: ☰ → 📱 My devices → 🛠 Claude's missions → Let Codex use this phone)"
         return "# ${MissionBridge.phoneName(c)}\n\n- XARVIS ${BuildConfig.VERSION_NAME} (${BuildConfig.FLAVOR} build)\n" +
             "- Codex's line: $line (written $at)\n- XARVIS Hands: $hands\n"
     }

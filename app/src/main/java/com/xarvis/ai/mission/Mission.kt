@@ -43,7 +43,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX }
 
     companion object {
         const val MAX_STEPS = 80
@@ -176,6 +176,11 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 "crashes" -> s(Kind.CRASHES)
                 "unlink" -> unquote(rest).takeIf { it.trim().length >= 3 }?.let { s(Kind.UNLINK, it.trim()) }
                 "keep" -> if (rest.lowercase() == "ably") s(Kind.KEEP, "ably") else null
+                // Codex's switch on this phone, without its screen (Claude's line only, when Rex asks; 18 Dec 2026).
+                "codex" -> when (rest.lowercase()) {
+                    "on", "off" -> s(Kind.CODEX, rest.lowercase())
+                    else -> null
+                }
                 else -> null
             }
         }

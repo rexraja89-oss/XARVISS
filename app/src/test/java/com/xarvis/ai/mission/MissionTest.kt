@@ -253,6 +253,32 @@ class MissionTest {
         assertNull(Mission.step(1, "unlink ab"))
     }
 
+    /** `codex on|off` (Claude's line, when Rex asks, 18 Dec 2026): Rex's Codex switch without his screen. */
+    @Test fun codexSwitchStepIsQuietAndOnlyOnClaudesLine() = runBlocking {
+        var began = false
+        val phone = object : PhoneAgent.Target by Phone(mapOf("home" to PhoneAgent.Screen("x", emptyList(), 1080, 2316)), "home") {
+            override suspend fun begin() { began = true }
+        }
+        val set = ArrayList<Boolean>()
+        val io = object : MissionRunner.Io by Clock() {
+            override suspend fun codex(on: Boolean): String { set += on; return "switched" }
+        }
+        val r = MissionRunner(phone, io).run(Mission.parse("codex on\ncodex OFF"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(listOf(true, false), set)
+        assertFalse(began) // no banner over what Rex is doing
+        assertNull(Mission.step(1, "codex maybe"))
+        // Codex's own line has no such door (its Io keeps the default): the step fails, nothing is switched.
+        assertFalse(MissionRunner(phone, Clock(), locks = false).run(Mission.parse("codex on")).finished)
+    }
+
+    /** XARVIS's own progress line is never tapped, but the menu item "🛠 Claude's missions ›" is (18 Dec 2026). */
+    @Test fun tapsTheMissionsMenuButNotTheProgressLine() {
+        val s = PhoneAgent.Screen("XARVIS", listOf(el(1, "🛠 Claude's mission: Check Wi-Fi", 100), el(2, "🛠 Claude's missions ›", 800)), 1080, 2316)
+        assertEquals("🛠 Claude's missions ›", MissionRunner.find(s, "Claude's missions")?.label)
+        assertNull(MissionRunner.find(s, "Check Wi-Fi"))
+    }
+
     @Test fun layoutGivesEverySpot() {
         val s = PhoneAgent.Screen(
             "Chrome",
