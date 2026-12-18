@@ -18,7 +18,7 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 
 ## How a change ships
 
-1. Work on `main` (test-direct is retired: pushing it built a second time for nothing), check locally (below), commit, `git push origin HEAD:main`. Commits that only touch CLAUDE.md or docs/ don't build or release (paths-ignore).
+1. Work on `main` (test-direct is retired: pushing it built a second time for nothing), check locally (below), commit, `git push origin HEAD:main`. Commits that only touch CLAUDE.md, CODEX.md, AGENTS.md or docs/ don't build or release (paths-ignore).
 2. Wait for "Build XARVIS APK" on main (~4 min), then "Make update patches" (~5 min; `patches.json` appears last in the release).
 3. Update the phones: S22 → the G-Tab's XARVIS chat "update my S22" (quiet) or the live line on the S22's XARVIS Updater; G-Tab → live line: `open XARVIS Updater` / `try tap Update all` / `if Update — download: tap Update — download`. XARVIS restarts itself; `status/<build>.md` in the bridge repo shows the new version.
 - Use the REST API (`gh api …`); GraphQL (`gh run watch`, `gh release list`) is blocked here. CI errors: `gh api repos/rexraja89-oss/XARVISS/check-runs/<job>/annotations`.
@@ -33,6 +33,7 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 - **Live line** (fastest, ~1.5–2.5 s a round): `python3 tools/live.py do tab|s22 [--no-shots] "step" "step"` in the bridge repo clone; `serve &` keeps the line open. Ably road (keys in `live/<build>.json`, never print them). Details: `docs/notes/16-live-line.md`.
 - **Missions** (GitHub files, slower): `missions/<id>.txt` → `reports/<id>/report.md`. Language and rules: `docs/notes/14-missions.md`.
 - A locked phone answers "locked" — ask Rex to unlock; Android's install prompts and the reCAPTCHA need his tap.
+- **Codex (OpenAI) has its own bridge** (Rex, 18 Dec 2026: "So I can choose any of you anytime"): its own key and private repo `xarvis-codex`, its own switch (☰ → 🛠 Claude's missions → "Let Codex use this phone"); no extra locks, Rex's rules for it are in `CODEX.md`. Its code comes as `codex/` pull requests that go out by themselves after CI. Don't use its key; it doesn't use ours. Details: `docs/notes/16-live-line.md`.
 
 ## Phones (Dec 2026)
 

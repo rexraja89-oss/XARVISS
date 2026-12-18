@@ -34,6 +34,8 @@ class LocalPhone(
     override val name: String,
     /** How many things a screen listing may hold: 60 for the brain; Claude's missions ask for the whole screen. */
     private val maxElements: Int = 60,
+    /** The name on the red "… is controlling this phone · STOP" banner (Codex's own line shows "Codex"). */
+    private val banner: String = "XARVIS",
 ) : PhoneAgent.Target {
     @Volatile private var stop = false
     private var width = 0
@@ -46,7 +48,7 @@ class LocalPhone(
 
     override suspend fun begin() = withContext(Dispatchers.IO) {
         val h = hands()
-        h.controlBanner("XARVIS") {
+        h.controlBanner(banner) {
             stop = true
             h.controlBanner(null) {}
         }

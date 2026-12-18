@@ -27,6 +27,8 @@ class MissionActivity : Activity() {
     private lateinit var state: TextView
     private lateinit var history: TextView
     private lateinit var repoBox: EditText
+    private lateinit var codexState: TextView
+    private lateinit var codexRepoBox: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         intent.getStringExtra(EXTRA_ASK)?.let { perm ->
@@ -89,19 +91,72 @@ class MissionActivity : Activity() {
         })
         state = text("", 15f).apply { setTextIsSelectable(true); setPadding(0, dp(10), 0, dp(10)) }
         root.addView(state)
+
+        // Codex's own bridge (Rex, 18 Dec 2026): its own key and private repo, its own switch.
+        root.addView(text("🤖 Codex (ChatGPT)", 18f, bold = true).apply { setPadding(0, dp(18), 0, 0) })
+        root.addView(
+            text(
+                "Codex can work this phone too, on its own bridge: its own private repo and its own key, separate from " +
+                    "Claude's. Off: XARVIS doesn't listen for Codex at all, and Claude's line keeps working. On again: the " +
+                    "same key works again. A new key stops the old one at once. Your rules for Codex are in its notes (CODEX.md).",
+                14f, Color.DKGRAY,
+            ).apply { setPadding(0, dp(6), 0, dp(8)) },
+        )
+        root.addView(text("Codex's repo (owner/name)", 15f, bold = true))
+        codexRepoBox = EditText(this).apply {
+            setText(CodexBridge.repo(this@MissionActivity))
+            hint = "owner/${CodexBridge.DEFAULT_REPO_NAME}"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+        }
+        root.addView(codexRepoBox)
+        root.addView(button("💾 Save Codex's repo") { saveCodexRepo() })
+        root.addView(Switch(this).apply {
+            text = "Let Codex use this phone"
+            textSize = 16f
+            isChecked = CodexBridge.on(this@MissionActivity)
+            setPadding(0, dp(12), 0, dp(8))
+            setOnCheckedChangeListener { _, on ->
+                saveCodexRepo()
+                CodexBridge.setOn(this@MissionActivity, on)
+                showCodex()
+            }
+        })
+        root.addView(button("🔁 New Codex key (the old one stops working)") {
+            CodexBridge.newKey(this@MissionActivity)
+            showCodex()
+        })
+        codexState = text("", 15f).apply { setTextIsSelectable(true); setPadding(0, dp(10), 0, dp(10)) }
+        root.addView(codexState)
+
         root.addView(text("Recent", 18f, bold = true))
         history = text("", 14f, Color.DKGRAY).apply { setTextIsSelectable(true) }
         root.addView(history)
 
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.WHITE); addView(root) })
         scope.launch { MissionBridge.status.collectLatest { show() } }
+        scope.launch { CodexBridge.status.collectLatest { showCodex() } }
         show()
+        showCodex()
     }
 
     private fun show() {
         val on = MissionBridge.on(this)
         state.text = (if (on) "🟢 On — looking every 30 s. " else "⚪ Off. ") + MissionBridge.status.value
         history.text = MissionBridge.history(this).joinToString("\n").ifBlank { "Nothing yet." }
+    }
+
+    private fun showCodex() {
+        val on = CodexBridge.on(this)
+        codexState.text = (if (on) "🟢 Codex may use this phone. " else "⚪ Codex is off on this phone. ") + CodexBridge.status.value
+    }
+
+    private fun saveCodexRepo() {
+        val full = codexRepoBox.text.toString().trim()
+        if (full.isBlank()) return
+        if (Mission.split(full) == null) { codexState.text = "⚠ Write it as owner/name, e.g. owner/${CodexBridge.DEFAULT_REPO_NAME}"; return }
+        if (full != CodexBridge.repo(this)) CodexBridge.setRepo(this, full)
+        showCodex()
     }
 
     private fun saveRepo() {

@@ -1,0 +1,52 @@
+name: Codex changes go out
+
+# Codex (OpenAI) works on its own branches (codex/<topic>) and opens a pull request into main. Rex wants its changes to
+# go out the same way as Claude's (18 Dec 2026), so once "Build XARVIS APK" has built and tested the pull request, this
+# merges it and builds main, which publishes the release. (A merge made with the workflow's own token starts no
+# workflow by itself, so the build of main is started by name; notes-only changes merge without a release.)
+# Only a codex/ branch of this repository counts — a fork's pull request is never merged — and only the exact commit
+# that passed.
+on:
+  workflow_run:
+    workflows: ["Build XARVIS APK"]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      startsWith(github.event.workflow_run.head_branch, 'codex/') &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+    - name: Merge Codex's pull request, then build and release main
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        BRANCH: ${{ github.event.workflow_run.head_branch }}
+        SHA: ${{ github.event.workflow_run.head_sha }}
+      run: |
+        set -euo pipefail
+        pr=$(gh api "repos/$REPO/pulls?state=open&base=main&per_page=100" \
+          | jq -r --arg b "$BRANCH" --arg r "$REPO" '.[] | select(.head.ref == $b and .head.repo.full_name == $r) | .number' | head -1)
+        if [ -z "$pr" ]; then echo "No open pull request from $BRANCH into main."; exit 0; fi
+        if [ "$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)" != "$SHA" ]; then
+          echo "Pull request #$pr has commits newer than the build that passed: their own build decides."; exit 0
+        fi
+        files=$(gh api --paginate "repos/$REPO/pulls/$pr/files?per_page=100" --jq '.[].filename')
+        code=$(printf '%s\n' "$files" | grep -c -v -E '^(CLAUDE\.md|CODEX\.md|AGENTS\.md|docs/)' || true)
+        gh api -X PUT "repos/$REPO/pulls/$pr/merge" -f merge_method=squash -f sha="$SHA" > /dev/null
+        echo "Merged pull request #$pr ($BRANCH)."
+        gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH" > /dev/null || true
+        if [ "${code:-0}" != "0" ]; then
+          gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" -f ref=main
+          echo "Started the build of main: it publishes the release."
+        else
+          echo "Notes only: merged without a release."
+        fi

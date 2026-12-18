@@ -52,7 +52,7 @@ object MissionBridge {
     private const val CHANNEL = "xarvis_mission"
     private const val NOTE_ID = 7500
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = Mutex()
     private val checking = Mutex()
     private var loop: Job? = null
@@ -77,6 +77,12 @@ object MissionBridge {
         (0 until a.length()).map { a.getString(it) }
     }.getOrDefault(emptyList())
 
+    /** A line in the missions screen's "Recent" list (also for Codex's own bridge, [CodexBridge]). */
+    internal fun note(c: Context, line: String) = log(c, line)
+
+    /** The Ably key XARVIS keeps for the live line (`keep ably`, or handed over by the other phone); null before that. */
+    internal fun ablyKey(c: Context): String? = prefs(c).getString("ablyKey", null)
+
     private fun log(c: Context, line: String) {
         val stamp = SimpleDateFormat("d MMM HH:mm", Locale.US).format(Date())
         val list = listOf("$stamp · $line") + history(c)
@@ -88,6 +94,7 @@ object MissionBridge {
     fun start(context: Context, relay: com.xarvis.ai.net.Relay? = null) {
         val c = context.applicationContext
         if (relay != null) this.relay = relay
+        CodexBridge.start(c) // Codex's own line, when Rex left it on (independent of Claude's switch)
         if (!on(c) || loop?.isActive == true) return
         lastMission = System.currentTimeMillis() // just switched on / restarted (e.g. after an update): Claude is likely waiting
         startLive(c)
@@ -162,7 +169,7 @@ object MissionBridge {
         }
     }
 
-    private fun phoneName(c: Context): String =
+    internal fun phoneName(c: Context): String =
         Settings.Global.getString(c.contentResolver, "device_name")?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
 
     /** Once per switch-on or version: status/<phone>.md says the bridge is alive, so Claude can see it before sending. */
@@ -231,6 +238,7 @@ object MissionBridge {
             if (name != "ably") throw IllegalStateException("I only keep the Ably key")
             prefs(c).edit().putString("ablyKey", value).apply()
             startAbly(c)
+            CodexBridge.ablyChanged(c)
             gh?.let { g -> runCatching { shareLive(c, g) } }
             return "kept the Ably key inside XARVIS (not shown here); the live line now uses Ably too"
         }
@@ -284,6 +292,7 @@ object MissionBridge {
         prefs(c).edit().putString("ablyKey", key).putBoolean("ablyShared", true).remove("liveHash").apply()
         ably?.stop(); ably = null
         if (on(c)) startAbly(c)
+        CodexBridge.ablyChanged(c)
     }
 
     /** Whenever this phone has a new set of brain keys: hand them to the linked phones (they fill in what they lack). */
@@ -338,13 +347,37 @@ object MissionBridge {
         liveGh = gh
     }
 
-    /** One live command: run its steps now and answer with the outcome and the screen after. */
+    /** One live command on Claude's line: run its steps now and answer with the outcome and the screen after. */
     private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
-        val key = liveKey(c)
-        val cmd = LiveLine.open(key, sealed)?.let { guard.accept(it, System.currentTimeMillis()) } ?: return
+        runLive(
+            c, sealed, liveKey(c), guard, banner = "XARVIS", statusPrefix = "⚡ Live: ",
+            lineRepo = { liveGh ?: bridgeRepo(c) }, lineIo = { gh, id -> io(c, gh, id) {} },
+            busy = { lastMission = System.currentTimeMillis() }, reply = reply,
+        )
+    }
+
+    /**
+     * One live command sealed with [key]: run its steps now and answer with the outcome and the screen after, sealed
+     * with the same key. Claude's line and Codex's own ([CodexBridge], 18 Dec 2026) both come here and take turns
+     * ([running]); [banner] is the name on the red banner, [lineRepo] the line's own private repo (downloads, uploads).
+     * Null when the command wasn't for this key, or was a copy or too old ([LiveLine.Guard]); else its summary.
+     */
+    internal suspend fun runLive(
+        c: Context,
+        sealed: ByteArray,
+        key: ByteArray,
+        guard: LiveLine.Guard,
+        banner: String,
+        statusPrefix: String,
+        lineRepo: () -> BridgeRepo?,
+        lineIo: (BridgeRepo?, String) -> MissionRunner.Io,
+        busy: () -> Unit,
+        reply: (ByteArray) -> Unit,
+    ): String? {
+        val cmd = LiveLine.open(key, sealed)?.let { guard.accept(it, System.currentTimeMillis()) } ?: return null
         val started = System.currentTimeMillis()
-        lastMission = started
+        busy()
         val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
         try {
             running.withLock {
@@ -353,9 +386,9 @@ object MissionBridge {
                     answer.put("ok", false).put("summary", why)
                 } else {
                     keepAwake(c)
-                    val gh = liveGh ?: bridgeRepo(c)
-                    val phone = LocalPhone(c, phoneName(c), MAX_ELEMENTS)
-                    val report = MissionRunner(phone, io(c, gh, "live-${cmd.id}") {}).run(Mission.parse(cmd.steps))
+                    val gh = lineRepo()
+                    val phone = LocalPhone(c, phoneName(c), MAX_ELEMENTS, banner)
+                    val report = MissionRunner(phone, lineIo(gh, "live-${cmd.id}")).run(Mission.parse(cmd.steps))
                     if (phone.stopped()) pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_STOP_MS
                     answer.put("ok", report.finished).put("summary", report.summary)
                         .put("lines", org.json.JSONArray(report.lines))
@@ -365,7 +398,7 @@ object MissionBridge {
                         if (shots.length() > 0) answer.put("shots", shots)
                     }
                     answer.put("screen", runCatching { MissionRunner.layout(phone.screen()) }.getOrDefault("(couldn't read the screen)"))
-                    _status.value = "⚡ Live: ${report.summary}"
+                    _status.value = statusPrefix + report.summary
                 }
             }
         } catch (e: Exception) {
@@ -375,7 +408,8 @@ object MissionBridge {
         var out = answer.toString()
         if (out.length > LIVE_MAX_CHARS) { answer.remove("shots"); answer.put("note", "screenshots left out: too big for the relay"); out = answer.toString() }
         withContext(Dispatchers.IO) { reply(LiveLine.seal(key, out)) }
-        lastMission = System.currentTimeMillis()
+        busy()
+        return answer.optString("summary")
     }
 
     private fun bridgeRepo(c: Context): BridgeRepo? {
@@ -419,7 +453,7 @@ object MissionBridge {
      * A file from the bridge repo onto the phone: pictures into the Gallery (Pictures/XARVIS/Missions, so a
      * "choose a picture" screen finds them), anything else into Downloads/XARVIS/Missions.
      */
-    private suspend fun saveFromRepo(c: Context, gh: BridgeRepo, path: String): String {
+    internal suspend fun saveFromRepo(c: Context, gh: BridgeRepo, path: String): String {
         val bytes = gh.bytes(path)
         val name = path.substringAfterLast('/')
         val ext = name.substringAfterLast('.', "").lowercase()
