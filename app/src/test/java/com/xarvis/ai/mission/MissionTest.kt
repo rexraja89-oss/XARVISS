@@ -138,6 +138,24 @@ class MissionTest {
         assertTrue(phone.did.isEmpty()) // nothing was pressed, typed or opened
     }
 
+    /** Codex's own line (Rex, 18 Dec 2026: "No locked rules in Xarvis for codex"): none of the checks above. */
+    @Test fun codexLineHasNoLocks() = runBlocking {
+        val pay = PhoneAgent.Screen("shop", listOf(el(1, "Pay now", 300), el(2, "Password", 600, editable = true, password = true)), 1080, 2316)
+        val phone = Phone(mapOf("home" to pay), "home")
+        for (step in listOf("tap Pay now", "type secret into Password", "type 4821", "open PhonePe")) {
+            assertTrue(step, MissionRunner(phone, Clock(), locks = false).run(Mission.parse(step)).finished)
+        }
+        assertTrue(phone.did.containsAll(listOf("tap Pay now", "type secret", "type 4821", "open PhonePe")))
+        assertFalse(MissionRunner(phone, Clock()).run(Mission.parse("tap Pay now")).finished) // Claude's line keeps them
+    }
+
+    @Test fun keysAreShownOnlyWithoutLocks() {
+        val key = "abcde.fghij:" + "k".repeat(24)
+        val s = PhoneAgent.Screen("ably", listOf(el(1, key, 300)), 1080, 2316)
+        assertFalse(MissionRunner.layout(s).contains(key))
+        assertTrue(MissionRunner.layout(s, hideKeys = false).contains(key))
+    }
+
     @Test fun typesIntoTheRightBox() = runBlocking {
         val form = PhoneAgent.Screen(
             "chrome",

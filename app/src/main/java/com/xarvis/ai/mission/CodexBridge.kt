@@ -28,8 +28,9 @@ import java.util.Locale
  * Rex's switch (☰ → 🛠 Claude's missions → "Let Codex use this phone"; off until he turns it on): off, XARVIS doesn't
  * listen for Codex at all and Claude's line carries on; on again, the same key works again (Rex: "use a month or few
  * month or off any time than use again anytime"). "New Codex key" makes a new key and channels, so the old ones stop
- * at once. No extra locks for Codex in XARVIS (Rex: "No lock rules in xarvis only my given rules in .md"): his rules
- * for Codex are in CODEX.md.
+ * at once. No locked rules for Codex in XARVIS (Rex: "No lock rules in xarvis only my given rules in .md", then "No
+ * locked rules in Xarvis for codex"): its steps run with [MissionRunner]'s checks off (`locks = false`) and Codex
+ * follows Rex's rules from CODEX.md itself. Rex's STOP on the banner still pauses it, and his switch turns it off.
  */
 object CodexBridge {
     private const val PREFS = "codex"
@@ -133,11 +134,11 @@ object CodexBridge {
         ably?.stop(); ably = null
     }
 
-    /** One command on Codex's line (only while Rex has it on): the same steps and checks as Claude's line. */
+    /** One command on Codex's line (only while Rex has it on): the same steps as Claude's line, without the locks. */
     private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
         val summary = MissionBridge.runLive(
-            c, sealed, key(c), guard, banner = BANNER, statusPrefix = "🤖 Codex: ",
+            c, sealed, key(c), guard, banner = BANNER, statusPrefix = "🤖 Codex: ", locks = false,
             lineRepo = { repoNow(c) }, lineIo = { g, id -> io(c, g, id) }, busy = {}, reply = reply,
         ) ?: return
         _status.value = "Last Codex command ${SimpleDateFormat("HH:mm", Locale.US).format(Date())}: $summary"
