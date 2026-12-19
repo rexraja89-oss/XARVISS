@@ -127,6 +127,7 @@ class MissionTest {
         assertEquals(1, r.lines.size)
     }
 
+    /** Rex's rules, on every line: Claude's and Codex's own (Rex put them back on Codex's line, 19 Dec 2026). */
     @Test fun rexsRulesHold() = runBlocking {
         val pay = PhoneAgent.Screen("shop", listOf(el(1, "Pay now", 300), el(2, "Password", 600, editable = true, password = true)), 1080, 2316)
         val phone = Phone(mapOf("home" to pay), "home")
@@ -138,22 +139,11 @@ class MissionTest {
         assertTrue(phone.did.isEmpty()) // nothing was pressed, typed or opened
     }
 
-    /** Codex's own line (Rex, 18 Dec 2026: "No locked rules in Xarvis for codex"): none of the checks above. */
-    @Test fun codexLineHasNoLocks() = runBlocking {
-        val pay = PhoneAgent.Screen("shop", listOf(el(1, "Pay now", 300), el(2, "Password", 600, editable = true, password = true)), 1080, 2316)
-        val phone = Phone(mapOf("home" to pay), "home")
-        for (step in listOf("tap Pay now", "type secret into Password", "type 4821", "open PhonePe")) {
-            assertTrue(step, MissionRunner(phone, Clock(), locks = false).run(Mission.parse(step)).finished)
-        }
-        assertTrue(phone.did.containsAll(listOf("tap Pay now", "type secret", "type 4821", "open PhonePe")))
-        assertFalse(MissionRunner(phone, Clock()).run(Mission.parse("tap Pay now")).finished) // Claude's line keeps them
-    }
-
-    @Test fun keysAreShownOnlyWithoutLocks() {
+    /** Keys never go back in what the line answers, on either line (Codex's too since 19 Dec 2026). */
+    @Test fun keysAreHidden() {
         val key = "abcde.fghij:" + "k".repeat(24)
         val s = PhoneAgent.Screen("ably", listOf(el(1, key, 300)), 1080, 2316)
         assertFalse(MissionRunner.layout(s).contains(key))
-        assertTrue(MissionRunner.layout(s, hideKeys = false).contains(key))
     }
 
     @Test fun typesIntoTheRightBox() = runBlocking {
@@ -269,7 +259,7 @@ class MissionTest {
         assertFalse(began) // no banner over what Rex is doing
         assertNull(Mission.step(1, "codex maybe"))
         // Codex's own line has no such door (its Io keeps the default): the step fails, nothing is switched.
-        assertFalse(MissionRunner(phone, Clock(), locks = false).run(Mission.parse("codex on")).finished)
+        assertFalse(MissionRunner(phone, Clock()).run(Mission.parse("codex on")).finished)
     }
 
     /** XARVIS's own progress line is never tapped, but the menu item "🛠 Claude's missions ›" is (18 Dec 2026). */

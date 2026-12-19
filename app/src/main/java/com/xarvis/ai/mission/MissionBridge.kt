@@ -357,7 +357,7 @@ object MissionBridge {
     private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
         runLive(
-            c, sealed, liveKey(c), guard, banner = "XARVIS", statusPrefix = "⚡ Live: ", locks = true,
+            c, sealed, liveKey(c), guard, banner = "XARVIS", statusPrefix = "⚡ Live: ",
             lineRepo = { liveGh ?: bridgeRepo(c) }, lineIo = { gh, id -> io(c, gh, id) {} },
             busy = { lastMission = System.currentTimeMillis() }, reply = reply,
         )
@@ -367,9 +367,7 @@ object MissionBridge {
      * One live command sealed with [key]: run its steps now and answer with the outcome and the screen after, sealed
      * with the same key. Claude's line and Codex's own ([CodexBridge], 18 Dec 2026) both come here and take turns
      * ([running]); [banner] is the name on the red banner, [lineRepo] the line's own private repo (downloads, uploads).
-     * [locks] off (Codex's line, Rex: "No locked rules in Xarvis for codex"): none of [MissionRunner]'s rule checks, and
-     * no "the phone is locked" refusal; Rex's STOP still pauses it. Null when the command wasn't for this key, or was a
-     * copy or too old ([LiveLine.Guard]); else its summary.
+     * Null when the command wasn't for this key, or was a copy or too old ([LiveLine.Guard]); else its summary.
      */
     internal suspend fun runLive(
         c: Context,
@@ -378,7 +376,6 @@ object MissionBridge {
         guard: LiveLine.Guard,
         banner: String,
         statusPrefix: String,
-        locks: Boolean,
         lineRepo: () -> BridgeRepo?,
         lineIo: (BridgeRepo?, String) -> MissionRunner.Io,
         busy: () -> Unit,
@@ -390,14 +387,14 @@ object MissionBridge {
         val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
         try {
             running.withLock {
-                val why = liveReady(c, locks)
+                val why = liveReady(c)
                 if (why != null) {
                     answer.put("ok", false).put("summary", why)
                 } else {
                     keepAwake(c)
                     val gh = lineRepo()
                     val phone = LocalPhone(c, phoneName(c), MAX_ELEMENTS, banner)
-                    val report = MissionRunner(phone, lineIo(gh, "live-${cmd.id}"), locks).run(Mission.parse(cmd.steps))
+                    val report = MissionRunner(phone, lineIo(gh, "live-${cmd.id}")).run(Mission.parse(cmd.steps))
                     if (phone.stopped()) pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_STOP_MS
                     answer.put("ok", report.finished).put("summary", report.summary)
                         .put("lines", org.json.JSONArray(report.lines))
@@ -406,7 +403,7 @@ object MissionBridge {
                         report.looks.forEach { l -> l.jpeg?.let { shots.put(android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) } }
                         if (shots.length() > 0) answer.put("shots", shots)
                     }
-                    answer.put("screen", runCatching { MissionRunner.layout(phone.screen(), hideKeys = locks) }.getOrDefault("(couldn't read the screen)"))
+                    answer.put("screen", runCatching { MissionRunner.layout(phone.screen()) }.getOrDefault("(couldn't read the screen)"))
                     _status.value = statusPrefix + report.summary
                 }
             }
@@ -427,17 +424,14 @@ object MissionBridge {
         return BridgeRepo(token, owner, name).also { liveGh = it }
     }
 
-    /**
-     * Null when a live command can run now; else why not (answered at once — Claude doesn't wait 10 minutes). Without
-     * [locks] (Codex's line) a locked phone isn't refused: its steps just meet the lock screen.
-     */
-    private fun liveReady(c: Context, locks: Boolean = true): String? {
+    /** Null when a live command can run now; else why not (answered at once — Claude doesn't wait 10 minutes). */
+    private fun liveReady(c: Context): String? {
         if (System.currentTimeMillis() < pausedUntil) return "Rex pressed STOP a moment ago: the live line is paused for a few minutes"
         if (HandsBridge.service == null && runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() == null) {
             return "XARVIS Hands is off on this phone"
         }
         if (com.xarvis.ai.task.TaskManager.busy()) return "XARVIS is busy with a task"
-        if (locks && c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+        if (c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
             keepAwake(c)
             return "the phone is locked (I never enter the pattern)"
         }

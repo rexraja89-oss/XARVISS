@@ -10,12 +10,10 @@ import com.xarvis.ai.task.SkillMatch
  *
  * Rex's rules hold here too: nothing with money (banking/payment apps are never opened, and if one comes to the front
  * the mission presses Home and stops), no payment/password/code buttons, nothing typed into password boxes, no codes
- * typed, keys hidden in what goes back. His STOP on the banner ends it.
- *
- * [locks] off (Codex's own line, Rex 18 Dec 2026: "No locked rules in Xarvis for codex"): none of those checks — Codex
- * follows Rex's rules from its notes (CODEX.md) itself. STOP still ends it: that is Rex's brake, not a rule.
+ * typed, keys hidden in what goes back. His STOP on the banner ends it. They hold on every line, Claude's and Codex's
+ * own alike: Codex's line went without them for a day, and Rex put them back on 19 Dec 2026 ("put it back").
  */
-class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, private val locks: Boolean = true) {
+class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
 
     interface Io {
         suspend fun pause(ms: Long)
@@ -79,20 +77,20 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
                     continue
                 }
                 val result = runCatching { act(n, step) }.getOrElse { Outcome(false, it.message ?: it.javaClass.simpleName) }
-                lines += "$n. ${if (result.ok) "✅" else if (step.optional) "➖" else "❌"} `${step.text}` — ${shown(result.detail)}"
+                lines += "$n. ${if (result.ok) "✅" else if (step.optional) "➖" else "❌"} `${step.text}` — ${hide(result.detail)}"
                 if (result.hardStop) {
-                    finished = false; summary = "Stopped at step $n: ${shown(result.detail)}"; break
+                    finished = false; summary = "Stopped at step $n: ${hide(result.detail)}"; break
                 }
                 if (!result.ok && !step.optional) {
                     finished = false
-                    summary = "Stopped at step $n (`${step.text}`): ${shown(result.detail)}"
+                    summary = "Stopped at step $n (`${step.text}`): ${hide(result.detail)}"
                     look(n, "Where it stopped (step $n)")
                     cleanupFrom = i + 1
                     break
                 }
                 // A banking or payment app must never stay in front (Rex's rule), however it got there.
-                val app = if (locks) runCatching { phone.screen().app }.getOrDefault("") else ""
-                if (locks && PhoneAgent.Safety.moneyApp(app)) {
+                val app = runCatching { phone.screen().app }.getOrDefault("")
+                if (PhoneAgent.Safety.moneyApp(app)) {
                     runCatching { phone.key("home") }
                     finished = false
                     summary = "Stopped after step $n: a banking/payment app ($app) came up, and I never use those"
@@ -107,7 +105,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
                     val n = i + 1
                     io.progress("🧹 $n/${mission.steps.size}: ${step.text}")
                     val result = runCatching { act(n, step) }.getOrElse { Outcome(false, it.message ?: it.javaClass.simpleName) }
-                    lines += "$n. 🧹${if (result.ok) "✅" else "➖"} `${step.text}` — ${shown(result.detail)}"
+                    lines += "$n. 🧹${if (result.ok) "✅" else "➖"} `${step.text}` — ${hide(result.detail)}"
                     if (result.hardStop) break
                 }
             }
@@ -119,12 +117,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
 
     private data class Outcome(val ok: Boolean, val detail: String, val hardStop: Boolean = false)
 
-    /** Keys hidden in what goes back, unless [locks] are off. */
-    private fun shown(t: String) = if (locks) hide(t) else t
-
     private suspend fun act(n: Int, step: Mission.Step): Outcome = when (step.kind) {
         Mission.Kind.OPEN -> {
-            if (locks && PhoneAgent.Safety.moneyApp(step.arg)) Outcome(false, "I never open banking or payment apps", hardStop = true)
+            if (PhoneAgent.Safety.moneyApp(step.arg)) Outcome(false, "I never open banking or payment apps", hardStop = true)
             else {
                 val said = phone.open(step.arg)
                 io.pause(SETTLE_MS * 2)
@@ -145,7 +140,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
             val x = (step.arg.toFloat() * s.width).toInt()
             val y = (step.arg2.toFloat() * s.height).toInt()
             val near = s.elements.filter { it.label.isNotBlank() }.minByOrNull { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) }
-            if (locks && near != null && dist(near.x, near.y, x, y) < 90 && never(near.label)) {
+            if (near != null && dist(near.x, near.y, x, y) < 90 && never(near.label)) {
                 Outcome(false, "the spot is on \"${near.label}\", which looks like money, a password or a code — not touched", hardStop = true)
             } else {
                 phone.tap(x, y)
@@ -158,7 +153,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
             val box = findBox(phone.screen(), step.arg)
             when {
                 box == null -> Outcome(false, "no text box called \"${step.arg}\" on screen")
-                locks && box.password -> Outcome(false, "that's a password box — yours", hardStop = true)
+                box.password -> Outcome(false, "that's a password box — yours", hardStop = true)
                 phone.setText(box.x, box.y, "") -> { io.pause(600); Outcome(true, "emptied \"${step.arg}\"") }
                 else -> Outcome(false, "the box wouldn't empty")
             }
@@ -204,9 +199,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
         }
         Mission.Kind.READ -> if (step.arg == "full") {
             val text = phone.fullText()
-            if (text == null) Outcome(false, "this phone can't give the whole text") else Outcome(true, "all the text on screen:\n\n```\n" + shown(text) + "\n```")
+            if (text == null) Outcome(false, "this phone can't give the whole text") else Outcome(true, "all the text on screen:\n\n```\n" + hide(text) + "\n```")
         } else {
-            Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen(), hideKeys = locks) + "\n```")
+            Outcome(true, "screen (x%,y% label):\n\n```\n" + layout(phone.screen()) + "\n```")
         }
         Mission.Kind.NOTE -> Outcome(true, step.arg.ifBlank { "(note)" })
         Mission.Kind.URL -> {
@@ -257,7 +252,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
             io.pause(POLL_MS)
         }
         val e = el ?: return Outcome(false, "\"$label\" isn't on screen (waited ${waitMs / 1000} s" + (if (scrolls > 0) ", scrolled down $scrolls×" else "") + ")")
-        if (locks && never(e.label)) return Outcome(false, "\"${e.label}\" looks like money, a password or a code — I never press those", hardStop = true)
+        if (never(e.label)) return Outcome(false, "\"${e.label}\" looks like money, a password or a code — I never press those", hardStop = true)
         if (dragTo.isNotBlank()) {
             val (x2, y2) = dragTo.split(",").map { it.toFloat() }
             val ok = phone.drag(e.x, e.y, x2, y2)
@@ -270,11 +265,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
     }
 
     private suspend fun type(text: String, into: String): Outcome {
-        if (locks && PhoneAgent.Safety.secret(text)) return Outcome(false, "that looks like a code or PIN — I never type those", hardStop = true)
+        if (PhoneAgent.Safety.secret(text)) return Outcome(false, "that looks like a code or PIN — I never type those", hardStop = true)
         if (into.isNotBlank()) {
             val s = phone.screen()
             val box = findBox(s, into) ?: return Outcome(false, "no text box called \"$into\" on screen")
-            if (locks && (box.password || never(box.label) || never(box.hint))) return Outcome(false, "\"$into\" is a password/PIN/code box — those are yours", hardStop = true)
+            if (box.password || never(box.label) || never(box.hint)) return Outcome(false, "\"$into\" is a password/PIN/code box — those are yours", hardStop = true)
             // "type … into" puts exactly this text in the box (web boxes kept what was there and added to it: the
             // YouTube handle became "TheFreeVersion-n5iTheFreeVersionTech", 25 Nov 2026).
             if (phone.setText(box.x, box.y, text)) {
@@ -283,7 +278,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
             }
             phone.tap(box.x, box.y)
             io.pause(600)
-        } else if (locks) {
+        } else {
             val focused = phone.screen().elements.firstOrNull { it.editable && it.password }
             if (focused != null && phone.screen().elements.count { it.editable } == 1) return Outcome(false, "the only box is a password box — that's yours", hardStop = true)
         }
@@ -298,10 +293,10 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
     private suspend fun look(n: Int, title: String): Boolean {
         val s = runCatching { phone.screen() }.getOrNull()
         // A secret key on screen: no picture (it would show it), and the words hide it.
-        val secret = locks && s?.elements?.any { KEY.containsMatchIn(it.label) || KEY.containsMatchIn(it.value) } == true
+        val secret = s?.elements?.any { KEY.containsMatchIn(it.label) || KEY.containsMatchIn(it.value) } == true
         val jpeg = if (secret) null else runCatching { phone.look() }.getOrNull()
         noShot = if (secret) "no picture while a key is on screen" else "Android gave no screenshot" + (phone.lookProblem()?.let { ": $it" } ?: "")
-        looks += Look(looks.size + 1, n, title, jpeg, s?.let { layout(it, hideKeys = locks) } ?: "(couldn't read the screen)")
+        looks += Look(looks.size + 1, n, title, jpeg, s?.let { layout(it) } ?: "(couldn't read the screen)")
         return jpeg != null
     }
 
@@ -346,18 +341,17 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io, pr
         /**
          * The whole screen, one thing a line, top to bottom, with its spot as parts of the screen ("43,76" = 43%
          * across, 76% down — what `tapxy` takes): "[app]" then "43,76 Wi-Fi" / "50,12 Search [box: hello]" / "· " for
-         * things that can't be tapped. Keys hidden unless [hideKeys] is off (Codex's line, no locks).
+         * things that can't be tapped.
          */
-        fun layout(s: PhoneAgent.Screen, hideKeys: Boolean = true): String = buildString {
-            val show: (String) -> String = { t -> if (hideKeys) hide(t) else t }
+        fun layout(s: PhoneAgent.Screen): String = buildString {
             append("[${s.app}]")
             for (e in s.elements.sortedWith(compareBy({ it.y }, { it.x }))) {
-                val name = show(e.label.ifBlank { e.hint }.replace('\n', ' ').trim())
+                val name = hide(e.label.ifBlank { e.hint }.replace('\n', ' ').trim())
                 if (name.isBlank() && !e.editable) continue
                 val x = if (s.width > 0) e.x * 100 / s.width else e.x
                 val y = if (s.height > 0) e.y * 100 / s.height else e.y
                 append('\n').append(x).append(',').append(y).append(if (e.tappable || e.editable) " " else " · ").append(name)
-                if (e.editable) append(if (e.password) " [password box]" else if (e.value.isNotBlank()) " [box: ${show(e.value).take(60)}]" else " [box]")
+                if (e.editable) append(if (e.password) " [password box]" else if (e.value.isNotBlank()) " [box: ${hide(e.value).take(60)}]" else " [box]")
             }
         }
 
