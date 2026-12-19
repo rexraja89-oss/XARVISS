@@ -31,6 +31,13 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         suspend fun upload(what: String, nth: Int = 1): String = throw IllegalStateException("uploads aren't possible here")
         /** Rex's "Let Codex use this phone" switch, set without the screen (`codex on|off`, Claude's line only). */
         suspend fun codex(on: Boolean): String = throw IllegalStateException("Codex's switch isn't changed from this line")
+        /**
+         * `state`: the phone's condition without its screen (Rex, 20 Dec 2026: a quiet status check that shows
+         * battery, heat and version, and nothing from his screen). [app] is the app in front, read by the runner.
+         */
+        suspend fun state(app: String): String = throw IllegalStateException("the phone's state isn't available here")
+        /** `release`: this line is done with the phone, so the other assistant may drive at once ([DriveLock]). */
+        suspend fun release(): String = throw IllegalStateException("there's no turn to give back here")
     }
 
     data class Look(val n: Int, val afterStep: Int, val title: String, val jpeg: ByteArray?, val text: String)
@@ -58,9 +65,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         var finished = true
         var summary = "All ${mission.steps.size} steps done"
         var cleanupFrom = -1 // a failure before the FINALLY steps: they still run
-        // Steps that don't use the screen (unlink, note, crashes, download, wait) don't show the "controlling this phone"
+        // Steps that don't use the screen (unlink, note, crashes, download, wait, state, release) don't show the "controlling this phone"
         // banner, so Rex isn't interrupted while he uses the phone.
-        val screenless = mission.steps.all { it.kind in QUIET }
+        val screenless = screenFree(mission)
         try {
             if (!screenless) phone.begin()
             for ((i, step) in mission.steps.withIndex()) {
@@ -88,8 +95,9 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
                     cleanupFrom = i + 1
                     break
                 }
-                // A banking or payment app must never stay in front (Rex's rule), however it got there.
-                val app = runCatching { phone.screen().app }.getOrDefault("")
+                // A banking or payment app must never stay in front (Rex's rule), however it got there. A command that
+                // doesn't touch the screen can't have brought one up: it leaves Rex's own banking alone (20 Dec 2026).
+                val app = if (screenless) "" else runCatching { phone.screen().app }.getOrDefault("")
                 if (PhoneAgent.Safety.moneyApp(app)) {
                     runCatching { phone.key("home") }
                     finished = false
@@ -220,6 +228,23 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             val c = io.crashes()
             Outcome(true, if (c.isBlank()) "no saved crashes" else "crash reports:\n\n```\n${c.take(MAX_CRASH)}\n```")
         }
+        Mission.Kind.STATE -> {
+            // Only the app's name, never what's on screen; not even that for a banking or payment app.
+            val app = runCatching { phone.screen().app }.getOrElse { "unknown (${it.message ?: "Hands can't tell"})" }
+                .let { if (PhoneAgent.Safety.moneyApp(it)) "a banking or payment app" else it.ifBlank { "nothing (locked, or the screen is off)" } }
+            Outcome(true, "phone state:\n\n```\n" + hide(io.state(app)) + "\n```")
+        }
+        Mission.Kind.RELEASE -> Outcome(true, io.release())
+        Mission.Kind.EXPECT -> {
+            val app = phone.screen().app
+            if (sameApp(app, step.arg)) Outcome(true, "$app is in front")
+            else Outcome(false, "${app.ifBlank { "another app" }} is in front, not ${step.arg}: stopped here, so nothing lands in the wrong app")
+        }
+        Mission.Kind.CHECK -> {
+            val found = find(phone.screen(), step.arg)
+            if (found != null) Outcome(true, "\"${found.label.ifBlank { found.hint }.take(80)}\" is on screen")
+            else Outcome(false, "\"${step.arg}\" isn't on screen")
+        }
     }
 
     /**
@@ -302,7 +327,25 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
 
     companion object {
         const val MAX_MS = 15 * 60_000L
-        private val QUIET = setOf(Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT, Mission.Kind.CODEX)
+        private val QUIET = setOf(
+            Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT, Mission.Kind.CODEX,
+            Mission.Kind.STATE, Mission.Kind.RELEASE,
+        )
+
+        /**
+         * A command that doesn't need the screen: only quiet steps, or one that won't start at all (a step it doesn't
+         * understand, a wait that's too long). It shows no banner, isn't held up by a locked phone or the other
+         * assistant's turn, and its answer carries no screen listing (Rex, 20 Dec 2026: the screen only when needed).
+         */
+        fun screenFree(m: Mission): Boolean = m.problems.isNotEmpty() || m.steps.isEmpty() || m.steps.all { it.kind in QUIET }
+
+        /** [app] (the name in front, or its package) is the one called [want]: "ChatGPT", "chatgpt", "Samsung Notes"… */
+        fun sameApp(app: String, want: String): Boolean {
+            val a = SkillMatch.norm(app)
+            val w = SkillMatch.norm(want)
+            if (a.isEmpty() || w.isEmpty()) return false
+            return a == w || a.substringAfterLast('.') == w || (w.length >= 3 && SkillMatch.hasWords(a, w))
+        }
         const val TAP_WAIT_MS = 8_000L
         /** A `try` or `if` tap: the label is probably there or not at all, so don't wait long. */
         const val TRY_WAIT_MS = 3_000L

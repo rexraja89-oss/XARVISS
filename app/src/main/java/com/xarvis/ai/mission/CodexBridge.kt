@@ -141,7 +141,7 @@ object CodexBridge {
     private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
         val summary = MissionBridge.runLive(
-            c, sealed, key(c), guard, banner = BANNER, statusPrefix = "🤖 Codex: ",
+            c, sealed, key(c), guard, who = "Codex", banner = BANNER, statusPrefix = "🤖 Codex: ",
             lineRepo = { repoNow(c) }, lineIo = { g, id -> io(c, g, id) }, busy = {}, reply = reply,
         ) ?: return
         _status.value = "Last Codex command ${SimpleDateFormat("HH:mm", Locale.US).format(Date())}: $summary"

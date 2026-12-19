@@ -340,4 +340,109 @@ class MissionTest {
         assertEquals("grief turning into resolve\nnext line", st.arg)
         assertEquals("text box", st.arg2)
     }
+
+    /** An Io for `state` and `release`: what the phone would say, here just the app it was given. */
+    private class Desk : MissionRunner.Io {
+        var t = 0L
+        var released = 0
+        override suspend fun pause(ms: Long) { t += ms }
+        override fun now() = t
+        override fun progress(line: String) {}
+        override suspend fun state(app: String) = "in front: $app\nbattery: 80 %"
+        override suspend fun release(): String { released++; return "the phone is free" }
+        override suspend fun crashes() = ""
+    }
+
+    @Test fun readsTheNewChecks() {
+        val m = Mission.parse("state\nexpect ChatGPT\ncheck \"App installed\"\nrelease\ntry expect Notes\nif Send: check Sent")
+        assertTrue(m.problems.toString(), m.problems.isEmpty())
+        assertEquals(
+            listOf(Mission.Kind.STATE, Mission.Kind.EXPECT, Mission.Kind.CHECK, Mission.Kind.RELEASE, Mission.Kind.EXPECT, Mission.Kind.CHECK),
+            m.steps.map { it.kind },
+        )
+        assertEquals("App installed", m.steps[2].arg)
+        assertTrue(m.steps[4].optional)
+        assertEquals("Send", m.steps[5].onlyIf)
+        assertEquals(3, Mission.parse("state now\nexpect\ncheck").problems.size)
+    }
+
+    @Test fun refusesWaitsThatLookLikeMilliseconds() {
+        for (bad in listOf("wait 1500", "wait for Done 900", "try wait 301", "if Done: wait 400s", "wait 86400", "wait 99999999999999999999")) {
+            val m = Mission.parse("tap OK\n$bad")
+            assertEquals(bad, 1, m.problems.size)
+            assertTrue(m.problems.single(), m.problems.single().contains("at most 300"))
+        }
+        assertTrue(Mission.parse("wait 1500").problems.single().contains("1500 s would be 25 min 0 s"))
+        // Fine: within 300, or a label that merely ends in a number ("Room 1001" can't be seconds).
+        for (ok in listOf("wait 300", "wait 5s", "wait for Room 101", "wait for Room 1001", "wait for \"Done\" 30 s", "try wait 2")) {
+            assertTrue(ok, Mission.parse(ok).problems.isEmpty())
+        }
+        assertEquals(300, Mission.parse("wait 300").steps.single().seconds)
+        assertEquals("Room 1001", Mission.parse("wait for Room 1001").steps.single().arg)
+    }
+
+    @Test fun knowsWhichCommandsNeedTheScreen() {
+        assertTrue(MissionRunner.screenFree(Mission.parse("state\nrelease\nnote checked\nwait 2\ncrashes")))
+        assertFalse(MissionRunner.screenFree(Mission.parse("state\ntap OK")))
+        assertFalse(MissionRunner.screenFree(Mission.parse("expect ChatGPT")))
+        assertFalse(MissionRunner.screenFree(Mission.parse("check Done")))
+        assertTrue(MissionRunner.screenFree(Mission.parse("tap OK\nwait 1500"))) // won't start at all
+        assertTrue(MissionRunner.screenFree(Mission.parse("")))
+    }
+
+    @Test fun stateTellsOnlyTheAppName() = runBlocking {
+        val chat = PhoneAgent.Screen("ChatGPT", listOf(el(1, "Rex's private message", 300)), 1080, 2316)
+        val phone = Phone(mapOf("home" to chat), "home")
+        val io = Desk()
+        val r = MissionRunner(phone, io).run(Mission.parse("state\nrelease"))
+        assertTrue(r.summary, r.finished)
+        val text = r.lines.joinToString("\n")
+        assertTrue(text, text.contains("in front: ChatGPT"))
+        assertFalse(text, text.contains("private message"))
+        assertEquals(1, io.released)
+        assertTrue(phone.did.isEmpty())
+        // A banking app in front isn't even named.
+        phone.now = PhoneAgent.Screen("Emirates NBD", emptyList(), 1080, 2316)
+        val bank = MissionRunner(phone, Desk()).run(Mission.parse("state")).lines.joinToString("\n")
+        assertTrue(bank, bank.contains("a banking or payment app"))
+        assertFalse(bank, bank.contains("NBD"))
+    }
+
+    @Test fun quietCommandsLeaveRexsBankingAlone() = runBlocking {
+        val phone = Phone(mapOf("home" to PhoneAgent.Screen("Emirates NBD", emptyList(), 1080, 2316)), "home")
+        val r = MissionRunner(phone, Desk()).run(Mission.parse("state\nnote all well\nwait 1"))
+        assertTrue(r.summary, r.finished)
+        assertTrue(phone.did.toString(), phone.did.isEmpty()) // no Home press under Rex's finger
+        // A command that taps still never stays in a banking app.
+        val tapped = Phone(mapOf("home" to PhoneAgent.Screen("Emirates NBD", listOf(el(1, "Help", 300)), 1080, 2316)), "home")
+        assertFalse(MissionRunner(tapped, Desk()).run(Mission.parse("tap Help")).finished)
+        assertTrue(tapped.did.contains("key home"))
+    }
+
+    @Test fun expectStopsBeforeTypingIntoTheWrongApp() = runBlocking {
+        val whatsapp = PhoneAgent.Screen("WhatsApp", listOf(el(1, "", 2000, editable = true, hint = "Message")), 1080, 2316)
+        val phone = Phone(mapOf("home" to whatsapp), "home")
+        val r = MissionRunner(phone, Desk()).run(Mission.parse("expect ChatGPT\ntype hello Codex"))
+        assertFalse(r.finished)
+        assertEquals("", phone.typed)
+        assertTrue(r.summary, r.summary.contains("WhatsApp is in front, not ChatGPT"))
+        for ((app, want) in listOf("ChatGPT" to "chatgpt", "com.openai.chatgpt" to "ChatGPT", "Samsung Notes" to "Notes", "My Files" to "my files")) {
+            assertTrue("$app / $want", MissionRunner.sameApp(app, want))
+        }
+        for ((app, want) in listOf("ChatGPT" to "Chat", "WhatsApp" to "ChatGPT", "" to "ChatGPT", "Notes" to "")) {
+            assertFalse("$app / $want", MissionRunner.sameApp(app, want))
+        }
+    }
+
+    @Test fun checkLooksOnceWithoutWaiting() = runBlocking {
+        val store = PhoneAgent.Screen("Play Store", listOf(el(1, "App installed", 300), el(2, "Open", 500)), 1080, 2316)
+        val phone = Phone(mapOf("home" to store), "home")
+        val io = Desk()
+        assertTrue(MissionRunner(phone, io).run(Mission.parse("check App installed\ncheck open")).finished)
+        val miss = MissionRunner(phone, io).run(Mission.parse("check Update"))
+        assertFalse(miss.finished)
+        assertTrue(miss.summary, miss.summary.contains("\"Update\" isn't on screen"))
+        assertEquals(0L, io.t) // never waited
+        assertTrue(phone.did.isEmpty())
+    }
 }

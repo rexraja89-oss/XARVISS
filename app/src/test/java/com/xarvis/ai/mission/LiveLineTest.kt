@@ -1,8 +1,10 @@
 package com.xarvis.ai.mission
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiveLineTest {
@@ -25,5 +27,12 @@ class LiveLineTest {
         assertNull(g.accept("""{"id":"a2","t":$now,"do":"read"}""", now + LiveLine.WINDOW_MS + 1)) // too old
         assertNull(g.accept("""{"id":"a3","t":$now,"do":""}""", now))
         assertEquals("read", g.accept("""{"id":"a4","t":$now,"do":"read","shots":false}""", now)!!.steps)
+    }
+
+    @Test fun leavesTheScreenOutWhenAsked() {
+        val g = LiveLine.Guard()
+        val now = 1_000_000_000L
+        assertTrue(g.accept("""{"id":"b1","t":$now,"do":"tap OK"}""", now)!!.screen) // older senders: as before
+        assertFalse(g.accept("""{"id":"b2","t":$now,"do":"tap OK","screen":false}""", now)!!.screen)
     }
 }

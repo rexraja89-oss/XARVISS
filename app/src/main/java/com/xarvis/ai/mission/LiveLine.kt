@@ -42,8 +42,12 @@ object LiveLine {
         String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
     }.getOrNull()
 
-    /** One command: an id for the answer, and mission steps (one a line, the mission language). */
-    data class Command(val id: String, val steps: String, val shots: Boolean)
+    /**
+     * One command: an id for the answer, and mission steps (one a line, the mission language). [screen] false: the
+     * answer leaves out the screen listing after the steps, and the phone doesn't even read it (Codex found that
+     * live.py's --no-screen only hid it on Claude's side; Rex approved fixing it on 20 Dec 2026).
+     */
+    data class Command(val id: String, val steps: String, val shots: Boolean, val screen: Boolean = true)
 
     /** Takes each command once, only when it's fresh. */
     class Guard {
@@ -60,7 +64,7 @@ object LiveLine {
             if (kotlin.math.abs(now - t) > WINDOW_MS) return null
             if (seen.containsKey(id)) return null
             seen[id] = now
-            return Command(id, steps, o.optBoolean("shots", true))
+            return Command(id, steps, o.optBoolean("shots", true), o.optBoolean("screen", true))
         }
     }
 }

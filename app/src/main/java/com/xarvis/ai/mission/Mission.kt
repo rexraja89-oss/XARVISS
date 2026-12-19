@@ -25,7 +25,7 @@ package com.xarvis.ai.mission
  * swipe 0.8 0.3 0.2 0.3                      (from x y to x y, as parts of the screen or %)
  * upload recording | video | picture [N]     (the phone's newest one, or the Nth newest → this repo's "media" release)
  * back | home | recents | notifications | quick
- * wait 5                                      (seconds)
+ * wait 5                                      (seconds, at most 300: "wait 1500" isn't 1.5 s, so it's refused)
  * wait for Connected 30                       (until it's on screen, at most 30 s; 15 by default)
  * look Galaxy AI page                         (screenshot + screen text into the report)
  * read                                        (screen layout only: every label with its x%,y% spot)
@@ -33,6 +33,11 @@ package com.xarvis.ai.mission
  * note any words                              (a line in the report)
  * url https://example.com                     (opens it in the browser)
  * crashes                                     (XARVIS's own saved crash reports)
+ * state                                       (the phone's condition without its screen: app in front, lock, battery,
+ *                                              heat, network, Hands, version, who is driving; quiet)
+ * expect ChatGPT                              (stops here unless that app is in front, so nothing lands in another app)
+ * check App installed                         (fails unless that label is on screen now: one look, no waiting)
+ * release                                     (this line is done: the other assistant may drive at once; quiet)
  * unlink benco                                (forgets a linked phone by name; no screen needed)
  * keep ably                                   (saves the API key shown on screen inside XARVIS; never reported)
  * FINALLY:                                    (the steps after it always run, even when a step before failed —
@@ -43,10 +48,31 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX, STATE, EXPECT, CHECK, RELEASE }
 
     companion object {
         const val MAX_STEPS = 80
+        /** The longest `wait` / `wait for`, in seconds. */
+        const val MAX_WAIT_S = 300
+
+        /**
+         * Why a `wait` is too long to run, or null. Waits are seconds; one over [MAX_WAIT_S] used to shrink to 300
+         * without a word, and "wait 1500" (meant as 1.5 s) held Codex for five minutes (19 Dec 2026). Rex approved
+         * catching such mistakes before they run (20 Dec 2026), so the whole command isn't started.
+         */
+        fun tooLong(line: String): String? {
+            val m = LONG_WAIT.find(line.trim()) ?: return null
+            val n = m.groupValues[1].ifEmpty { m.groupValues[2] }.toLongOrNull()
+            if (n != null && n <= MAX_WAIT_S) return null
+            val long = when {
+                n == null -> "far too long"
+                n >= 3600 -> "$n s would be ${n / 3600} h ${n % 3600 / 60} min"
+                else -> "$n s would be ${n / 60} min ${n % 60} s"
+            }
+            return "waits are in seconds, at most $MAX_WAIT_S ($long); wait in parts, or between commands"
+        }
+        // "wait N", or "wait for Label N" where N is 1 to 3 digits, as [step] reads them ("wait for Room 1001" is a label).
+        private val LONG_WAIT = Regex("""^(?:if\s+.+?:\s+)?(?:try\s+)?wait\s+(?:(\d+)|for\s+.+?\s+(\d{1,3}))\s*s?$""", RegexOption.IGNORE_CASE)
 
         /** "owner/name" → (owner, name); null if it isn't that shape. */
         fun split(full: String): Pair<String, String>? {
@@ -71,6 +97,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 header(line, "MISSION")?.let { title = it; return@forEachIndexed }
                 header(line, "PHONE")?.let { phone = it; return@forEachIndexed }
                 if (header(line, "FINALLY") == "") { always = true; return@forEachIndexed }
+                tooLong(line)?.let { problems += "line ${i + 1}: \"$line\" — $it"; return@forEachIndexed }
                 val step = step(i + 1, line)
                 if (step == null) problems += "line ${i + 1}: I don't understand \"$line\"" else steps += if (always) step.copy(always = true) else step
             }
@@ -181,6 +208,11 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                     "on", "off" -> s(Kind.CODEX, rest.lowercase())
                     else -> null
                 }
+                // Claude's and Codex's checks, approved by Rex on 20 Dec 2026 ("Yes approve 1 to 4").
+                "state" -> if (rest.isBlank()) s(Kind.STATE) else null
+                "expect" -> unquote(rest).takeIf { it.isNotBlank() }?.let { s(Kind.EXPECT, it) }
+                "check" -> unquote(rest).takeIf { it.isNotBlank() }?.let { s(Kind.CHECK, it) }
+                "release" -> if (rest.isBlank()) s(Kind.RELEASE) else null
                 else -> null
             }
         }

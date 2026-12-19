@@ -54,6 +54,8 @@ object MissionBridge {
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = Mutex()
+    /** One assistant drives this phone at a time, Claude or Codex (Rex, 20 Dec 2026). */
+    internal val drive = DriveLock()
     private val checking = Mutex()
     private var loop: Job? = null
 
@@ -204,14 +206,23 @@ object MissionBridge {
         lastMission = System.currentTimeMillis()
         val runningSha = runCatching { gh.put("reports/$id/report.md", "# Mission $id: ${mission.title}\n\n⏳ Running on $phone since $at…\n".toByteArray(), "Mission $id: started", fresh = true) }.getOrNull()
 
-        val report = prepare(c)?.let { why ->
+        // A mission is Claude driving too: it doesn't run over Codex's turn (20 Dec 2026). One that doesn't need the
+        // screen (state, note, crashes…) needs neither Hands nor an unlocked phone, and doesn't wake the screen.
+        val screenFree = MissionRunner.screenFree(mission)
+        val report = (if (screenFree) null else (prepare(c) ?: drive.take("Claude", System.currentTimeMillis())))?.let { why ->
             MissionRunner.Report(mission, false, why, listOf("⏸ $why"), emptyList(), 0)
         } ?: run {
-            val wake = wakeScreen(c)
+            val wake = if (screenFree) null else wakeScreen(c)
+            val base = io(c, gh, id) { line -> notify(c, "🛠 Claude's mission: ${mission.title}", line) }
+            val io = object : MissionRunner.Io by base {
+                override suspend fun state(app: String) = stateText(c, "Claude", id, app)
+                override suspend fun release() = if (drive.release("Claude")) "the phone is free: the other assistant may drive it now" else "Claude wasn't holding the phone"
+            }
             try {
-                MissionRunner(LocalPhone(c, phone, MAX_ELEMENTS), io(c, gh, id) { line -> notify(c, "🛠 Claude's mission: ${mission.title}", line) }).run(mission)
+                MissionRunner(LocalPhone(c, phone, MAX_ELEMENTS), io).run(mission)
             } finally {
                 runCatching { wake?.release() }
+                if (!screenFree) drive.keep("Claude", System.currentTimeMillis())
             }
         }
 
@@ -357,7 +368,7 @@ object MissionBridge {
     private suspend fun live(c: Context, sealed: ByteArray, reply: (ByteArray) -> Unit) {
         if (!on(c)) return
         runLive(
-            c, sealed, liveKey(c), guard, banner = "XARVIS", statusPrefix = "⚡ Live: ",
+            c, sealed, liveKey(c), guard, who = "Claude", banner = "XARVIS", statusPrefix = "⚡ Live: ",
             lineRepo = { liveGh ?: bridgeRepo(c) }, lineIo = { gh, id -> io(c, gh, id) {} },
             busy = { lastMission = System.currentTimeMillis() }, reply = reply,
         )
@@ -367,6 +378,9 @@ object MissionBridge {
      * One live command sealed with [key]: run its steps now and answer with the outcome and the screen after, sealed
      * with the same key. Claude's line and Codex's own ([CodexBridge], 18 Dec 2026) both come here and take turns
      * ([running]); [banner] is the name on the red banner, [lineRepo] the line's own private repo (downloads, uploads).
+     * [who] ("Claude" / "Codex") takes the phone for its line while its screen commands run ([drive], 20 Dec 2026);
+     * a command that doesn't need the screen ([MissionRunner.screenFree]) never waits for that, runs even while the
+     * phone is locked, and its answer carries no screen listing, nor does one that asked for none ([LiveLine.Command]).
      * Null when the command wasn't for this key, or was a copy or too old ([LiveLine.Guard]); else its summary.
      */
     internal suspend fun runLive(
@@ -374,6 +388,7 @@ object MissionBridge {
         sealed: ByteArray,
         key: ByteArray,
         guard: LiveLine.Guard,
+        who: String,
         banner: String,
         statusPrefix: String,
         lineRepo: () -> BridgeRepo?,
@@ -387,15 +402,29 @@ object MissionBridge {
         val answer = org.json.JSONObject().put("id", cmd.id).put("v", BuildConfig.VERSION_NAME)
         try {
             running.withLock {
-                val why = liveReady(c)
+                val mission = Mission.parse(cmd.steps)
+                val screenFree = MissionRunner.screenFree(mission)
+                val why = liveReady(c, screenFree) ?: if (screenFree) null else drive.take(who, System.currentTimeMillis())
                 if (why != null) {
                     answer.put("ok", false).put("summary", why)
                 } else {
-                    keepAwake(c)
+                    if (!screenFree) keepAwake(c)
                     val gh = lineRepo()
                     val phone = LocalPhone(c, phoneName(c), MAX_ELEMENTS, banner)
-                    val report = MissionRunner(phone, lineIo(gh, "live-${cmd.id}")).run(Mission.parse(cmd.steps))
-                    if (phone.stopped()) pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_STOP_MS
+                    val base = lineIo(gh, "live-${cmd.id}")
+                    val io = object : MissionRunner.Io by base {
+                        override suspend fun state(app: String) = stateText(c, who, cmd.id, app)
+                        override suspend fun release() =
+                            if (drive.release(who)) "the phone is free: the other assistant may drive it now"
+                            else "$who wasn't holding the phone (nothing to give back)"
+                    }
+                    val report = MissionRunner(phone, io).run(mission)
+                    if (phone.stopped()) {
+                        pausedUntil = System.currentTimeMillis() + PAUSE_AFTER_STOP_MS
+                        drive.clear()
+                    } else if (!screenFree) {
+                        drive.keep(who, System.currentTimeMillis())
+                    }
                     answer.put("ok", report.finished).put("summary", report.summary)
                         .put("lines", org.json.JSONArray(report.lines))
                     if (cmd.shots) {
@@ -403,7 +432,9 @@ object MissionBridge {
                         report.looks.forEach { l -> l.jpeg?.let { shots.put(android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) } }
                         if (shots.length() > 0) answer.put("shots", shots)
                     }
-                    answer.put("screen", runCatching { MissionRunner.layout(phone.screen()) }.getOrDefault("(couldn't read the screen)"))
+                    if (cmd.screen && !screenFree) {
+                        answer.put("screen", runCatching { MissionRunner.layout(phone.screen()) }.getOrDefault("(couldn't read the screen)"))
+                    }
                     _status.value = statusPrefix + report.summary
                 }
             }
@@ -424,9 +455,13 @@ object MissionBridge {
         return BridgeRepo(token, owner, name).also { liveGh = it }
     }
 
-    /** Null when a live command can run now; else why not (answered at once — Claude doesn't wait 10 minutes). */
-    private fun liveReady(c: Context): String? {
+    /**
+     * Null when a live command can run now; else why not (answered at once — Claude doesn't wait 10 minutes). Rex's
+     * STOP holds every command; one that doesn't need the screen ([screenFree]) runs whatever else is going on.
+     */
+    private fun liveReady(c: Context, screenFree: Boolean): String? {
         if (System.currentTimeMillis() < pausedUntil) return "Rex pressed STOP a moment ago: the live line is paused for a few minutes"
+        if (screenFree) return null
         if (HandsBridge.service == null && runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() == null) {
             return "XARVIS Hands is off on this phone"
         }
@@ -437,6 +472,55 @@ object MissionBridge {
         }
         return null
     }
+
+    /**
+     * `state` (Rex, 20 Dec 2026: "a quiet status check that shows battery, heat and version, and nothing from your
+     * screen"): which phone, its XARVIS, screen on/locked, the app in front (its name only), battery, heat, network,
+     * Hands, and who is driving; a line per thing.
+     */
+    private fun stateText(c: Context, who: String, id: String, app: String): String {
+        val now = System.currentTimeMillis()
+        val power = c.getSystemService(PowerManager::class.java)
+        val locked = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        val battery = c.getSystemService(android.os.BatteryManager::class.java)
+        val pct = battery?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+        val charging = battery?.isCharging == true
+        val heat = if (android.os.Build.VERSION.SDK_INT >= 29 && power != null) {
+            HEAT.getOrElse(power.currentThermalStatus) { "level ${power.currentThermalStatus}" }
+        } else "not reported"
+        val hands = when {
+            HandsBridge.service != null -> "on (built in)"
+            runCatching { com.xarvis.ai.hands.ExternalHands.get(c) }.getOrNull() != null -> "on (XARVIS Hands app)"
+            else -> "OFF (screen steps fail until it's on)"
+        }
+        val paused = if (now < pausedUntil) " · Rex pressed STOP: lines paused for ${(pausedUntil - now) / 1000} s more" else ""
+        return listOf(
+            "phone: ${phoneName(c)} (${BuildConfig.FLAVOR} build) · XARVIS ${BuildConfig.VERSION_NAME}",
+            "screen: ${if (power?.isInteractive == true) "on" else "off"}, ${if (locked) "locked" else "unlocked"} · in front: $app",
+            "battery: ${if (pct >= 0) "$pct %" else "unknown"}${if (charging) ", charging" else ", not charging"} · heat: $heat",
+            "network: ${network(c)}",
+            "XARVIS Hands: $hands",
+            "driving: ${drive.who(now)}$paused",
+            "asked by: $who (command $id)",
+        ).joinToString("\n")
+    }
+
+    /** "online over Wi-Fi" / "online over mobile data" / "offline", from Android's active network. */
+    private fun network(c: Context): String = runCatching {
+        val cm = c.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching "unknown"
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return@runCatching "offline"
+        val via = when {
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "a VPN"
+            else -> "another network"
+        }
+        val checked = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        "online over $via" + if (checked) "" else " (internet not confirmed)"
+    }.getOrDefault("unknown")
+
+    /** Android's thermal status names (PowerManager.THERMAL_STATUS_*), 0 to 6. */
+    private val HEAT = listOf("none", "light", "moderate", "severe", "critical", "emergency", "shutdown")
 
     /** Keeps the screen on for a few minutes after each live command, so the next one finds it awake. */
     @Suppress("DEPRECATION")
