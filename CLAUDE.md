@@ -14,6 +14,7 @@ Personal on-device AI assistant for Android, owned by Rex (developer credit: Saj
 - Never put personal data in this public repo. Commit messages: no model identifier; end with the session's Co-Authored-By / Claude-Session lines.
 - **XARVIS is never for sale** (16 Dec 2026): it is only for Rex and his loved ones; never suggest selling or publishing it.
 - **Lucky Ludo** (branch `ludo`): ads are fine in the Google Play version, never betting or real-money play (16 Dec 2026).
+- **Game assets** (19 Dec 2026): Rex asks for his game's assets one at a time: build and save each; when he says to hand them over to Codex, give Codex all of them. Where they're saved and the plan agreed with Codex: `game/README.md` in the bridge repo.
 - **Banking apps must keep working** (13 Dec 2026): no Shizuku, no Wireless/USB debugging on Rex's phones unless he decides it knowing banks may refuse to run. Never uninstall XARVIS; to undo work, release the old code as a new version.
 
 ## How a change ships
