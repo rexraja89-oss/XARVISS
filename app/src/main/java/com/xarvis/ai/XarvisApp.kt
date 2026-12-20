@@ -12,6 +12,9 @@ class XarvisApp : Application() {
         com.xarvis.ai.mission.CrashLog.install(this) // keep XARVIS's own crashes for Claude's missions
         // Android 15+: keep the plain screens clear of the status and navigation bars (the chat handles them itself).
         com.xarvis.ai.view.BarInsets.install(this, skip = setOf(MainActivity::class.java.name))
+        // A fresh XARVIS runs no command yet: clear a red "… is controlling this phone" banner the separate Hands app
+        // may still show because XARVIS restarted (an update) before it could hide it (G-Tab, 21 Dec 2026).
+        runCatching { com.xarvis.ai.hands.ExternalHands.get(this)?.controlBanner(null) {} }
         core // Start the link server and model load with the process, not the first screen.
         if (AlwaysOn.isEnabled(this)) XarvisService.start(this)
         com.xarvis.ai.brief.BriefingSchedule.schedule(this) // (re)arm the daily briefing alarm
