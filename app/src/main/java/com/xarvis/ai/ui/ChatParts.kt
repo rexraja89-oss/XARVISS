@@ -253,7 +253,7 @@ fun SettingsMenu(
                 Go("📞 Call forwarding ›", "Calls to this phone ring on your other number during the hours you choose.") {
                     context.startActivity(android.content.Intent(context, com.xarvis.ai.phone.CallForwardActivity::class.java))
                 }
-                Go("🛠 Claude's missions ›", "Claude sends this phone exact steps through your private GitHub repo; XARVIS does them and reports back.") {
+                Go("🛠 Claude & Codex ›", "See who is driving, check both connections and manage Claude's missions.") {
                     context.startActivity(android.content.Intent(context, com.xarvis.ai.mission.MissionActivity::class.java))
                 }
             }

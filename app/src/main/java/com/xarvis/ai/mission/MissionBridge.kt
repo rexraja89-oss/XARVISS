@@ -64,6 +64,8 @@ object MissionBridge {
 
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    internal val connected: Boolean get() = ably?.connected == true || ntfy?.connected == true
+
     fun on(c: Context) = prefs(c).getBoolean("on", false)
     fun repo(c: Context) = prefs(c).getString("repo", "") ?: ""
     fun setRepo(c: Context, full: String) = prefs(c).edit().putString("repo", full.trim()).remove("etag").putBoolean("announced", false).apply()
@@ -506,6 +508,15 @@ object MissionBridge {
     }
 
     /** "online over Wi-Fi" / "online over mobile data" / "offline", from Android's active network. */
+    internal fun dashboard(c: Context): AssistantDashboard {
+        val now = System.currentTimeMillis()
+        return AssistantDashboard(
+            drive.who(now), ((pausedUntil - now + 999) / 1000).coerceAtLeast(0L),
+            c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+            network(c),
+        )
+    }
+
     private fun network(c: Context): String = runCatching {
         val cm = c.getSystemService(android.net.ConnectivityManager::class.java) ?: return@runCatching "unknown"
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return@runCatching "offline"

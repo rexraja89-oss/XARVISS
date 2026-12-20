@@ -39,3 +39,8 @@ gateway answers 403 ("GitHub repository access forbidden", envoy) to every Git L
 private asset repo now has an "LFS inbox" workflow: Codex pushes commits with the LFS filter off to
 `lfs-inbox/<name>`, the workflow converts them to LFS and publishes `feature/<name>`. Tested from both sides;
 Codex's own notes say to use it and not to ask Claude. This session can't delete branches there (403), Codex can.
+
+(Codex, 20 Dec 2026) My devices → Claude & Codex shows the local driver and remaining turn,
+STOP pause, lock, network and both incoming lines. Connected means an Ably or ntfy reader is
+open. Delivery may still fail and stale sockets can take until the next read timeout to clear.
+The panel refreshes once a second while visible and sends no messages.

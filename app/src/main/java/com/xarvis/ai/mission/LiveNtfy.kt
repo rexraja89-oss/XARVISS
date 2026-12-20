@@ -25,6 +25,8 @@ class LiveNtfy(
     private val onCommand: suspend (ByteArray) -> Unit,
 ) {
     private var job: Job? = null
+    @Volatile private var readerJob: Job? = null
+    val connected: Boolean get() = readerJob?.isActive == true
 
     fun start(scope: CoroutineScope, stillWanted: () -> Boolean) {
         if (job?.isActive == true) return
@@ -32,11 +34,13 @@ class LiveNtfy(
             var backoff = 2_000L
             var since = "30s" // first connect: anything Claude sent in the last 30 s
             while (isActive && stillWanted()) {
+                val reader = coroutineContext[Job]
                 try {
                     val conn = URL("$BASE/$inTopic/json?since=$since").openConnection() as HttpURLConnection
                     conn.connectTimeout = 15_000
                     conn.readTimeout = 120_000 // ntfy sends a keepalive every ~45 s
                     conn.inputStream.bufferedReader().use { r ->
+                        readerJob = reader
                         backoff = 2_000L
                         while (isActive && stillWanted()) {
                             val line = r.readLine() ?: break
@@ -49,6 +53,8 @@ class LiveNtfy(
                     }
                 } catch (e: Exception) {
                     if (!isActive) break
+                } finally {
+                    if (readerJob === reader) readerJob = null
                 }
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)
