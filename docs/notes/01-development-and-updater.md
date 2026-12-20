@@ -9,3 +9,11 @@
 - `./gradlew assembleDebug` needs an Android SDK with platform 37; if the environment has none, rely on CI.
 
 - **"update my G-tab" from the S22 (6 Dec 2026, v1.0.456):** works with the G-Tab locked — the S22's chat shows "⬆ Updating… / ✅ XARVIS Remote / ↻ Back on v… / 🏁 All done". Before v1.0.456 the hyphen in "G-tab" kept `UpdateCommands` from matching and the brain answered instead. Live-line way: S22 → `open XARVIS`, `tapxy 50% 89%`, `type update my G-tab`, `enter`.
+
+**Releases from Codex's workflow get no patches (20 Dec 2026):** v1.0.493 was built by "Build XARVIS APK" started
+(workflow_dispatch) from "Codex changes go out"; "Make update patches" did not follow, so the release had no
+patches.json. Fixed by hand: `gh api -X POST repos/rexraja89-oss/XARVISS/actions/workflows/patches.yml/dispatches
+-f ref=main -f inputs[tag]=v1.0.<n>` (~5 min). After any release, check patches.json is there before updating
+the phones. The S22 update then went through its own XARVIS Updater (0.22 MB) and the G-Tab's through "update my
+G-Tab" typed in the S22's XARVIS chat (0.17 MB); its "finish the rest" step hit a DNS blip, harmless when
+Remote/Updater/Ears are unchanged (same `src` in patches.json).
