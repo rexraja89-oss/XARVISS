@@ -114,7 +114,7 @@ object ScreenVideo {
     }
 
     /** Start mirroring the screen into a new encoder, at most [maxSide] px on its long side; null without permission. */
-    fun start(context: Context, maxSide: Int, bitrate: Int): Session? {
+    fun start(context: Context, maxSide: Int, bitrate: Int, fps: Int = 60): Session? {
         val p = projection ?: return null
         val (w, h) = realSize(context)
         val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
@@ -123,7 +123,9 @@ object ScreenVideo {
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, vw, vh).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            // The screen mirror follows the screen (120 Hz on the S22): cap what the encoder takes (BitrateControl.fpsFor).
+            if (android.os.Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
             // A full picture every 10 s, not 3: on 4G each one is a burst that stalls the stream (the viewer asks
             // for one itself when it starts or falls behind).
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)

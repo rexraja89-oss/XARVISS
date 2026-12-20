@@ -183,7 +183,7 @@ object ScreenHost {
         val capBps = kbps * 1000
         val sharp = com.xarvis.ai.hands.StillSharpen()
         val video = withContext(Dispatchers.Main) {
-            ScreenVideo.start(context, maxSide, rate.current)
+            ScreenVideo.start(context, maxSide, rate.current, BitrateControl.fpsFor(req.optString("route")))
         }
         videoW = video?.width ?: 0
         videoH = video?.height ?: 0

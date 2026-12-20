@@ -48,7 +48,10 @@ class BitrateControlTest {
 
     @Test fun startsLowerAwayFromHome() {
         assertEquals(4_000_000, BitrateControl.startFor("wifi", 4_000_000))
-        assertEquals(2_000_000, BitrateControl.startFor("direct", 4_000_000))
+        assertEquals(3_000_000, BitrateControl.startFor("direct", 4_000_000))
+        assertEquals(60, BitrateControl.fpsFor("wifi"))
+        assertEquals(30, BitrateControl.fpsFor("direct"))
+        assertEquals(30, BitrateControl.fpsFor("relay"))
         assertTrue(BitrateControl.startFor("relay", 500_000) <= 500_000)
     }
 

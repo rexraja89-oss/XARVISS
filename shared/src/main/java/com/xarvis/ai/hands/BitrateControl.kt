@@ -68,6 +68,14 @@ class BitrateControl(private val max: Int, min: Int = MIN_BPS, start: Int = max)
         fun minFor(route: String): Int = if (route == "relay") RELAY_MIN_BPS else MIN_BPS
         const val RELAY_MIN_BPS = 150_000
 
-        fun startFor(route: String, max: Int): Int = if (route == "wifi" || route == "tailscale") max else minOf(max, 2_000_000)
+        fun startFor(route: String, max: Int): Int = if (route == "wifi" || route == "tailscale") max else minOf(max, 3_000_000)
+
+        /**
+         * Most pictures a second the encoder may make (Rex, 21 Dec 2026: "122 fps · 81 ms delay · Direct" but a blocky
+         * picture). The S22's screen runs at 120 Hz, so its screen mirror made ~120 frames a second and each got half
+         * the bits of the 60 the encoder was planned for; on 5G the bit rate also falls, so every frame was mush.
+         * Away from home 30 a second is smooth enough to control a phone and each picture gets 4x the bits of 120.
+         */
+        fun fpsFor(route: String): Int = if (route == "wifi" || route == "tailscale") 60 else 30
     }
 }

@@ -151,7 +151,7 @@ object RemoteHost {
         val rate = BitrateControl(max = kbps * 1000, min = BitrateControl.minFor(req.optString("route")), start = BitrateControl.startFor(req.optString("route"), kbps * 1000))
         val capBps = kbps * 1000
         val sharp = com.xarvis.ai.hands.StillSharpen()
-        val enc = projection?.let { p -> withContext(Dispatchers.Main) { startEncoder(context, p, w, h, maxSide, rate.current) } }
+        val enc = projection?.let { p -> withContext(Dispatchers.Main) { startEncoder(context, p, w, h, maxSide, rate.current, BitrateControl.fpsFor(req.optString("route"))) } }
         accept(
             JSONObject().put("ok", true).put("mode", if (enc != null) "video" else "jpeg")
                 .put("w", w).put("h", h).put("vw", enc?.width ?: 0).put("vh", enc?.height ?: 0)
@@ -435,14 +435,16 @@ object RemoteHost {
         }
     }
 
-    private fun startEncoder(context: Context, p: MediaProjection, w: Int, h: Int, maxSide: Int, bitrate: Int): Encoder? {
+    private fun startEncoder(context: Context, p: MediaProjection, w: Int, h: Int, maxSide: Int, bitrate: Int, fps: Int = 60): Encoder? {
         val scale = minOf(1f, maxSide.toFloat() / maxOf(w, h))
         val vw = ((w * scale).toInt() / 16).coerceAtLeast(1) * 16
         val vh = ((h * scale).toInt() / 16).coerceAtLeast(1) * 16
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, vw, vh).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+            // The screen mirror follows the screen (120 Hz on the S22): cap what the encoder takes (BitrateControl.fpsFor).
+            if (android.os.Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
             // A full picture every 10 s (the viewer asks for one when it starts or falls behind).
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
             // A still screen makes no new frames: repeat the last one now and then so the stream keeps flowing.
