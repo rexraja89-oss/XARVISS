@@ -24,3 +24,7 @@ payout and approval steps a person must do.
 - Listing needs: privacy policy page, 512×512 icon, 1024×500 feature graphic, 2+ screenshots, content rating,
   target audience (13+ keeps it out of the Families programme), data safety form, ads declaration.
 - Ads: a free AdMob account; AdMob pays out after US$100 of earnings.
+
+**Payments profile waits for India (20 Dec 2026, Rex: "I will do it in India. Remind me then"):** the Play Console
+payments profile stays open until Rex is in India; remind him then (when he says he's there, or on the date he gives).
+Everything after it (store page, screenshots, test track for Lucky Ludo) is Claude's.
