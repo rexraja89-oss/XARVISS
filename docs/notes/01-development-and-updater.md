@@ -13,7 +13,11 @@
 **Releases from Codex's workflow get no patches (20 Dec 2026):** v1.0.493 was built by "Build XARVIS APK" started
 (workflow_dispatch) from "Codex changes go out"; "Make update patches" did not follow, so the release had no
 patches.json. Fixed by hand: `gh api -X POST repos/rexraja89-oss/XARVISS/actions/workflows/patches.yml/dispatches
--f ref=main -f inputs[tag]=v1.0.<n>` (~5 min). After any release, check patches.json is there before updating
-the phones. The S22 update then went through its own XARVIS Updater (0.22 MB) and the G-Tab's through "update my
+-f ref=main -f inputs[tag]=v1.0.<n>` (~5 min). Cause: a run started with the workflow's own token (Codex's merge
+starts the build that way) fires no `workflow_run` when it ends. **Fixed for good (20 Dec 2026, Rex: "go ahead with
+the update fix"):** build.yml's step "Start Make update patches" dispatches patches.yml with the tag when
+`github.actor == 'github-actions[bot]'` (job permission `actions: write`); builds pushed or started by a person
+still start it through `workflow_run` (so never two runs). Not yet seen on a Codex release: check at the next one.
+After any release, check patches.json is there before updating the phones. The S22 update then went through its own XARVIS Updater (0.22 MB) and the G-Tab's through "update my
 G-Tab" typed in the S22's XARVIS chat (0.17 MB); its "finish the rest" step hit a DNS blip, harmless when
 Remote/Updater/Ears are unchanged (same `src` in patches.json).
