@@ -25,12 +25,15 @@ class LiveAbly(
     private val onCommand: suspend (ByteArray) -> Unit,
 ) {
     private var job: Job? = null
+    @Volatile private var readerJob: Job? = null
+    val connected: Boolean get() = readerJob?.isActive == true
 
     fun start(scope: CoroutineScope, stillWanted: () -> Boolean) {
         if (job?.isActive == true) return
         job = scope.launch {
             var backoff = 2_000L
             while (isActive && stillWanted()) {
+                val reader = coroutineContext[Job]
                 try {
                     val url = "$REALTIME/sse?v=1.2&channels=${enc(inChannel)}&clientId=$CLIENT&key=${enc(key)}"
                     val conn = URL(url).openConnection() as HttpURLConnection
@@ -38,6 +41,7 @@ class LiveAbly(
                     conn.readTimeout = 120_000 // Ably sends a heartbeat every ~15 s
                     conn.setRequestProperty("Accept", "text/event-stream")
                     conn.inputStream.bufferedReader().use { r ->
+                        readerJob = reader
                         backoff = 2_000L
                         while (isActive && stillWanted()) {
                             val line = r.readLine() ?: break
@@ -49,6 +53,8 @@ class LiveAbly(
                     }
                 } catch (e: Exception) {
                     if (!isActive) break
+                } finally {
+                    if (readerJob === reader) readerJob = null
                 }
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(60_000L)

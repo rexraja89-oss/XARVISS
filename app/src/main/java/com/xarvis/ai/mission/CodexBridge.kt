@@ -46,6 +46,8 @@ object CodexBridge {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status
 
+    internal val connected: Boolean get() = ably?.connected == true || ntfy?.connected == true
+
     fun on(c: Context) = prefs(c).getBoolean("on", false)
 
     /** Codex's private repo (owner/name): the one Rex saved, else <owner of Claude's bridge repo>/xarvis-codex. */

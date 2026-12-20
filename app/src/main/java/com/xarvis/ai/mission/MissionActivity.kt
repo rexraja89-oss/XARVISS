@@ -19,11 +19,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** ☰ → 📱 My devices → 🛠 Claude's missions: connect the private bridge repo, switch missions on, see what ran. */
 class MissionActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var dashboard: TextView
+    private var refresh: Job? = null
     private lateinit var state: TextView
     private lateinit var history: TextView
     private lateinit var repoBox: EditText
@@ -42,7 +46,14 @@ class MissionActivity : Activity() {
         val core = (application as XarvisApp).core
         val pad = dp(16)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
-        root.addView(text("🛠 Claude's missions", 24f, bold = true))
+        root.addView(text("Claude & Codex", 24f, bold = true))
+        dashboard = text("", 16f, Color.WHITE).apply {
+            setBackgroundColor(Color.rgb(19, 48, 63))
+            setPadding(pad, pad, pad, pad)
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+        root.addView(dashboard)
+        root.addView(text("Claude's missions", 18f, bold = true).apply { setPadding(0, pad, 0, 0) })
         root.addView(
             text(
                 "Claude (the AI that builds XARVIS) can send this phone a list of exact steps — open Settings, tap this, " +
@@ -200,6 +211,27 @@ class MissionActivity : Activity() {
     private fun checkNow() {
         state.text = "Checking…"
         MissionBridge.checkInBackground(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        refresh = scope.launch {
+            val phone = this@MissionActivity
+            while (true) {
+                val info = MissionBridge.dashboard(phone)
+                val claude = info.line(MissionBridge.on(phone), MissionBridge.connected)
+                val codex = info.line(CodexBridge.on(phone), CodexBridge.connected)
+                val summary = "${info.heading}\nClaude  ·  $claude\nCodex  ·  $codex\nNetwork  ·  ${info.network}"
+                if (dashboard.text.toString() != summary) dashboard.text = summary
+                delay(1000)
+            }
+        }
+    }
+
+    override fun onStop() {
+        refresh?.cancel()
+        refresh = null
+        super.onStop()
     }
 
     override fun onDestroy() {
