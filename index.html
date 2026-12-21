@@ -74,8 +74,12 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 @keyframes jump{50%{transform:translateY(-.3px)}}
 .tk.can .ring{opacity:1;animation:pulse .9s ease-in-out infinite}
 @keyframes pulse{50%{stroke-width:.2;stroke:#24170e}}
-.base.on{animation:glow 1.2s ease-in-out infinite}
-@keyframes glow{50%{opacity:.55}}
+.base.on{animation:blink .6s ease-in-out infinite}
+@keyframes blink{50%{filter:brightness(.62)}}
+.pinbox::before{content:"";position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.pad.on .pinbox::before{animation:pinBlink .6s ease-in-out infinite}
+@keyframes pinBlink{50%{opacity:.38}}
+.pinbox svg{position:relative}
 .over{position:fixed;inset:0;background:rgba(20,10,3,.72);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
 .card{background:var(--paper);color:var(--ink);border-radius:22px;padding:22px;width:min(100%,400px);box-shadow:0 18px 40px rgba(0,0,0,.5)}
 .card h2{margin:0 0 4px;font:800 30px/1.05 'Baloo 2',sans-serif}
@@ -90,7 +94,7 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .card .go{width:100%;background:#3b220f;color:#ffe7b8;box-shadow:0 3px 0 #1d1007}
 ol.rank{margin:0 0 16px;padding-left:1.3em;font-weight:800;font-size:18px}
 details{font-size:13px;color:#6b5240;margin-top:12px}
-@media(prefers-reduced-motion:reduce){.dice.ready,.tk.can .ring,.base.on{animation:none}.tk{transition:none}}
+@media(prefers-reduced-motion:reduce){.dice.ready,.tk.can .ring,.base.on,.pad.on .pinbox::before{animation:none}.tk{transition:none}}
 
 #splash{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 42%,#7a4a22 0%,#3a200d 70%);transition:opacity .6s ease;cursor:pointer}
 #splash.out{opacity:0;pointer-events:none}
