@@ -13,12 +13,12 @@ body{margin:0}
    COLOUR walnut table, white board, the four classic Ludo colours at full strength
    TYPE Baloo 2 for the title and dice tray, Nunito for messages
    LAYOUT one screen: title bar, Red and Green dice above the board, the board, Blue and Yellow dice below, one message line */
-:root{--bw:min(calc(100vw - 14px),680px,calc(100svh - 255px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#ea1d24;--green:#00a24a;--yellow:#ffdf19;--blue:#1071ad;--redD:#911216;--greenD:#00642e;--yellowD:#9e8a10;--blueD:#0a466b}
+:root{--bw:min(calc(100vw - 10px),680px,calc(100svh - 255px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#ea1d24;--green:#00a24a;--yellow:#ffdf19;--blue:#1071ad;--redD:#911216;--greenD:#00642e;--yellowD:#9e8a10;--blueD:#0a466b}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
 body{margin:0;background:var(--table);background-image:repeating-linear-gradient(92deg,rgba(0,0,0,.06) 0 3px,transparent 3px 11px),repeating-linear-gradient(88deg,rgba(255,255,255,.035) 0 2px,transparent 2px 23px);color:var(--paper);font:16px/1.45 Nunito,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.app{height:100%;display:flex;flex-direction:column;padding-top:max(10px,env(safe-area-inset-top,0px));padding-bottom:max(10px,env(safe-area-inset-bottom,0px));padding-left:max(7px,env(safe-area-inset-left,0px));padding-right:max(7px,env(safe-area-inset-right,0px));gap:10px}
+.app{height:100%;display:flex;flex-direction:column;padding-top:max(10px,env(safe-area-inset-top,0px));padding-bottom:max(10px,env(safe-area-inset-bottom,0px));padding-left:max(5px,env(safe-area-inset-left,0px));padding-right:max(5px,env(safe-area-inset-right,0px));gap:10px}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ffe7b8;text-shadow:0 2px 0 #2c170a}
 .btn{font:800 15px Nunito,sans-serif;border:0;border-radius:12px;padding:10px 16px;min-height:44px;background:#ffe7b8;color:#3b220f;box-shadow:0 3px 0 #2c170a;cursor:pointer}
