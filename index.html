@@ -25,7 +25,7 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #2c170a}
 .main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:0}
 .boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
-#board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
+#board{overflow:visible;width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
 .pads{width:max(240px,var(--bw));box-sizing:border-box;padding:0 calc(max(240px,var(--bw))*.064);display:flex;justify-content:space-between;gap:10px}
 .pad{zoom:var(--pz,1);display:grid;grid-template-columns:auto auto;grid-template-areas:'frame arrow' 'name name';justify-content:start;align-items:center;column-gap:6px;row-gap:3px}
 .pad.r{grid-template-areas:'arrow frame' 'name name';justify-content:end}
