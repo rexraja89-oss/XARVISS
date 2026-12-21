@@ -26,8 +26,8 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:0}
 .boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
 #board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
-.pads{width:max(240px,var(--bw));display:flex;justify-content:space-between;gap:10px}
-.pad{display:grid;grid-template-columns:auto auto;grid-template-areas:'frame arrow' 'name name';justify-content:start;align-items:center;column-gap:6px;row-gap:3px}
+.pads{width:max(240px,var(--bw));box-sizing:border-box;padding:0 calc(max(240px,var(--bw))*.064);display:flex;justify-content:space-between;gap:10px}
+.pad{zoom:var(--pz,1);display:grid;grid-template-columns:auto auto;grid-template-areas:'frame arrow' 'name name';justify-content:start;align-items:center;column-gap:6px;row-gap:3px}
 .pad.r{grid-template-areas:'arrow frame' 'name name';justify-content:end}
 .pad .frame{grid-area:frame;position:relative;width:128px;height:72px;filter:drop-shadow(0 4px 6px rgba(0,0,0,.4));transition:filter .2s}
 .fsh{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -450,4 +450,5 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 
 
 <script>(()=>{const b=document.getElementById('menuBtn'),m=document.getElementById('menu');const set=o=>{m.hidden=!o;b.setAttribute('aria-expanded',o)};b.addEventListener('click',e=>{e.stopPropagation();set(m.hidden)});document.getElementById('newBtn').addEventListener('click',()=>set(false));document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))set(false)})})();</script>
+<script>(function(){var b=document.getElementById('board');function f(){var w=b.getBoundingClientRect().width;if(w)document.documentElement.style.setProperty('--pz',(w*.3/128).toFixed(3))}f();addEventListener('resize',f);if(window.ResizeObserver)new ResizeObserver(f).observe(b)})();</script>
 </body></html>
