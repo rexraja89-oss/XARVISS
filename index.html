@@ -399,8 +399,9 @@ document.addEventListener('pointerdown',e=>{
   if(t.n>=2)code[c]=Math.min(t.n,6);
 });
 // Rex, 21 Dec 2026: draw a circle with a finger inside the box of the player whose turn it is, before touching the
-// dice, and that throw is a 1. Nothing shows. A loop counts when it goes most of the way round (about 290 degrees or more)
-// and is at least about a square across.
+// dice, and that throw is a 1. Nothing shows. Any rough loop counts, and so does circling round and round with one finger
+// (Rex: "even a rough circle or a continuous rough circling"): it counts when the finger turns about 250 degrees or more,
+// measured round the drawing's middle or by the way the line bends, and the drawing is more than a tiny scribble.
 let ring=null;
 const boardPt=e=>{const svg=$('board'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=svg.getScreenCTM();return m?pt.matrixTransform(m.inverse()):null};
 $('board').addEventListener('pointerdown',e=>{ring=null;if(!S||S.over||busy||pick.length)return;
@@ -408,12 +409,17 @@ $('board').addEventListener('pointerdown',e=>{ring=null;if(!S||S.over||busy||pic
   if(q.x>=co&&q.x<co+6&&q.y>=r&&q.y<r+6)ring={c,pts:[[q.x,q.y]],id:e.pointerId};});
 document.addEventListener('pointermove',e=>{if(!ring||e.pointerId!==ring.id)return;const q=boardPt(e);if(q)ring.pts.push([q.x,q.y])});
 document.addEventListener('pointerup',e=>{if(!ring||e.pointerId!==ring.id)return;const {c,pts}=ring;ring=null;
-  if(pts.length<8||c!==cur())return;
+  if(pts.length<6||c!==cur())return;
   const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cy=pts.reduce((a,p)=>a+p[1],0)/pts.length;
   let turn=0,rad=0;for(let k=0;k<pts.length;k++){const [x,y]=pts[k];rad+=Math.hypot(x-cx,y-cy);
     if(k){const [px,py]=pts[k-1];let d=Math.atan2(y-cy,x-cx)-Math.atan2(py-cy,px-cx);if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d}}
   rad/=pts.length;
-  if(Math.abs(turn)>=1.6*Math.PI&&rad>=.45){code[c]=1;if(taps[c])taps[c].n=0}
+  // how far the line itself bends (works for wobbly, egg-shaped or drifting loops); tiny jitters are skipped
+  let bend=0,prev=null,last=pts[0];
+  for(let k=1;k<pts.length;k++){const [x,y]=pts[k];if(Math.hypot(x-last[0],y-last[1])<.12)continue;
+    const a=Math.atan2(y-last[1],x-last[0]);if(prev!=null){let d=a-prev;if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;bend+=d}prev=a;last=pts[k]}
+  const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),size=Math.max(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys));
+  if((Math.abs(turn)>=1.4*Math.PI||Math.abs(bend)>=1.4*Math.PI)&&rad>=.25&&size>=.6){code[c]=1;if(taps[c])taps[c].n=0}
 });
 function move(c,i,v){
   busy=true;pick=[];
