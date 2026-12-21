@@ -200,7 +200,6 @@ function drawBoard(){
   // Safe squares: a plain outline star that reaches the square's edges (Rex's sample), on every safe square.
   const ostar=(x,y)=>{const R=.5,cy=y+.055;let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?R*.4:R;d+=(i?'L':'M')+(x+rr*Math.cos(a)).toFixed(3)+' '+(cy+rr*Math.sin(a)).toFixed(3)}return `<path d="${d}Z" fill="none" stroke="#2a2a2a" stroke-width=".045" stroke-linejoin="miter"/>`};
   [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=ostar(c+.5,r+.5)});
-  START.forEach(i=>{const [r,c]=TRACK[i];s+=ostar(c+.5,r+.5)});
   // A small arrow in each colour's own colour on the square where its tokens turn into the home path.
   COL.forEach((c,i)=>{const [r0,c0]=homeCell(i,0),[r1,c1]=homeCell(i,1),dx=c1-c0,dy=r1-r0,x=c0+.5,y=r0+.5,L=.32,h=.15,px=-dy,py=dx;
     const tx=x+dx*L,ty=y+dy*L;
