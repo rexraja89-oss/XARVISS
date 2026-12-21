@@ -187,16 +187,23 @@ function drawBoard(){
   COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${PATHC[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
   $('static').innerHTML=s;
   let t='';
-  // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
+  // Map-pin tokens (Rex's design): glossy white pin, dark right edge, a dark ring round a circle
+  // in the player's main colour, shaded dark on the left to bright on the right. Tip on the square.
   const LIGHT={red:'#f48e92',green:'#80d0a4',yellow:'#ffef8c',blue:'#88b8d6'};
-  t+='<defs>'+COL.map(c=>`<radialGradient id="hd-${c}" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="${LIGHT[c]}"/><stop offset=".6" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></radialGradient>`+
-    `<linearGradient id="bd-${c}" x1="0" x2="1"><stop offset="0" stop-color="${LIGHT[c]}"/><stop offset=".35" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></linearGradient>`).join('')+'</defs>';
+  const PIN='M0 .34 L-.29 -.1 A.34 .34 0 1 1 .29 -.1 Z';
+  t+='<defs><linearGradient id="pinW" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eceef3"/><stop offset="1" stop-color="#c9ccd6"/></linearGradient>'+
+     '<linearGradient id="pinE" x1="0" x2="1"><stop offset="0" stop-color="#8d8f95"/><stop offset="1" stop-color="#2b2a2c"/></linearGradient>'+
+     COL.map(c=>`<linearGradient id="pc-${c}" x1="0" x2="1"><stop offset="0" stop-color="${DARK[c]}"/><stop offset=".55" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${HEX[c]}"/></linearGradient>`).join('')+'</defs>';
   COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".75" fill="transparent"/>`+
-    `<ellipse cy=".3" rx=".36" ry=".12" fill="rgba(0,0,0,.3)"/><ellipse class="ring" cy=".22" rx=".44" ry=".17"/>`+
-    `<g transform="scale(1.15)"><g class="pawn"><ellipse cy=".22" rx=".33" ry=".12" fill="${DARK[c]}"/><ellipse cy=".17" rx=".33" ry=".12" fill="url(#bd-${c})"/>`+
-    `<path d="M-.27 .17 Q-.2 -.04 -.09 -.12 L.09 -.12 Q.2 -.04 .27 .17 Q0 .27 -.27 .17Z" fill="url(#bd-${c})"/>`+
-    `<ellipse cy="-.12" rx=".15" ry=".055" fill="${DARK[c]}"/><circle cy="-.3" r=".19" fill="url(#hd-${c})"/>`+
-    `<ellipse cx="-.07" cy="-.37" rx=".06" ry=".04" fill="#fff" opacity=".85"/></g></g></g>`});
+    `<ellipse cy=".32" rx=".26" ry=".08" fill="rgba(0,0,0,.35)"/><ellipse class="ring" cy=".3" rx=".42" ry=".15"/>`+
+    `<g class="pawn"><g transform="translate(0 -.12) scale(1.3)">`+
+    `<path d="${PIN}" fill="url(#pinE)" transform="translate(.045 .015)"/>`+
+    `<path d="${PIN}" fill="url(#pinW)" stroke="#8b8f98" stroke-width=".018"/>`+
+    `<path d="M-.3 -.18 A.31 .31 0 0 1 -.02 -.585" fill="none" stroke="#fff" stroke-width=".03" stroke-linecap="round" opacity=".9"/>`+
+    `<circle cy="-.277" r=".25" fill="#a7abb3"/><circle cy="-.277" r=".235" fill="#08202f"/>`+
+    `<circle cx=".012" cy="-.277" r=".205" fill="url(#pc-${c})"/>`+
+    `<path d="M-.14 -.39 A.17 .17 0 0 1 .06 -.45" fill="none" stroke="${LIGHT[c]}" stroke-width=".03" stroke-linecap="round" opacity=".8"/>`+
+    `</g></g></g>`});
   $('tokens').innerHTML=t;
 }
 
