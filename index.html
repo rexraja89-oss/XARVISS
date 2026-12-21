@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b2a48"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0d2f55"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
 <title>King Ludo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -455,5 +455,4 @@ window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.ho
 
 <script>(()=>{const b=document.getElementById('menuBtn'),m=document.getElementById('menu');const set=o=>{m.hidden=!o;b.setAttribute('aria-expanded',o)};b.addEventListener('click',e=>{e.stopPropagation();set(m.hidden)});document.getElementById('newBtn').addEventListener('click',()=>set(false));document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))set(false)})})();</script>
 <script>(function(){var b=document.getElementById('board');function f(){var w=b.getBoundingClientRect().width;if(w)document.documentElement.style.setProperty('--pz',(w*.3/128).toFixed(3))}f();addEventListener('resize',f);if(window.ResizeObserver)new ResizeObserver(f).observe(b)})();</script>
-<script>(function(){function fs(){var d=document.documentElement;if(document.fullscreenElement||!d.requestFullscreen)return;d.requestFullscreen({navigationUI:'hide'}).catch(function(){})}addEventListener('pointerdown',fs,true)})();</script>
 </body></html>

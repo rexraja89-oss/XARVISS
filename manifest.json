@@ -1,1 +1,1 @@
-{"name":"King Ludo","short_name":"King Ludo","start_url":"./","display":"standalone","orientation":"portrait","background_color":"#5b3419","theme_color":"#5b3419","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
+{"name":"King Ludo","short_name":"King Ludo","start_url":"./","display":"fullscreen","orientation":"portrait","background_color":"#0d2f55","theme_color":"#0d2f55","icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}
