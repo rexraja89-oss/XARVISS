@@ -68,9 +68,9 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .dice.shake{animation:rattle .16s linear infinite}
 @keyframes bob{50%{transform:translateY(-5px)}}
 @keyframes rattle{0%{transform:translate(-2px,1px)}50%{transform:translate(2px,-2px)}100%{transform:translate(-2px,1px)}}
-.tk{transition:transform .17s ease-out;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tk{transition:transform .2s ease-out;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .tk .ring{fill:none;stroke:#fff;stroke-width:.1;opacity:0}
-.pawn.jump{animation:jump .17s ease-out}
+.pawn.jump{animation:jump .2s ease-out}
 @keyframes jump{50%{transform:translateY(-.3px)}}
 .tk.can .ring{opacity:1;animation:pulse .9s ease-in-out infinite}
 @keyframes pulse{50%{stroke-width:.2;stroke:#24170e}}
@@ -389,7 +389,7 @@ function move(c,i,v){
   busy=true;pick=[];
   const t=S.tok[c],g=gid;let steps=t[i]<0?1:v;
   const hop=()=>{if(g!=gid)return;t[i]=t[i]<0?0:t[i]+1;steps--;render();if(!play('step'))stepSound();
-    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,185);else setTimeout(()=>{if(g==gid)land(c,i,v)},195)};
+    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,220);else setTimeout(()=>{if(g==gid)land(c,i,v)},230)};
   hop();
 }
 function land(c,i,v){
