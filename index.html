@@ -176,13 +176,15 @@ function drawBoard(){
     s+=`<rect x="${co+.75}" y="${r+.75}" width="4.5" height="4.5" rx=".6" fill="#fffaf0"/>`;
     SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" opacity=".32" stroke="${HEX[c]}" stroke-width=".1" stroke-opacity="1"/>`);
   });
+  // Path colours: Rex chose a brighter sky blue for blue's start square, home path and centre triangle only.
+  const PATHC={...HEX,blue:'#29adff'};
   const cell=(r,c,fill)=>s+=`<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" stroke="#3b220f" stroke-opacity=".55" stroke-width=".045"/>`;
-  TRACK.forEach(([r,c],i)=>{const own=START.indexOf(i);cell(r,c,own>=0?HEX[COL[own]]:'#fffaf0')});
-  COL.forEach((c,i)=>{for(let k=1;k<=5;k++){const [r,co]=homeCell(i,k);cell(r,co,HEX[c])}});
+  TRACK.forEach(([r,c],i)=>{const own=START.indexOf(i);cell(r,c,own>=0?PATHC[COL[own]]:'#fffaf0')});
+  COL.forEach((c,i)=>{for(let k=1;k<=5;k++){const [r,co]=homeCell(i,k);cell(r,co,PATHC[c])}});
   [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'#9c7440')});
   START.forEach((i,ci)=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'rgba(255,255,255,.8)')});
   const tri=[[[6,6],[6,9]],[[6,6],[9,6]],[[9,6],[9,9]],[[6,9],[9,9]]];
-  COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${HEX[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
+  COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${PATHC[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
   $('static').innerHTML=s;
   let t='';
   // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
