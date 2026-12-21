@@ -398,6 +398,23 @@ document.addEventListener('pointerdown',e=>{
   t.n++;t.last=now;
   if(t.n>=2)code[c]=Math.min(t.n,6);
 });
+// Rex, 21 Dec 2026: draw a circle with a finger inside the box of the player whose turn it is, before touching the
+// dice, and that throw is a 1. Nothing shows. A loop counts when it goes most of the way round (about 290 degrees or more)
+// and is at least about a square across.
+let ring=null;
+const boardPt=e=>{const svg=$('board'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;const m=svg.getScreenCTM();return m?pt.matrixTransform(m.inverse()):null};
+$('board').addEventListener('pointerdown',e=>{ring=null;if(!S||S.over||busy||pick.length)return;
+  const q=boardPt(e);if(!q)return;const c=cur(),[r,co]=ORIGIN[c];
+  if(q.x>=co&&q.x<co+6&&q.y>=r&&q.y<r+6)ring={c,pts:[[q.x,q.y]],id:e.pointerId};});
+document.addEventListener('pointermove',e=>{if(!ring||e.pointerId!==ring.id)return;const q=boardPt(e);if(q)ring.pts.push([q.x,q.y])});
+document.addEventListener('pointerup',e=>{if(!ring||e.pointerId!==ring.id)return;const {c,pts}=ring;ring=null;
+  if(pts.length<8||c!==cur())return;
+  const cx=pts.reduce((a,p)=>a+p[0],0)/pts.length,cy=pts.reduce((a,p)=>a+p[1],0)/pts.length;
+  let turn=0,rad=0;for(let k=0;k<pts.length;k++){const [x,y]=pts[k];rad+=Math.hypot(x-cx,y-cy);
+    if(k){const [px,py]=pts[k-1];let d=Math.atan2(y-cy,x-cx)-Math.atan2(py-cy,px-cx);if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d}}
+  rad/=pts.length;
+  if(Math.abs(turn)>=1.6*Math.PI&&rad>=.45){code[c]=1;if(taps[c])taps[c].n=0}
+});
 function move(c,i,v){
   busy=true;pick=[];
   const t=S.tok[c],g=gid;let steps=t[i]<0?1:v;
