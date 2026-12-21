@@ -13,7 +13,7 @@ body{margin:0}
    COLOUR walnut table, white board, the four classic Ludo colours at full strength
    TYPE Baloo 2 for the title and dice tray, Nunito for messages
    LAYOUT one screen: title bar, Red and Green dice above the board, the board, Blue and Yellow dice below, one message line */
-:root{--bw:min(calc(100vw - 32px),640px,calc(100svh - 275px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#e8443a;--green:#1fa055;--yellow:#f5b81a;--blue:#2d7fe0;--redD:#a8261e;--greenD:#126b38;--yellowD:#b07f05;--blueD:#1a539e}
+:root{--bw:min(calc(100vw - 32px),640px,calc(100svh - 275px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#f2271c;--green:#08ad48;--yellow:#ffbd00;--blue:#156ef2;--redD:#a3120a;--greenD:#05652a;--yellowD:#a87600;--blueD:#0b41a6}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -28,9 +28,11 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
 #board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
 .pads{width:max(240px,var(--bw));display:flex;justify-content:space-between;gap:10px}
-.pad{display:flex;align-items:center;gap:10px;padding:7px 12px 7px 7px;border-radius:18px;background:rgba(0,0,0,.25);opacity:.45;transition:opacity .2s,background .2s}
+.pad{display:flex;align-items:center;gap:10px;padding:7px 12px 7px 7px;border-radius:18px;background:color-mix(in srgb,var(--pc,#000) 42%,#1e0f05);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--pc,#000) 70%,transparent);transition:background .2s,box-shadow .2s}
+.pad:not(.on) .dice{opacity:.8}
+.pad b,.pad small{text-shadow:0 1px 2px rgba(0,0,0,.45)}
 .pad.r{flex-direction:row-reverse;padding:7px 7px 7px 12px;text-align:right}
-.pad.on{opacity:1;background:var(--pc);box-shadow:0 0 0 3px #ffe7b8,0 6px 14px rgba(0,0,0,.35)}
+.pad.on{background:var(--pc);box-shadow:0 0 0 3px #fff3cf,0 0 18px color-mix(in srgb,var(--pc) 75%,transparent),0 6px 14px rgba(0,0,0,.35)}
 .pad.off{visibility:hidden}
 .pname{display:flex;flex-direction:column;line-height:1.1}
 .pname b{font:800 18px/1.1 'Baloo 2',sans-serif;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -138,8 +140,8 @@ sp.addEventListener('pointerdown',hide);setTimeout(hide,2600)})();
 <script>
 {
 const COL=['red','green','yellow','blue'];
-const HEX={red:'#e8443a',green:'#1fa055',yellow:'#f5b81a',blue:'#2d7fe0'};
-const DARK={red:'#a8261e',green:'#126b38',yellow:'#b07f05',blue:'#1a539e'};
+const HEX={red:'#f2271c',green:'#08ad48',yellow:'#ffbd00',blue:'#156ef2'};
+const DARK={red:'#a3120a',green:'#05652a',yellow:'#a87600',blue:'#0b41a6'};
 const LABEL={red:'Red',green:'Green',yellow:'Yellow',blue:'Blue'};
 const START=[0,13,26,39];
 const SAFE=new Set([0,8,13,21,26,34,39,47]);
@@ -171,19 +173,19 @@ function drawBoard(){
   COL.forEach((c,i)=>{const [r,co]=ORIGIN[i];
     s+=`<rect class="base" id="base${i}" x="${co}" y="${r}" width="6" height="6" fill="${HEX[c]}"/>`;
     s+=`<rect x="${co+.75}" y="${r+.75}" width="4.5" height="4.5" rx=".6" fill="#fffaf0"/>`;
-    SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" opacity=".18" stroke="${HEX[c]}" stroke-width=".08" stroke-opacity="1"/>`);
+    SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" opacity=".32" stroke="${HEX[c]}" stroke-width=".1" stroke-opacity="1"/>`);
   });
-  const cell=(r,c,fill)=>s+=`<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" stroke="#3b220f" stroke-opacity=".28" stroke-width=".04"/>`;
+  const cell=(r,c,fill)=>s+=`<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" stroke="#3b220f" stroke-opacity=".55" stroke-width=".045"/>`;
   TRACK.forEach(([r,c],i)=>{const own=START.indexOf(i);cell(r,c,own>=0?HEX[COL[own]]:'#fffaf0')});
   COL.forEach((c,i)=>{for(let k=1;k<=5;k++){const [r,co]=homeCell(i,k);cell(r,co,HEX[c])}});
-  [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'#c9b28f')});
+  [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'#9c7440')});
   START.forEach((i,ci)=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'rgba(255,255,255,.8)')});
   const tri=[[[6,6],[6,9]],[[6,6],[9,6]],[[9,6],[9,9]],[[6,9],[9,9]]];
   COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${HEX[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
   $('static').innerHTML=s;
   let t='';
   // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
-  const LIGHT={red:'#ff9a8f',green:'#7fe3a8',yellow:'#ffe58a',blue:'#95c6ff'};
+  const LIGHT={red:'#ff8a80',green:'#6ff0a4',yellow:'#ffe680',blue:'#8cc2ff'};
   t+='<defs>'+COL.map(c=>`<radialGradient id="hd-${c}" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="${LIGHT[c]}"/><stop offset=".6" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></radialGradient>`+
     `<linearGradient id="bd-${c}" x1="0" x2="1"><stop offset="0" stop-color="${LIGHT[c]}"/><stop offset=".35" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></linearGradient>`).join('')+'</defs>';
   COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".75" fill="transparent"/>`+
