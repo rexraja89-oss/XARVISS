@@ -26,7 +26,7 @@ h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ff
 .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #2c170a}
 .main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:0}
 .boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
-#board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;border-radius:10px;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
+#board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
 .pads{width:max(240px,var(--bw));display:flex;justify-content:space-between;gap:10px}
 .pad{display:grid;grid-template-columns:auto auto;grid-template-areas:'frame arrow' 'name name';justify-content:start;align-items:center;column-gap:6px;row-gap:3px}
 .pad.r{grid-template-areas:'arrow frame' 'name name';justify-content:end}
@@ -189,8 +189,8 @@ function drawBoard(){
   let s=`<rect width="15" height="15" fill="#fffaf0"/>`;
   COL.forEach((c,i)=>{const [r,co]=ORIGIN[i];
     s+=`<rect class="base" id="base${i}" x="${co}" y="${r}" width="6" height="6" fill="${HEX[c]}"/>`;
-    s+=`<rect x="${co+.75}" y="${r+.75}" width="4.5" height="4.5" rx=".6" fill="#fffaf0"/>`;
-    SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" opacity=".32" stroke="${HEX[c]}" stroke-width=".1" stroke-opacity="1"/>`);
+    s+=`<rect x="${co+.75}" y="${r+.75}" width="4.5" height="4.5" fill="#fffaf0"/>`;
+    SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" stroke="${DARK[c]}" stroke-width=".06"/>`);
   });
   // Path colours: Rex chose a brighter sky blue for blue's start square, home path and centre triangle only.
   const PATHC={...HEX,blue:'#29adff'};
