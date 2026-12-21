@@ -197,8 +197,14 @@ function drawBoard(){
   const cell=(r,c,fill)=>s+=`<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" stroke="#3b220f" stroke-opacity=".55" stroke-width=".045"/>`;
   TRACK.forEach(([r,c],i)=>{const own=START.indexOf(i);cell(r,c,own>=0?PATHC[COL[own]]:'#fffaf0')});
   COL.forEach((c,i)=>{for(let k=1;k<=5;k++){const [r,co]=homeCell(i,k);cell(r,co,PATHC[c])}});
-  [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'#9c7440')});
-  START.forEach((i,ci)=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'rgba(255,255,255,.8)')});
+  // Safe squares: a plain outline star that reaches the square's edges (Rex's sample), on every safe square.
+  const ostar=(x,y)=>{const R=.5,cy=y+.055;let d='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?R*.4:R;d+=(i?'L':'M')+(x+rr*Math.cos(a)).toFixed(3)+' '+(cy+rr*Math.sin(a)).toFixed(3)}return `<path d="${d}Z" fill="none" stroke="#2a2a2a" stroke-width=".045" stroke-linejoin="miter"/>`};
+  [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=ostar(c+.5,r+.5)});
+  START.forEach(i=>{const [r,c]=TRACK[i];s+=ostar(c+.5,r+.5)});
+  // A small arrow in each colour's own colour on the square where its tokens turn into the home path.
+  COL.forEach((c,i)=>{const [r0,c0]=homeCell(i,0),[r1,c1]=homeCell(i,1),dx=c1-c0,dy=r1-r0,x=c0+.5,y=r0+.5,L=.32,h=.15,px=-dy,py=dx;
+    const tx=x+dx*L,ty=y+dy*L;
+    s+=`<path d="M${x-dx*L} ${y-dy*L} L${tx} ${ty} M${tx-dx*h+px*h} ${ty-dy*h+py*h} L${tx} ${ty} L${tx-dx*h-px*h} ${ty-dy*h-py*h}" fill="none" stroke="${PATHC[c]}" stroke-width=".07" stroke-linecap="round" stroke-linejoin="round"/>`});
   const tri=[[[6,6],[6,9]],[[6,6],[9,6]],[[9,6],[9,9]],[[6,9],[9,9]]];
   COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${PATHC[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
   $('static').innerHTML=s;
