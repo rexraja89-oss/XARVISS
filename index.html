@@ -13,7 +13,7 @@ body{margin:0}
    COLOUR walnut table, white board, the four classic Ludo colours at full strength
    TYPE Baloo 2 for the title and dice tray, Nunito for messages
    LAYOUT one screen: title bar, Red and Green dice above the board, the board, Blue and Yellow dice below, one message line */
-:root{--bw:min(calc(100vw - 32px),640px,calc(100svh - 275px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#f2271c;--green:#08ad48;--yellow:#ffbd00;--blue:#156ef2;--redD:#a3120a;--greenD:#05652a;--yellowD:#a87600;--blueD:#0b41a6}
+:root{--bw:min(calc(100vw - 32px),640px,calc(100svh - 275px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#ea1d24;--green:#00a24a;--yellow:#ffdf19;--blue:#1071ad;--redD:#911216;--greenD:#00642e;--yellowD:#9e8a10;--blueD:#0a466b}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -140,8 +140,8 @@ sp.addEventListener('pointerdown',hide);setTimeout(hide,2600)})();
 <script>
 {
 const COL=['red','green','yellow','blue'];
-const HEX={red:'#f2271c',green:'#08ad48',yellow:'#ffbd00',blue:'#156ef2'};
-const DARK={red:'#a3120a',green:'#05652a',yellow:'#a87600',blue:'#0b41a6'};
+const HEX={red:'#ea1d24',green:'#00a24a',yellow:'#ffdf19',blue:'#1071ad'};
+const DARK={red:'#911216',green:'#00642e',yellow:'#9e8a10',blue:'#0a466b'};
 const LABEL={red:'Red',green:'Green',yellow:'Yellow',blue:'Blue'};
 const START=[0,13,26,39];
 const SAFE=new Set([0,8,13,21,26,34,39,47]);
@@ -185,7 +185,7 @@ function drawBoard(){
   $('static').innerHTML=s;
   let t='';
   // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
-  const LIGHT={red:'#ff8a80',green:'#6ff0a4',yellow:'#ffe680',blue:'#8cc2ff'};
+  const LIGHT={red:'#f48e92',green:'#80d0a4',yellow:'#ffef8c',blue:'#88b8d6'};
   t+='<defs>'+COL.map(c=>`<radialGradient id="hd-${c}" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="${LIGHT[c]}"/><stop offset=".6" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></radialGradient>`+
     `<linearGradient id="bd-${c}" x1="0" x2="1"><stop offset="0" stop-color="${LIGHT[c]}"/><stop offset=".35" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></linearGradient>`).join('')+'</defs>';
   COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".75" fill="transparent"/>`+
