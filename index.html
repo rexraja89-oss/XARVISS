@@ -340,6 +340,8 @@ function release(){
     // Nobody waits too long for a 6: within 9 throws while all their tokens are still at home base, 15 after that.
     const lim=S.tok[c].every(p=>p<0||p==56)?9:15;
     if(v!=6&&(S.dry[c]||0)+1>=lim)v=6;}
+  // Rex, 21 Dec 2026: never three 6s in a row, hidden tricks included: after two 6s the next throw is 1-5.
+  if(v==6&&S.sixes>=2)v=1+Math.floor(Math.random()*5);
   S.dry[c]=v==6?0:(S.dry[c]||0)+1;
   busy=true;render();
   cancelAnimationFrame(flick);stopRattle();if(!play('roll'))throwSound(1250);
@@ -363,6 +365,7 @@ function release(){
 function movable(c,v){return [0,1,2,3].filter(i=>{const p=S.tok[c][i];return p<0?v==6:p<56&&p+v<=56})}
 function afterRoll(v){
   const c=cur();rolled=v;
+  if(v!=6)S.sixes=0; // a different number starts the count of 6s again
   if(v==6){S.sixes++;if(S.sixes==3){S.msg=`${nameOf(c)} rolled three 6s. Turn lost.`;render();return later(nextTurn,700)}}
   const can=movable(c,v);
   if(!can.length){S.msg=`${nameOf(c)} rolled ${v}. No move.`;render();return later(nextTurn,550)}
