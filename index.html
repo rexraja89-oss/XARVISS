@@ -373,8 +373,8 @@ function afterRoll(v){
 function later(f,ms){busy=true;render();const g=gid;setTimeout(()=>{if(g!=gid)return;busy=false;f()},ms)}
 // A tap picks the movable token nearest the finger, so one under a pile (or under another colour) is easy to move.
 // Any other tap is counted quietly (Rex, 21 Dec 2026): 2 or more quick taps (under 1 s apart) set a next throw of that
-// many, and 6 or more all count as 6. Taps inside a colour's corner box set that colour's next throw (used when its turn
-// comes); taps anywhere else on the screen set the next throw of the player whose turn it is. One tap changes nothing.
+// many, and 6 or more all count as 6. Only taps inside a colour's corner box count: they set that colour's next throw
+// (used when its turn comes, or right away if it is that colour's turn). Taps anywhere else do nothing. One tap changes nothing.
 // Taps on a dice, the menu or a setup/end screen don't count. Nothing shows.
 const taps={},code={};
 $('board').addEventListener('pointerdown',e=>{
@@ -392,7 +392,7 @@ document.addEventListener('pointerdown',e=>{
   let c=-1;const svg=$('board');
   if(svg.contains(e.target)){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
     const m=svg.getScreenCTM();if(m){const q=pt.matrixTransform(m.inverse());c=ORIGIN.findIndex(([r,co])=>q.x>=co&&q.x<co+6&&q.y>=r&&q.y<r+6)}}
-  if(c<0||!S.tok[c])c=cur();
+  if(c<0||!S.tok[c])return; // Rex 21 Dec: taps outside the colour boxes do nothing
   const now=performance.now(),t=taps[c]||(taps[c]={n:0,last:0});
   if(now-t.last>1000)t.n=0;
   t.n++;t.last=now;
