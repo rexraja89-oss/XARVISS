@@ -14,3 +14,7 @@ ChatGPT made the 1st-4th place medals (gold crown, silver, bronze, violet jewel)
 ## Dice roll (22 Dec 2026)
 
 Rex sent a clip and asked for its speed and smoothness. After letting go, the roll lasts `ROLL_MS` = 360 ms (it was 1250): the cube hops 15 px, swells to 1.62x, spins and lands flat (no tilt, no landing bounce). It is one Web Animations call with 25 steps, so the browser runs it at the screen's full refresh rate. Holding still tumbles the cube, so the hidden tricks are unchanged. The cube now sits in the middle of its slot (`.cube` left/top 1px).
+
+## King Ludo Classic (22 Dec 2026)
+
+Rex asked for the game as it was before 20 Dec as a second, separate game, with the current one left alone. It is `classic/` on the `ludo` branch: commit e4166d6 (10 Dec, wooden table, pawns, 1.0-6.9 s hold trick) with only its app name and its save keys (`classic-…`) changed, because both games share one web address and would otherwise overwrite each other's saved match. Link: https://htmlpreview.github.io/?https://github.com/rexraja89-oss/XARVISS/blob/ludo/classic/index.html . Changes Rex asks for "the current game" go in the root `index.html`, never in `classic/`.
