@@ -10,3 +10,7 @@ A pass-and-play Ludo board, one HTML page (artifact https://claude.ai/artifact/3
 ## Finishing medals (22 Dec 2026)
 
 ChatGPT made the 1st-4th place medals (gold crown, silver, bronze, violet jewel), each with its own Web Audio sound, and a new results card; it handed them over in the private desk. Claude attached them to `index.html` with its script and checked 6 full games (2, 3 and 4 players): 0 rule breaks, no page errors, the results card opens after the last medal. No network, no storage, dice and moves unchanged.
+
+## Dice roll (22 Dec 2026)
+
+Rex sent a clip and asked for its speed and smoothness. After letting go, the roll lasts `ROLL_MS` = 360 ms (it was 1250): the cube hops 15 px, swells to 1.62x, spins and lands flat (no tilt, no landing bounce). It is one Web Animations call with 25 steps, so the browser runs it at the screen's full refresh rate. Holding still tumbles the cube, so the hidden tricks are unchanged. The cube now sits in the middle of its slot (`.cube` left/top 1px).
