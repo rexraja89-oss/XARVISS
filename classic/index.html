@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#5b3419"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.svg">
+<title>King Ludo Classic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+/* VOICE occasion: a family board game on a wooden table
+   IDEA a real Ludo board lying on a wooden table, one dice passed between players
+   PICTURE the full board, tokens as glossy pins, each colour's own dice beside its corner
+   COLOUR walnut table, white board, the four classic Ludo colours at full strength
+   TYPE Baloo 2 for the title and dice tray, Nunito for messages
+   LAYOUT one screen: title bar, Red and Green dice above the board, the board, Blue and Yellow dice below, one message line */
+:root{--bw:min(calc(100vw - 32px),640px,calc(100svh - 275px));color-scheme:light;--table:#5b3419;--table2:#6e4123;--ink:#24170e;--paper:#fffaf0;--red:#e8443a;--green:#1fa055;--yellow:#f5b81a;--blue:#2d7fe0;--redD:#a8261e;--greenD:#126b38;--yellowD:#b07f05;--blueD:#1a539e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--table);background-image:repeating-linear-gradient(92deg,rgba(0,0,0,.06) 0 3px,transparent 3px 11px),repeating-linear-gradient(88deg,rgba(255,255,255,.035) 0 2px,transparent 2px 23px);color:var(--paper);font:16px/1.45 Nunito,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.app{height:100%;display:flex;flex-direction:column;padding-top:max(10px,env(safe-area-inset-top,0px));padding-bottom:max(10px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));gap:10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{margin:0;font:800 30px/1 'Baloo 2',sans-serif;letter-spacing:-.01em;color:#ffe7b8;text-shadow:0 2px 0 #2c170a}
+.btn{font:800 15px Nunito,sans-serif;border:0;border-radius:12px;padding:10px 16px;min-height:44px;background:#ffe7b8;color:#3b220f;box-shadow:0 3px 0 #2c170a;cursor:pointer}
+.hbtns{display:flex;gap:8px}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #2c170a}
+.main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:0}
+.boardWrap{flex:none;display:flex;align-items:center;justify-content:center}
+#board{width:max(240px,var(--bw));aspect-ratio:1;height:auto;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45));touch-action:none}
+.pads{width:max(240px,var(--bw));display:flex;justify-content:space-between;gap:10px}
+.pad{display:flex;align-items:center;gap:10px;padding:7px 12px 7px 7px;border-radius:18px;background:rgba(0,0,0,.25);opacity:.45;transition:opacity .2s,background .2s}
+.pad.r{flex-direction:row-reverse;padding:7px 7px 7px 12px;text-align:right}
+.pad.on{opacity:1;background:var(--pc);box-shadow:0 0 0 3px #ffe7b8,0 6px 14px rgba(0,0,0,.35)}
+.pad.off{visibility:hidden}
+.pname{display:flex;flex-direction:column;line-height:1.1}
+.pname b{font:800 18px/1.1 'Baloo 2',sans-serif;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pname small{font-size:12px;font-weight:800;opacity:.85}
+.status{width:max(240px,var(--bw));text-align:center;font-size:15px;font-weight:700;color:#f5e6cc;min-height:1.5em}
+.dice{width:62px;height:62px;background:none;border:0;padding:0;perspective:240px;cursor:pointer;touch-action:none;-webkit-tap-highlight-color:transparent;flex:none;position:relative}
+.dice::after{content:"";position:absolute;left:12px;right:12px;bottom:1px;height:7px;border-radius:50%;background:rgba(0,0,0,.35);filter:blur(2px)}
+.cube{position:absolute;left:8px;top:6px;width:46px;height:46px;transform-style:preserve-3d;z-index:1}
+.face{position:absolute;inset:0;background:linear-gradient(145deg,#fff 0%,#f4efe6 70%,#e6ded0 100%);border-radius:10px;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:7px;gap:2px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08),inset -2px -3px 6px rgba(0,0,0,.14);backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.face i{border-radius:50%;background:radial-gradient(circle at 35% 35%,#5a4030,#1d120a 70%);opacity:0;transform:scale(.86)}
+.face i.on{opacity:1}
+.f1{transform:translateZ(23px)}.f6{transform:rotateY(180deg) translateZ(23px)}.f3{transform:rotateY(90deg) translateZ(23px)}
+.f4{transform:rotateY(-90deg) translateZ(23px)}.f2{transform:rotateX(90deg) translateZ(23px)}.f5{transform:rotateX(-90deg) translateZ(23px)}
+.dice:disabled{cursor:default}
+.dice.ready{animation:bob 1.1s ease-in-out infinite}
+.dice.land{animation:land .26s ease-out}
+@keyframes land{40%{transform:scale(1.12)}100%{transform:scale(1)}}
+.dice.shake{animation:rattle .16s linear infinite}
+@keyframes bob{50%{transform:translateY(-5px)}}
+@keyframes rattle{0%{transform:translate(-2px,1px)}50%{transform:translate(2px,-2px)}100%{transform:translate(-2px,1px)}}
+.tk{transition:transform .11s ease-out;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.tk .ring{fill:none;stroke:#fff;stroke-width:.1;opacity:0}
+.pawn.jump{animation:jump .11s ease-out}
+@keyframes jump{50%{transform:translateY(-.3px)}}
+.tk.can .ring{opacity:1;animation:pulse .9s ease-in-out infinite}
+@keyframes pulse{50%{stroke-width:.2;stroke:#24170e}}
+.base.on{animation:glow 1.2s ease-in-out infinite}
+@keyframes glow{50%{opacity:.55}}
+.over{position:fixed;inset:0;background:rgba(20,10,3,.72);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.card{background:var(--paper);color:var(--ink);border-radius:22px;padding:22px;width:min(100%,400px);box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.card h2{margin:0 0 4px;font:800 30px/1.05 'Baloo 2',sans-serif}
+.card p{margin:0 0 14px;color:#6b5240}
+.count{display:flex;gap:8px;margin-bottom:14px}
+.count button{flex:1;min-height:48px;border-radius:12px;border:2px solid #d9c4a3;background:#fff;font:800 18px 'Baloo 2',sans-serif;color:var(--ink);cursor:pointer}
+.count button.sel{background:#3b220f;color:#ffe7b8;border-color:#3b220f}
+.names{display:grid;gap:8px;margin-bottom:16px}
+.names label{display:flex;align-items:center;gap:10px;font-weight:800}
+.names label span{width:18px;height:18px;border-radius:50%;flex:none}
+.names input{flex:1;font:16px Nunito,sans-serif;padding:9px 10px;border-radius:10px;border:2px solid #d9c4a3;background:#fff;color:var(--ink)}
+.card .go{width:100%;background:#3b220f;color:#ffe7b8;box-shadow:0 3px 0 #1d1007}
+ol.rank{margin:0 0 16px;padding-left:1.3em;font-weight:800;font-size:18px}
+details{font-size:13px;color:#6b5240;margin-top:12px}
+@media(prefers-reduced-motion:reduce){.dice.ready,.tk.can .ring,.base.on{animation:none}.tk{transition:none}}
+
+#splash{position:fixed;inset:0;z-index:999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 42%,#7a4a22 0%,#3a200d 70%);transition:opacity .6s ease;cursor:pointer}
+#splash.out{opacity:0;pointer-events:none}
+#splash .crown{width:min(46vw,220px);filter:drop-shadow(0 10px 18px rgba(0,0,0,.45));animation:crownIn 1.1s cubic-bezier(.2,1.5,.4,1) both,crownFloat 2.4s ease-in-out 1.1s infinite}
+#splash .crown .jewel{animation:twinkle 1.2s ease-in-out infinite}
+#splash .crown .jewel:nth-of-type(2){animation-delay:.3s}#splash .crown .jewel:nth-of-type(3){animation-delay:.6s}
+#splash .shine{animation:shine 1.6s ease-in-out .9s infinite}
+#splash .name{font:800 clamp(30px,9vw,52px)/1 system-ui,sans-serif;letter-spacing:.04em;background:linear-gradient(90deg,#f7d774,#fff6c8,#e0a92e,#f7d774);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:nameIn .7s ease-out .7s both,gold 2s linear 1.4s infinite}
+#splash .spark{position:absolute;width:8px;height:8px;border-radius:50%;background:#ffe9a0;box-shadow:0 0 10px #ffd34d;opacity:0;animation:spark 1.6s ease-out infinite}
+@keyframes crownIn{0%{transform:translateY(-60vh) rotate(-25deg) scale(.6);opacity:0}70%{opacity:1}100%{transform:none;opacity:1}}
+@keyframes crownFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-8px)}}
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes shine{0%{transform:translateX(-120px)}100%{transform:translateX(140px)}}
+@keyframes nameIn{from{opacity:0;transform:scale(.7)}to{opacity:1;transform:none}}
+@keyframes gold{to{background-position:-200% 0}}
+@keyframes spark{0%{opacity:0;transform:scale(.3)}30%{opacity:1}100%{opacity:0;transform:translateY(-40px) scale(1.2)}}
+@media(prefers-reduced-motion:reduce){#splash *{animation:none!important}}
+</style>
+
+</head><body>
+<div id="splash" aria-label="King Ludo">
+  <svg class="crown" viewBox="0 0 200 150" aria-hidden="true"><defs>
+    <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0a8"/><stop offset=".45" stop-color="#f2c236"/><stop offset="1" stop-color="#b9780f"/></linearGradient>
+    <linearGradient id="cs" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <clipPath id="cc"><path d="M20 120 L10 40 L60 80 L100 20 L140 80 L190 40 L180 120 Z"/></clipPath></defs>
+    <path d="M20 120 L10 40 L60 80 L100 20 L140 80 L190 40 L180 120 Z" fill="url(#cg)" stroke="#8a560a" stroke-width="4" stroke-linejoin="round"/>
+    <g clip-path="url(#cc)"><rect class="shine" x="0" y="0" width="40" height="150" fill="url(#cs)" transform="skewX(-20)"/></g>
+    <rect x="18" y="118" width="164" height="22" rx="6" fill="url(#cg)" stroke="#8a560a" stroke-width="4"/>
+    <circle cx="10" cy="40" r="8" fill="#fff4c2" stroke="#8a560a" stroke-width="3"/><circle cx="100" cy="20" r="9" fill="#fff4c2" stroke="#8a560a" stroke-width="3"/><circle cx="190" cy="40" r="8" fill="#fff4c2" stroke="#8a560a" stroke-width="3"/>
+    <circle class="jewel" cx="60" cy="129" r="6" fill="#e8443a"/><circle class="jewel" cx="100" cy="129" r="7" fill="#2f7de1"/><circle class="jewel" cx="140" cy="129" r="6" fill="#2fb35a"/>
+    <path d="M100 74 l10 16 -10 16 -10 -16z" fill="#e8443a" stroke="#8a560a" stroke-width="2"/>
+  </svg>
+  <div class="name">King Ludo</div>
+  <i class="spark" style="left:28%;top:34%"></i><i class="spark" style="left:70%;top:30%;animation-delay:.5s"></i><i class="spark" style="left:62%;top:58%;animation-delay:1s"></i><i class="spark" style="left:34%;top:60%;animation-delay:.8s"></i>
+</div>
+<div class="app">
+  <header><h1>👑 King Ludo</h1><div class="hbtns"><button class="btn" id="sndBtn" aria-label="Sound on">🔊</button><button class="btn" id="newBtn">New game</button></div></header>
+  <div class="main">
+    <div class="pads"><div class="pad" id="pad0"><button class="dice" data-c="0"></button><div class="pname"><b id="pn0"></b><small id="ph0"></small></div></div><div class="pad r" id="pad1"><button class="dice" data-c="1"></button><div class="pname"><b id="pn1"></b><small id="ph1"></small></div></div></div>
+    <div class="boardWrap"><svg id="board" viewBox="-.25 -.25 15.5 15.5" role="img" aria-label="Ludo board"><g id="static"></g><g id="tokens"></g></svg></div>
+    <div class="pads"><div class="pad" id="pad3"><button class="dice" data-c="3"></button><div class="pname"><b id="pn3"></b><small id="ph3"></small></div></div><div class="pad r" id="pad2"><button class="dice" data-c="2"></button><div class="pname"><b id="pn2"></b><small id="ph2"></small></div></div></div>
+    <div class="status" id="msg">Tap the dice to roll.</div>
+  </div>
+</div>
+
+<div class="over" id="setup" hidden>
+  <div class="card">
+    <h2>New game</h2>
+    <p>Pass the phone around. First to bring all four tokens home wins.</p>
+    <div class="count" id="count"><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button></div>
+    <div class="names" id="names"></div>
+    <button class="btn go" id="startBtn">Start</button>
+    <details><summary>Rules</summary>A 6 brings a token out. A 6, cutting a token or reaching home gives another roll. Three 6s in a row lose the turn. Stars and starting squares are safe.</details>
+  </div>
+</div>
+<div class="over" id="end" hidden><div class="card"><h2 id="endTitle">Winner!</h2><ol class="rank" id="rank"></ol><button class="btn go" id="againBtn">Play again</button></div></div>
+
+<script>
+(function(){var sp=document.getElementById('splash');if(!sp)return;var done=false;function hide(){if(done)return;done=true;sp.classList.add('out');setTimeout(function(){sp.remove()},700)}
+sp.addEventListener('pointerdown',hide);setTimeout(hide,2600)})();
+</script>
+<script>
+{
+const COL=['red','green','yellow','blue'];
+const HEX={red:'#e8443a',green:'#1fa055',yellow:'#f5b81a',blue:'#2d7fe0'};
+const DARK={red:'#a8261e',green:'#126b38',yellow:'#b07f05',blue:'#1a539e'};
+const LABEL={red:'Red',green:'Green',yellow:'Yellow',blue:'Blue'};
+const START=[0,13,26,39];
+const SAFE=new Set([0,8,13,21,26,34,39,47]);
+const TRACK=[[6,1],[6,2],[6,3],[6,4],[6,5],[5,6],[4,6],[3,6],[2,6],[1,6],[0,6],[0,7],[0,8],[1,8],[2,8],[3,8],[4,8],[5,8],[6,9],[6,10],[6,11],[6,12],[6,13],[6,14],[7,14],[8,14],[8,13],[8,12],[8,11],[8,10],[8,9],[9,8],[10,8],[11,8],[12,8],[13,8],[14,8],[14,7],[14,6],[13,6],[12,6],[11,6],[10,6],[9,6],[8,5],[8,4],[8,3],[8,2],[8,1],[8,0],[7,0],[6,0]];
+const ORIGIN=[[0,0],[0,9],[9,9],[9,0]];
+const SPOTS=[[1.9,1.9],[1.9,4.1],[4.1,1.9],[4.1,4.1]];
+const FINISH=[[6.55,7.5],[7.5,6.55],[8.45,7.5],[7.5,8.45]];
+const FACES={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const $=id=>document.getElementById(id);
+const homeCell=(c,k)=>[[7,k],[k,7],[7,14-k],[14-k,7]][c];
+const store={get(k){try{return JSON.parse(localStorage.getItem('classic-'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('classic-'+k,JSON.stringify(v))}catch(e){}}};
+
+let S=null,busy=false,pick=[],faces={},rolled=null,gid=0; // gid: which game a pending timer belongs to
+const names=store.get('ludo-names')||{red:'Red',green:'Green',yellow:'Yellow',blue:'Blue'};
+let setupN=4;
+
+function fresh(n){
+  const players=n==2?[0,2]:n==3?[0,1,2]:[0,1,2,3];
+  const tok={};players.forEach(c=>tok[c]=[-1,-1,-1,-1]);
+  return {players,tok,dry:{},turn:0,sixes:0,ranks:[],over:false,msg:'Tap the dice to roll.',names:{...names}};
+}
+const cur=()=>S.players[S.turn];
+const nameOf=c=>S.names[COL[c]]||LABEL[COL[c]];
+
+/* ---- the board, drawn once ---- */
+function star(x,y,r,fill){let p='';for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,rr=i%2?r*.45:r;p+=(i?'L':'M')+(x+rr*Math.cos(a)).toFixed(3)+' '+(y+rr*Math.sin(a)).toFixed(3)}return `<path d="${p}Z" fill="${fill}"/>`}
+function drawBoard(){
+  let s=`<rect x="-.25" y="-.25" width="15.5" height="15.5" rx=".5" fill="#fffaf0"/>`;
+  COL.forEach((c,i)=>{const [r,co]=ORIGIN[i];
+    s+=`<rect class="base" id="base${i}" x="${co}" y="${r}" width="6" height="6" fill="${HEX[c]}"/>`;
+    s+=`<rect x="${co+.75}" y="${r+.75}" width="4.5" height="4.5" rx=".6" fill="#fffaf0"/>`;
+    SPOTS.forEach(([y,x])=>s+=`<circle cx="${co+x}" cy="${r+y}" r=".62" fill="${HEX[c]}" opacity=".18" stroke="${HEX[c]}" stroke-width=".08" stroke-opacity="1"/>`);
+  });
+  const cell=(r,c,fill)=>s+=`<rect x="${c}" y="${r}" width="1" height="1" fill="${fill}" stroke="#3b220f" stroke-opacity=".28" stroke-width=".04"/>`;
+  TRACK.forEach(([r,c],i)=>{const own=START.indexOf(i);cell(r,c,own>=0?HEX[COL[own]]:'#fffaf0')});
+  COL.forEach((c,i)=>{for(let k=1;k<=5;k++){const [r,co]=homeCell(i,k);cell(r,co,HEX[c])}});
+  [8,21,34,47].forEach(i=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'#c9b28f')});
+  START.forEach((i,ci)=>{const [r,c]=TRACK[i];s+=star(c+.5,r+.5,.36,'rgba(255,255,255,.8)')});
+  const tri=[[[6,6],[6,9]],[[6,6],[9,6]],[[9,6],[9,9]],[[6,9],[9,9]]];
+  COL.forEach((c,i)=>{const [a,b]=tri[i];s+=`<polygon points="${a[0]},${a[1]} ${b[0]},${b[1]} 7.5,7.5" fill="${HEX[c]}" stroke="#fffaf0" stroke-width=".05"/>`});
+  $('static').innerHTML=s;
+  let t='';
+  // Glossy 3D pawns: soft shadow, rounded base, shaded body, a ball head lit from the top left.
+  const LIGHT={red:'#ff9a8f',green:'#7fe3a8',yellow:'#ffe58a',blue:'#95c6ff'};
+  t+='<defs>'+COL.map(c=>`<radialGradient id="hd-${c}" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".18" stop-color="${LIGHT[c]}"/><stop offset=".6" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></radialGradient>`+
+    `<linearGradient id="bd-${c}" x1="0" x2="1"><stop offset="0" stop-color="${LIGHT[c]}"/><stop offset=".35" stop-color="${HEX[c]}"/><stop offset="1" stop-color="${DARK[c]}"/></linearGradient>`).join('')+'</defs>';
+  COL.forEach((c,ci)=>{for(let i=0;i<4;i++)t+=`<g class="tk" id="t${ci}${i}" data-c="${ci}" data-i="${i}"><circle r=".75" fill="transparent"/>`+
+    `<ellipse cy=".3" rx=".36" ry=".12" fill="rgba(0,0,0,.3)"/><ellipse class="ring" cy=".22" rx=".44" ry=".17"/>`+
+    `<g transform="scale(1.15)"><g class="pawn"><ellipse cy=".22" rx=".33" ry=".12" fill="${DARK[c]}"/><ellipse cy=".17" rx=".33" ry=".12" fill="url(#bd-${c})"/>`+
+    `<path d="M-.27 .17 Q-.2 -.04 -.09 -.12 L.09 -.12 Q.2 -.04 .27 .17 Q0 .27 -.27 .17Z" fill="url(#bd-${c})"/>`+
+    `<ellipse cy="-.12" rx=".15" ry=".055" fill="${DARK[c]}"/><circle cy="-.3" r=".19" fill="url(#hd-${c})"/>`+
+    `<ellipse cx="-.07" cy="-.37" rx=".06" ry=".04" fill="#fff" opacity=".85"/></g></g></g>`});
+  $('tokens').innerHTML=t;
+}
+
+/* ---- where a token stands ---- */
+function spot(c,p,i){
+  if(p<0){const [r,co]=ORIGIN[c],[y,x]=SPOTS[i];return [co+x,r+y]}
+  if(p<=50){const [r,co]=TRACK[(START[c]+p)%52];return [co+.5,r+.5]}
+  if(p<=55){const [r,co]=homeCell(c,p-50);return [co+.5,r+.5]}
+  return FINISH[c];
+}
+function render(){
+  const groups={};
+  COL.forEach((_,c)=>{for(let i=0;i<4;i++){const g=$('t'+c+i);
+    if(!S.tok[c]){g.style.display='none';continue}
+    g.style.display='';const p=S.tok[c][i];const [x,y]=spot(c,p,i);const k=x.toFixed(2)+','+y.toFixed(2);
+    (groups[k]=groups[k]||[]).push([g,x,y,p<0]);}});
+  Object.values(groups).forEach(list=>{const n=list.length;list.forEach(([g,x,y,base],j)=>{
+    const sc=n>1&&!base?.72:1,off=n>1&&!base?(j-(n-1)/2)*.26:0;
+    g.style.transform=`translate(${x+off}px,${y+(n>2?((j%2)-.5)*.2:0)}px) scale(${sc})`;});});
+  document.querySelectorAll('.tk').forEach(g=>g.classList.toggle('can',pick.some(([c,i])=>g.id=='t'+c+i)));
+  COL.forEach((_,c)=>$('base'+c).classList.toggle('on',!S.over&&c==cur()&&!busy&&!pick.length));
+  COL.forEach((col,c)=>{const pad=$('pad'+c),d=pad.querySelector('.dice'),on=!S.over&&c==cur();
+    pad.classList.toggle('off',!S.tok[c]);pad.classList.toggle('on',on);pad.style.setProperty('--pc',HEX[col]);
+    d.style.setProperty('--d',DARK[col]);d.disabled=!on||busy||pick.length>0;
+    d.setAttribute('aria-label',nameOf(c)+"'s dice");
+    d.classList.toggle('ready',!d.disabled&&!d.classList.contains('shake'));
+    $('pn'+c).textContent=S.tok[c]?nameOf(c):'';
+    $('ph'+c).textContent=S.tok[c]?(S.ranks.includes(c)?'Place '+(S.ranks.indexOf(c)+1):S.tok[c].filter(v=>v==56).length+'/4 home'):'';
+    showFace(c,faces[c]||6);});
+  $('msg').textContent=S.over?'Game over':S.msg;
+  store.set('ludo-game',S);
+}
+const esc=t=>String(t).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+/* ---- the 3D dice: a cube with six faces; turned so the rolled number faces you ---- */
+const BASE={1:[0,0],6:[0,180],3:[0,-90],4:[0,90],2:[-90,0],5:[90,0]};
+const rot={},rolling={};
+document.querySelectorAll('.dice').forEach(d=>{
+  d.innerHTML='<div class="cube">'+[1,2,3,4,5,6].map(n=>'<div class="face f'+n+'">'+[0,1,2,3,4,5,6,7,8].map(k=>'<i'+(FACES[n].includes(k)?' class="on"':'')+'></i>').join('')+'</div>').join('')+'</div>';
+});
+function cube(c){return $('pad'+c).querySelector('.cube')}
+function setRot(c,r,ms=0,ease='linear'){rot[c]=r;const el=cube(c);el.style.transition=ms?`transform ${ms}ms ${ease}`:'none';el.style.transform=`rotateZ(${r.z}deg) rotateX(${r.x}deg) rotateY(${r.y}deg)`}
+function showFace(c,v){faces[c]=v;if(rolling[c])return;const [x,y]=BASE[v];const z=rot[c]?rot[c].z:0;if(rot[c]&&((rot[c].x-x)%360==0)&&((rot[c].y-y)%360==0))return;setRot(c,{x,y,z})}
+
+/* ---- sounds, made on the spot (no files): dice rattle, the throw landing, a tok for each token step ---- */
+let ac=null,muted=store.get('ludo-mute')===true,rattle=null;
+function audio(){if(muted)return null;try{if(!ac)ac=new(window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume();return ac}catch(e){return null}}
+function knock(at,vol,freq,len=.05){const a=audio();if(!a)return;const t=a.currentTime+at;
+  const n=Math.floor(a.sampleRate*len),buf=a.createBuffer(1,n,a.sampleRate),d=buf.getChannelData(0);
+  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,4);
+  const src=a.createBufferSource(),f=a.createBiquadFilter(),g=a.createGain();
+  src.buffer=buf;f.type='bandpass';f.frequency.value=freq;f.Q.value=2.5;g.gain.value=vol;
+  src.connect(f);f.connect(g);g.connect(a.destination);src.start(t)}
+function startRattle(){stopRattle();const go=()=>{knock(0,.5,1600+Math.random()*1800,.035);rattle=setTimeout(go,55+Math.random()*70)};go()}
+function stopRattle(){clearTimeout(rattle);rattle=null}
+function throwSound(ms){let t=0,gap=.06;while(t<ms/1000-.12){knock(t,.55*(1-t/(ms/1000))+.15,1400+Math.random()*1600,.04);t+=gap;gap*=1.28}
+  knock(ms/1000-.03,1,900,.07);knock(ms/1000+.06,.35,1300,.04)}
+function stepSound(){const a=audio();if(!a)return;const t=a.currentTime,o=a.createOscillator(),g=a.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(820,t);o.frequency.exponentialRampToValueAtTime(380,t+.06);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.35,t+.005);g.gain.exponentialRampToValueAtTime(.0001,t+.09);
+  o.connect(g);g.connect(a.destination);o.start(t);o.stop(t+.1);knock(0,.25,2600,.02)}
+function showSnd(){const b=$('sndBtn');b.textContent=muted?'🔇':'🔊';b.setAttribute('aria-label',muted?'Sound off':'Sound on')}
+$('sndBtn').onclick=()=>{muted=!muted;store.set('ludo-mute',muted);showSnd();if(!muted)stepSound()};showSnd();
+
+/* ---- the dice ---- */
+let downAt=0,flick=null,holding=null;
+// While held: the cube tumbles freely in 3D (its speed has nothing to do with the time held).
+function startFlicker(c){
+  cancelAnimationFrame(flick);rolling[c]=true;startRattle();
+  const r=rot[c]||{x:0,y:0,z:0};let last=performance.now();
+  const sx=.55+Math.random()*.25,sy=.8+Math.random()*.3;
+  const tick=t=>{const dt=t-last;last=t;r.x+=sx*dt;r.y+=sy*dt;r.z=Math.sin(t/180)*8;setRot(c,{...r});flick=requestAnimationFrame(tick)};
+  flick=requestAnimationFrame(tick);
+}
+document.querySelectorAll('.dice').forEach(d=>{
+  const c=+d.dataset.c;
+  d.addEventListener('contextmenu',e=>e.preventDefault());
+  d.addEventListener('pointerdown',e=>{
+    if(d.disabled||holding!=null||c!=cur())return;
+    e.preventDefault();holding=c;downAt=performance.now();
+    try{d.setPointerCapture(e.pointerId)}catch(_){}
+    d.classList.remove('ready');d.classList.add('shake');startFlicker(c);
+  });
+  // Android may cancel a long touch (its long-press handling): that must not count as letting go, so the press
+  // ends only when the finger really lifts, and the dice blocks the long-press behaviour itself.
+  d.addEventListener('touchstart',e=>{e.preventDefault();if(holding==null&&!d.disabled&&c==cur()){holding=c;downAt=performance.now();d.classList.remove('ready');d.classList.add('shake');startFlicker(c)}},{passive:false});
+  d.addEventListener('keydown',e=>{if((e.key==' '||e.key=='Enter')&&!d.disabled&&holding==null){e.preventDefault();holding=c;downAt=performance.now()-50;d.classList.add('shake');startFlicker(c);setTimeout(release,300)}});
+});
+['pointerup','touchend','mouseup'].forEach(t=>document.addEventListener(t,release,true));
+setInterval(()=>{if(holding!=null&&performance.now()-downAt>12000)release()},1000); // a lost touch never freezes the game
+function release(){
+  if(holding==null)return;const c=holding;holding=null;
+  const held=performance.now()-downAt;
+  let v;
+  if(code[c]){v=code[c];delete code[c];if(taps[c])taps[c].n=0}
+  else if(held>=1000&&held<7000)v=Math.floor(held/1000);
+  else{v=1+Math.floor(Math.random()*6);
+    // Nobody waits too long for a 6: within 9 throws while all their tokens are still at home base, 15 after that.
+    const lim=S.tok[c].every(p=>p<0||p==56)?9:15;
+    if(v!=6&&(S.dry[c]||0)+1>=lim)v=6;}
+  S.dry[c]=v==6?0:(S.dry[c]||0)+1;
+  busy=true;render();
+  cancelAnimationFrame(flick);stopRattle();throwSound(1250);
+  const d=$('pad'+c).querySelector('.dice');d.classList.remove('shake');
+  // The throw after letting go: one smooth 3D spin that slows down and lands flat on the number.
+  const r=rot[c]||{x:0,y:0,z:0};const [bx,by]=BASE[v];
+  const fx=bx+360*Math.ceil((r.x+540-bx)/360),fy=by+360*Math.ceil((r.y+720-by)/360);
+  const fz=Math.round(Math.random()*24-12);
+  rolling[c]=true;const g=gid;
+  setRot(c,{x:fx,y:fy,z:fz},1250,'cubic-bezier(.12,.72,.24,1)');
+  setTimeout(()=>{
+    // Same picture, smaller angles (so the next throw starts from here).
+    setRot(c,{x:((fx%360)+360)%360,y:((fy%360)+360)%360,z:fz});rolling[c]=false;faces[c]=v;
+    d.classList.add('land');setTimeout(()=>d.classList.remove('land'),260);
+    if(g!=gid)return; // a new game was started during the throw
+    busy=false;afterRoll(v);
+  },1280);
+}
+
+/* ---- the rules ---- */
+function movable(c,v){return [0,1,2,3].filter(i=>{const p=S.tok[c][i];return p<0?v==6:p<56&&p+v<=56})}
+function afterRoll(v){
+  const c=cur();rolled=v;
+  if(v==6){S.sixes++;if(S.sixes==3){S.msg=`${nameOf(c)} rolled three 6s. Turn lost.`;render();return later(nextTurn,700)}}
+  const can=movable(c,v);
+  if(!can.length){S.msg=`${nameOf(c)} rolled ${v}. No move.`;render();return later(nextTurn,550)}
+  const sameSpot=can.every(i=>S.tok[c][i]==S.tok[c][can[0]]);
+  if(can.length==1||sameSpot){S.msg=`${nameOf(c)} rolled ${v}.`;render();return later(()=>move(c,can[0],v),230)}
+  pick=can.map(i=>[c,i]);S.msg=`${nameOf(c)} rolled ${v}. Tap a token.`;render();
+}
+function later(f,ms){busy=true;render();const g=gid;setTimeout(()=>{if(g!=gid)return;busy=false;f()},ms)}
+// A tap picks the movable token nearest the finger, so one under a pile (or under another colour) is easy to move.
+// Any other tap on a colour's corner box is counted quietly: 2–6 quick taps (under 1 s apart) set that colour's
+// next throw, any time and whoever's turn it is; one tap changes nothing, more than six cancels it. Nothing shows.
+const taps={},code={};
+$('board').addEventListener('pointerdown',e=>{
+  const svg=$('board'),pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
+  const m=svg.getScreenCTM();if(!m)return;const q=pt.matrixTransform(m.inverse());
+  if(pick.length&&!busy){
+    let best=null,bd=1e9;
+    pick.forEach(([c,i])=>{const [x,y]=spot(c,S.tok[c][i],i);const d=Math.hypot(x-q.x,y-.15-q.y);if(d<bd){bd=d;best=[c,i]}});
+    if(best&&bd<1.4){e.preventDefault();pick=[];move(best[0],best[1],rolled);return}
+  }
+  const c=ORIGIN.findIndex(([r,co])=>q.x>=co&&q.x<co+6&&q.y>=r&&q.y<r+6);
+  if(c<0||!S.tok[c])return;
+  const now=performance.now(),t=taps[c]||(taps[c]={n:0,last:0});
+  if(now-t.last>1000)t.n=0;
+  t.n++;t.last=now;
+  if(t.n>=2&&t.n<=6)code[c]=t.n;else if(t.n>6)delete code[c];
+});
+function move(c,i,v){
+  busy=true;pick=[];
+  const t=S.tok[c],g=gid;let steps=t[i]<0?1:v;
+  const hop=()=>{if(g!=gid)return;t[i]=t[i]<0?0:t[i]+1;steps--;render();stepSound();
+    const pw=$('t'+c+i).querySelector('.pawn');pw.classList.remove('jump');void pw.getBBox();pw.classList.add('jump');if(steps>0)setTimeout(hop,118);else setTimeout(()=>{if(g==gid)land(c,i,v)},130)};
+  hop();
+}
+function land(c,i,v){
+  busy=false;const p=S.tok[c][i];let cut=null;
+  if(p<=50){const idx=(START[c]+p)%52;
+    if(!SAFE.has(idx))S.players.forEach(o=>{if(o==c)return;S.tok[o].forEach((q,j)=>{if(q>=0&&q<=50&&(START[o]+q)%52==idx){S.tok[o][j]=-1;cut=o}})});}
+  const home=p==56;
+  if(S.tok[c].every(q=>q==56)&&!S.ranks.includes(c)){S.ranks.push(c);
+    const left=S.players.filter(o=>!S.ranks.includes(o));
+    if(left.length<=1){S.ranks.push(...left);S.over=true;S.msg='';render();return showEnd()}
+    S.msg=`${nameOf(c)} finished, place ${S.ranks.length}!`;render();return later(nextTurn,800);}
+  if(cut!=null)S.msg=`${nameOf(c)} cut ${nameOf(cut)}! Roll again.`;
+  else if(home)S.msg=`${nameOf(c)} reached home! Roll again.`;
+  else if(v==6)S.msg=`A 6! ${nameOf(c)} rolls again.`;
+  if(cut!=null||home||v==6){render();return}
+  nextTurn();
+}
+function nextTurn(){
+  S.sixes=0;const n=S.players.length;
+  do{S.turn=(S.turn+1)%n}while(S.ranks.includes(S.players[S.turn]));
+  S.msg='Tap the dice to roll.';render();
+}
+
+/* ---- setup and end ---- */
+function setupOpen(){
+  $('setup').hidden=false;
+  document.querySelectorAll('#count button').forEach(b=>b.classList.toggle('sel',+b.dataset.n==setupN));
+  const players=setupN==2?[0,2]:setupN==3?[0,1,2]:[0,1,2,3];
+  $('names').innerHTML=players.map(c=>`<label><span style="background:${HEX[COL[c]]}"></span><input id="name-${COL[c]}" maxlength="14" value="${esc(names[COL[c]])}" aria-label="${LABEL[COL[c]]} player's name"></label>`).join('');
+}
+$('count').addEventListener('click',e=>{const b=e.target.closest('button');if(b){saveNames();setupN=+b.dataset.n;setupOpen()}});
+function saveNames(){document.querySelectorAll('#names input').forEach(inp=>{const k=inp.id.slice(5);names[k]=inp.value.trim()||LABEL[k]});store.set('ludo-names',names)}
+$('startBtn').onclick=()=>{saveNames();gid++;if(holding!=null){holding=null;cancelAnimationFrame(flick);stopRattle();document.querySelectorAll('.dice').forEach(d=>d.classList.remove('shake'))}
+  for(const k in rolling)rolling[k]=false;S=fresh(setupN);pick=[];busy=false;$('setup').hidden=true;faces={};render()};
+$('newBtn').onclick=setupOpen;
+$('againBtn').onclick=()=>{$('end').hidden=true;setupOpen()};
+function showEnd(){
+  $('endTitle').textContent=`${nameOf(S.ranks[0])} wins!`;
+  $('rank').innerHTML=S.ranks.map(c=>`<li style="color:${DARK[COL[c]]}">${esc(nameOf(c))}</li>`).join('');
+  $('end').hidden=false;
+}
+
+function start(data){
+  drawBoard();
+  const saved=data&&data.players?data:store.get('ludo-game');
+  if(saved&&saved.players&&!saved.over){S=saved;S.dry=S.dry||{};S.msg='Tap the dice to roll.';render()}
+  else{S=fresh(4);
+    // a game already under way, so the first view shows play
+    S.tok={0:[-1,12,30,-1],1:[-1,-1,5,41],2:[56,-1,22,-1],3:[-1,-1,-1,9]};
+    S.msg='Tap the dice to roll.';render();setupOpen();}
+}
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+
+</body></html>
