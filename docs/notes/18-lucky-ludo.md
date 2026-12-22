@@ -9,7 +9,7 @@ A pass-and-play Ludo board, one HTML page (artifact https://claude.ai/artifact/3
 
 ## Finishing medals (22 Dec 2026)
 
-ChatGPT made the 1st-4th place medals (gold crown, silver, bronze, violet jewel), each with its own Web Audio sound, and a new results card; it handed them over in the private desk. Claude attached them to `index.html` with its script and checked 6 full games (2, 3 and 4 players): 0 rule breaks, no page errors, the results card opens after the last medal. No network, no storage, dice and moves unchanged.
+ChatGPT made the 1st-4th place medals (gold crown, silver, bronze, violet jewel), each with its own Web Audio sound, and a new results card; it handed them over in the private desk. Claude attached them to `index.html` with its script and checked 5 full games (2, 3 and 4 players): 0 rule breaks, no page errors, the results card opens after the last medal. No network, no storage, dice and moves unchanged.
 
 ## Dice roll (22 Dec 2026)
 
