@@ -34,9 +34,9 @@ class BridgeRepo(private val token: String, val owner: String, val repo: String)
         return String(Base64.decode(b64, Base64.DEFAULT), Charsets.UTF_8)
     }
 
-    /** A file's raw bytes (any size up to GitHub's 100 MB). */
-    fun bytes(path: String): ByteArray {
-        val c = URL("$API/repos/$owner/$repo/contents/${path(path)}").openConnection() as HttpURLConnection
+    /** A file's raw bytes (any size up to GitHub's 100 MB), from the main branch or from [ref]. */
+    fun bytes(path: String, ref: String? = null): ByteArray {
+        val c = URL("$API/repos/$owner/$repo/contents/${path(path)}" + if (ref != null) "?ref=$ref" else "").openConnection() as HttpURLConnection
         return try {
             c.connectTimeout = 15_000
             c.readTimeout = 60_000

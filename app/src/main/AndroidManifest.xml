@@ -289,6 +289,13 @@
             android:exported="true"
             android:permission="com.xarvis.ai.permission.EYES" />
 
+        <!-- Small updates for Rex's own games: read only, and only for the apps on his list, checked by their signing key
+             (mission/PatchDoor). No permission, because the games carry their own key; it never hands out the GitHub key. -->
+        <provider
+            android:name=".mission.PatchProvider"
+            android:authorities="com.xarvis.ai.patches"
+            android:exported="true" />
+
         <service
             android:name=".service.XarvisService"
             android:exported="false"
