@@ -48,7 +48,7 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
 
     data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
 
-    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX, STATE, EXPECT, CHECK, RELEASE }
+    enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX, STATE, EXPECT, CHECK, RELEASE, PICK }
 
     companion object {
         const val MAX_STEPS = 80
@@ -145,6 +145,9 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                 "open" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.OPEN, unquote(it)) }
                 "tap", "click", "press" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.TAP, unquote(it)) }
                 "long" -> rest.removePrefix("press ").takeIf { it.isNotBlank() }?.let { s(Kind.LONG, unquote(it)) }
+                // "pick My CV.pdf": a tap with the "controlling" banner hidden for a moment — Android's file picker ignores
+                // touches while another app's window covers part of the screen (it filters obscured touches).
+                "pick" -> rest.takeIf { it.isNotBlank() }?.let { s(Kind.PICK, unquote(it)) }
                 // "drag King Ludo to 50% 60%": hold the thing, then carry it there (an app icon onto the home screen).
                 "drag" -> Regex("""^(.+?)\s+to\s+(\S+?)[\s,]+(\S+)$""", RegexOption.IGNORE_CASE).find(rest.trim())?.let { m ->
                     val x = frac(m.groupValues[2]) ?: return@let null

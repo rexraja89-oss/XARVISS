@@ -56,6 +56,10 @@ class LocalPhone(
 
     override suspend fun end() = withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
 
+    override suspend fun banner(show: Boolean) {
+        if (show) runCatching { begin() } else withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
+    }
+
     // The same screen asked for again with nothing done in between (a step, the money check, the answer): reuse it.
     // On the G-Tab each listing is a round trip to the Hands app, so a live "read" listed the screen three times.
     @Volatile private var cached: PhoneAgent.Screen? = null

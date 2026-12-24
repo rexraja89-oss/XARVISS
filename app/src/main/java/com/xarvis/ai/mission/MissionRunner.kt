@@ -172,6 +172,15 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             io.pause(SETTLE_MS)
             Outcome(true, "scrolled ${step.arg}")
         }
+        Mission.Kind.PICK -> {
+            phone.banner(false)
+            try {
+                io.pause(BANNER_GONE_MS)
+                tap(step.arg, long = false, waitMs = TAP_WAIT_MS, canScroll = true)
+            } finally {
+                phone.banner(true)
+            }
+        }
         Mission.Kind.DRAG -> tap(step.arg, long = false, waitMs = TAP_WAIT_MS, canScroll = true, dragTo = step.arg2)
         Mission.Kind.SWIPE -> {
             val (x, y) = step.arg.split(",").map { it.toFloat() }
@@ -327,6 +336,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
 
     companion object {
         const val MAX_MS = 15 * 60_000L
+        /** How long the banner is away before a `pick` tap (the picker must see an uncovered screen). */
+        const val BANNER_GONE_MS = 700L
         private val QUIET = setOf(
             Mission.Kind.UNLINK, Mission.Kind.NOTE, Mission.Kind.CRASHES, Mission.Kind.DOWNLOAD, Mission.Kind.WAIT, Mission.Kind.CODEX,
             Mission.Kind.STATE, Mission.Kind.RELEASE,

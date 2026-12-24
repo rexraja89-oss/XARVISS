@@ -26,3 +26,5 @@ This session (Claude in the cloud) can't reach the phones, only GitHub; so GitHu
 without internet fetch its small signed updates from its private repo through XARVIS's GitHub key (the key is never handed over). Who may ask and
 which repo: `games.json` in the bridge repo (package, repo, branch, certificate), checked by `PatchDoor` (pure, `PatchDoorTest`). Don't name the
 private game repos here; their side is described in the bridge repo's `game/README.md`.
+
+**`pick <label>`** (24 Dec 2026): a tap with the "XARVIS is controlling this phone" banner hidden for 0.7 s (`Target.banner(false)`, back on afterwards even on failure). Android's file picker (DocumentsUI, opened by a web form's file box) ignored every XARVIS tap — tap, label tap, long press — because it filters touches while another app's window covers part of the screen. Used to attach Rex's CV to the Akkodis and Manpower application forms on the G-Tab.
