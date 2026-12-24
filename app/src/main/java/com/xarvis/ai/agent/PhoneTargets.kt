@@ -56,6 +56,10 @@ class LocalPhone(
 
     override suspend fun end() = withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
 
+    override suspend fun click(label: String): Boolean = withContext(Dispatchers.IO) { acted();
+        runCatching { hands().tapText(label) }.getOrDefault(false)
+    }
+
     override suspend fun banner(show: Boolean) {
         if (show) runCatching { begin() } else withContext(Dispatchers.IO) { runCatching { hands().controlBanner(null) {} }.let { } }
     }

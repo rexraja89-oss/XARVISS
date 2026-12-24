@@ -327,6 +327,19 @@ class MissionTest {
         assertEquals(listOf("banner off", "tap", "banner on"), events)
     }
 
+    @Test fun picksByAccessibilityClickWhenThePhoneCan() = runBlocking {
+        val events = ArrayList<String>()
+        val inner = Phone(mapOf("files" to PhoneAgent.Screen("Files", listOf(el(1, "My CV.pdf", 700)), 1080, 2316)), "files")
+        val phone = object : PhoneAgent.Target by inner {
+            override suspend fun banner(show: Boolean) { events += if (show) "banner on" else "banner off" }
+            override suspend fun click(label: String): Boolean { events += "click $label"; return true }
+            override suspend fun tap(x: Int, y: Int) { events += "tap" }
+        }
+        val r = MissionRunner(phone, Clock()).run(Mission.parse("pick My CV.pdf"))
+        assertTrue(r.summary, r.finished)
+        assertEquals(listOf("banner off", "click My CV.pdf", "banner on"), events)
+    }
+
     @Test fun neverTapsItsOwnProgressLine() {
         val s = PhoneAgent.Screen("com.xarvis.ai", listOf(el(1, "🟢 On — looking every 30 s. ▶ 3/12: tap Edit", 200), el(2, "Edit", 900)), 1080, 2316)
         assertEquals(900, MissionRunner.find(s, "Edit")!!.y)

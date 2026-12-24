@@ -176,7 +176,13 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             phone.banner(false)
             try {
                 io.pause(BANNER_GONE_MS)
-                tap(step.arg, long = false, waitMs = TAP_WAIT_MS, canScroll = true)
+                // A file picker's list ignores simulated fingers (only real ones or an accessibility click), so the
+                // item is clicked through Accessibility first; a plain tap only when the phone can't do that.
+                val e = find(phone.screen(), step.arg)
+                if (e != null && !never(e.label) && phone.click(e.label)) {
+                    io.pause(SETTLE_MS)
+                    Outcome(true, "picked \"${e.label}\"")
+                } else tap(step.arg, long = false, waitMs = TAP_WAIT_MS, canScroll = true)
             } finally {
                 phone.banner(true)
             }

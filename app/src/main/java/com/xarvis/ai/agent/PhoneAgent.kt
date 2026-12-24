@@ -53,6 +53,8 @@ class PhoneAgent(
         suspend fun drag(x: Int, y: Int, x2: Float, y2: Float): Boolean = false
         /** Shows (true) or hides (false) the "controlling this phone" banner, for a `pick` in a file picker. */
         suspend fun banner(show: Boolean) {}
+        /** An accessibility click on the item labelled [label] (no simulated finger); false where not possible. */
+        suspend fun click(label: String): Boolean = false
         /** Opens a web address in the browser; false when this phone can't. */
         suspend fun openUrl(url: String): Boolean = false
         /** Presses the keyboard's Enter/Send/Search in the box with the cursor; false when not possible. */
