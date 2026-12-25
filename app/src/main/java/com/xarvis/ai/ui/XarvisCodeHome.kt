@@ -83,11 +83,18 @@ private fun SessionRow(s: CodeSession, onOpen: () -> Unit, onDelete: () -> Unit)
         ) { Text("</>", fontFamily = FontFamily.Monospace, color = XarvisCyan, style = MaterialTheme.typography.labelMedium) }
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(s.title.ifBlank { "New session" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(truncate(s.title.ifBlank { "New session" }, 40), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
             Text("${s.subtitle} · ${ago(s.updatedAt)}", style = MaterialTheme.typography.labelSmall, color = XarvisMuted, maxLines = 1)
         }
         TextButton(onClick = onDelete) { Text("✕", color = XarvisMuted) }
     }
+}
+
+private fun truncate(text: String, limit: Int): String {
+    if (text.length <= limit) return text
+    val sub = text.substring(0, limit)
+    val lastSpace = sub.lastIndexOf(' ')
+    return if (lastSpace > 0) sub.substring(0, lastSpace) + "..." else sub + "..."
 }
 
 private fun ago(millis: Long): String {
