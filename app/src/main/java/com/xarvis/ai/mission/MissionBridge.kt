@@ -516,6 +516,7 @@ object MissionBridge {
             "network: ${network(c)}",
             "XARVIS Hands: $hands",
             "brains: " + runCatching { (c as XarvisApp).core.brains.report() }.getOrDefault("unknown"),
+            "automatic brightness: ${BrightnessWatch.report(c)}",
             "driving: ${drive.who(now)}$paused",
             "asked by: $who (command $id)",
         ).joinToString("\n")

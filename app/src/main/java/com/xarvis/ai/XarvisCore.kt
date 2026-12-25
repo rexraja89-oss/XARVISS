@@ -586,6 +586,12 @@ class XarvisCore(context: Context) {
         com.xarvis.ai.hands.ScreenHost.onSession = { by -> controlNote(by) }
         scope.launch { reportUpdate() }
         scope.launch { com.xarvis.ai.know.ProjectBrain.keepFresh(appContext) }
+        com.xarvis.ai.mission.BrightnessWatch.start(appContext) {
+            // The first line of the screen's list is the app's name, "[Settings]".
+            val hands = com.xarvis.ai.hands.HandsBridge.service ?: com.xarvis.ai.hands.ExternalHands.get(appContext)
+            hands?.screenElements(3)?.lineSequence()?.firstOrNull()?.trim('[', ']', ' ')?.take(40)
+                ?.let { if (com.xarvis.ai.agent.PhoneAgent.Safety.moneyApp(it)) "a banking or payment app" else it }
+        }
         board.start()
         // Claude's missions, when Rex switched them on. The relay is handed over here: asking XarvisApp.core for it
         // while this core is still being built made a new core, which did the same, forever (v1.0.409 stuck on its logo).
