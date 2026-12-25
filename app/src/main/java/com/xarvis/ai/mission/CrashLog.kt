@@ -32,8 +32,12 @@ object CrashLog {
         }
     }
 
-    /** The saved crashes, newest first; "" when there are none. */
-    fun read(context: Context): String =
-        File(context.filesDir, "crashes").listFiles()?.sortedByDescending { it.name }
-            ?.joinToString("\n\n---\n\n") { runCatching { it.readText() }.getOrDefault("") } ?: ""
+    /** The last phone job's diary (which step when; [com.xarvis.ai.agent.PhoneAgent.diary]). */
+    fun job(context: Context, diary: String) { runCatching { File(context.filesDir, "last-phone-job.txt").writeText(diary.take(8_000)) } }
+
+    /** The last phone job's diary, then the saved crashes, newest first; "" when there are none. */
+    fun read(context: Context): String = (
+        listOfNotNull(runCatching { File(context.filesDir, "last-phone-job.txt").readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { "last phone job:\n$it" }) +
+            File(context.filesDir, "crashes").listFiles()?.sortedByDescending { it.name }.orEmpty().map { f -> runCatching { f.readText() }.getOrDefault("") }
+        ).joinToString("\n\n---\n\n")
 }

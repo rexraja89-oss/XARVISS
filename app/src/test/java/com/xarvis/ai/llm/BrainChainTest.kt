@@ -54,6 +54,16 @@ class BrainChainTest {
         assertEquals(listOf("Groq", "Gemini"), BrainChain.awakeFirst(listOf(slow, quick), "chat").map { it.label })
     }
 
+    @Test fun howASlowBrainReallyEndedIsNoted() = runBlocking {
+        val late = object : Brain by Fake("Gemini") {
+            override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String { Thread.sleep(600); throw QuotaReached("limit") }
+        }
+        assertEquals("from Groq", BrainChain.race(listOf(late, Slow("Groq", 10)), "chat", hedgeMs = 100) { it.chat("s", "m", 10) }.first)
+        assertTrue(BrainChain.healthOf(late).contains("too slow"))
+        Thread.sleep(900)
+        assertTrue(BrainChain.healthOf(late), BrainChain.healthOf(late).contains("free limit used up"))
+    }
+
     @Test fun aPaidBrainNeverJoinsJustBecauseAFreeOneIsSlow() = runBlocking {
         val slow = Slow("Gemini", 500)
         val paid = Slow("OpenAI", 10, free = false)

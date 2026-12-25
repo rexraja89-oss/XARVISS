@@ -43,7 +43,7 @@ class OpenAiCompat(
 
     override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String = ask(systemPrompt, message, maxTokens, null, null)
 
-    override fun sees(): Boolean = hasKey() && (discover || order(seeing = true).isNotEmpty())
+    override fun sees(): Boolean = hasKey() && ((discover && listed.isEmpty()) || order(seeing = true).isNotEmpty())
 
     override suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): String =
         ask(systemPrompt, message, maxTokens, imageB64, mime)

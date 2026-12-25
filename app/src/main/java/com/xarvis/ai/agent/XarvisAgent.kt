@@ -1095,7 +1095,7 @@ class XarvisAgent(
         val known = book.exact(name)
         val result = try {
             val replayed = known?.let { replayLearned(target, it, onPartial) }.orEmpty()
-            val said = agent.run(task.goal, replayed)
+            val said = try { agent.run(task.goal, replayed) } finally { com.xarvis.ai.mission.CrashLog.job(appContext, agent.diary()) }
             when {
                 known == null -> if (agent.finished) agent.trail.skill(name, System.currentTimeMillis())?.let { book.learn(it, com.xarvis.ai.task.Trail.KEEP) }
                 !agent.finished -> book.delete(known.name) // it doesn't lead there any more: learned again next time
@@ -1131,9 +1131,9 @@ class XarvisAgent(
      */
     private suspend fun agentSee(prompt: String, jpeg: ByteArray): String? {
         // While every brain that sees is resting, the list of what's on screen decides at once.
-        if (settings.getBoolean("privateLock", false) || !cloud.sightAwake() || !cloud.online()) return null
+        if (settings.getBoolean("privateLock", false) || !cloud.sightAwake(freeOnly = true) || !cloud.online()) return null
         val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
-        return runCatching { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400).text }
+        return runCatching { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400, freeOnly = true).text }
             .onFailure { android.util.Log.w("XarvisAgent", "No cloud brain could look; deciding from the list", it) }
             .getOrNull()?.takeIf { it.isNotBlank() }
     }
@@ -1143,11 +1143,11 @@ class XarvisAgent(
      * used-up Gemini meant the small Gemma at once), then this phone's Gemma, or the linked phone's.
      */
     private suspend fun agentThink(prompt: String, onPartial: (String) -> Unit): String? {
-        if (!settings.getBoolean("privateLock", false) && cloud.anyKey() && cloud.online()) {
+        if (!settings.getBoolean("privateLock", false) && cloud.anyFreeKey() && cloud.online()) {
             // The plan and the check before "done" are extras: they never hold up the job for long. The call runs apart,
             // because a network call can't be cut off in the middle: STOP and the time limit don't wait for it.
             val extra = prompt.startsWith("PLAN") || prompt.startsWith("CHECK")
-            val call = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { runCatching { cloud.chat(PhoneAgent.SYSTEM, prompt, 400) {}.text }.getOrNull() }
+            val call = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { runCatching { cloud.chat(PhoneAgent.SYSTEM, prompt, 400, freeOnly = true) {}.text }.getOrNull() }
             val said = try {
                 kotlinx.coroutines.withTimeoutOrNull(if (extra) EXTRA_THINK_MS else THINK_MS) { call.await() }
             } finally {

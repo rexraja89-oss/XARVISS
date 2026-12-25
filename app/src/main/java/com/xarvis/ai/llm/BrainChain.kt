@@ -7,7 +7,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -54,11 +53,6 @@ class BrainChain(context: Context) {
             listOf("qwen/qwen-2.5-coder-32b-instruct:free", "meta-llama/llama-3.3-70b-instruct:free"),
             "openrouter.ai → Keys. Free models, no card.",
             mapOf("X-Title" to "XARVIS"),
-        ),
-        OpenAiCompat(
-            appContext, "github", "GitHub Models", "https://models.github.ai/inference",
-            listOf("openai/gpt-4o-mini", "gpt-4o-mini"),
-            "github.com → Settings → Developer settings → tokens. Free.",
         ),
         OpenAiCompat(
             appContext, "openai", "OpenAI", "https://api.openai.com/v1",
@@ -121,14 +115,23 @@ class BrainChain(context: Context) {
     fun report(): String = enabled().joinToString(" · ") { "${it.label}: ${healthOf(it)}" }.ifBlank { "no cloud brain has a key" }
 
     /** True when some brain with a key can look at a screenshot. */
-    fun canSee(): Boolean = enabled().any { it.sees() }
+    fun canSee(freeOnly: Boolean = false): Boolean = brains(freeOnly).any { it.sees() }
 
     /** Whether looking is worth trying now: false while every brain that sees is resting. */
-    fun sightAwake(): Boolean = enabled().any { it.sees() && awake(it, "see") }
+    fun sightAwake(freeOnly: Boolean = false): Boolean = brains(freeOnly).any { it.sees() && awake(it, "see") }
 
     /** The first brain that can see and answers. */
-    suspend fun see(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer =
-        firstSight(enabled(), systemPrompt, message, imageB64, mime, maxTokens)
+    suspend fun see(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int, freeOnly: Boolean = false): Answer =
+        firstSight(brains(freeOnly), systemPrompt, message, imageB64, mime, maxTokens)
+
+    /**
+     * [freeOnly]: never a brain that costs Rex money (26 Dec 2026: a phone job asks at every step, and with the free
+     * ones busy its screenshots went to his paid OpenAI credit). For jobs that ask many times: phone jobs, XARVIS Code.
+     */
+    private fun brains(freeOnly: Boolean): List<Brain> = enabled().filter { !freeOnly || it.free }
+
+    /** True if any free brain has a key. */
+    fun anyFreeKey(): Boolean = brains(true).isNotEmpty()
 
     /** True if any brain (Gemini or a backup) has a key. */
     fun anyKey(): Boolean = all().any { it.hasKey() }
@@ -150,8 +153,8 @@ class BrainChain(context: Context) {
     data class Answer(val text: String, val via: String)
 
     /** Solo: the first brain that answers, falling through the chain on quota/error. */
-    suspend fun chat(systemPrompt: String, message: String, maxTokens: Int = 1536, onStage: (String) -> Unit): Answer =
-        firstAnswer(enabled(), systemPrompt, message, maxTokens, onStage)
+    suspend fun chat(systemPrompt: String, message: String, maxTokens: Int = 1536, freeOnly: Boolean = false, onStage: (String) -> Unit): Answer =
+        firstAnswer(brains(freeOnly), systemPrompt, message, maxTokens, onStage)
 
     /**
      * Council: one brain drafts, a different brain reviews and writes the best final answer. With
@@ -193,7 +196,7 @@ class BrainChain(context: Context) {
         /** Every brain is asked again at once (a new key, a new choice; tests). */
         internal fun wakeAll() = health.clear()
 
-        private fun healthOf(b: Brain): String = listOf("chat", "see").mapNotNull { w -> health["${b.id}/$w"]?.let { (if (w == "see") "pictures: " else "") + it.line } }.joinToString("; ").ifBlank { "not asked yet" }
+        internal fun healthOf(b: Brain): String = listOf("chat", "see").mapNotNull { w -> health["${b.id}/$w"]?.let { (if (w == "see") "pictures: " else "") + it.line } }.joinToString("; ").ifBlank { "not asked yet" }
 
         /**
          * Asks the brains one after another and returns the first answer. The next one starts when one fails, or when it's
@@ -207,6 +210,7 @@ class BrainChain(context: Context) {
             val answers = Channel<Triple<Brain, Result<T>, Long>>(Channel.UNLIMITED)
             val running = LinkedHashSet<Brain>()
             var asked = 0
+            val over = java.util.concurrent.atomic.AtomicBoolean(false)
             var lastError: Throwable? = null
             var quota: QuotaReached? = null
             fun start() {
@@ -214,7 +218,16 @@ class BrainChain(context: Context) {
                 running += b
                 starting(asked++, b)
                 val t0 = now()
-                scope.launch { answers.trySend(Triple(b, runCatching { call(b) }, now() - t0)) }
+                scope.launch {
+                    val said = runCatching { call(b) }
+                    val ms = now() - t0
+                    answers.trySend(Triple(b, said, ms))
+                    // Too late to count, but how it really ended is worth knowing (a used-up limit looks like slowness).
+                    if (over.get()) {
+                        val why = said.exceptionOrNull()?.let { if (it is QuotaReached) "free limit used up" else "failed: ${(it.message ?: it.javaClass.simpleName).take(90)}" } ?: "answered too late"
+                        health.computeIfPresent("${b.id}/$what") { _, h -> if (h.until == 0L) h else Health(h.until, h.fails, "$why after ${ms / 1000} s") }
+                    }
+                }
             }
             val from = now()
             val until = from + patienceMs
@@ -245,7 +258,7 @@ class BrainChain(context: Context) {
                 }
                 running.forEach { rest(it, what, "no answer in ${patienceMs / 1000} s") }
             } finally {
-                scope.cancel() // a call on the way can't be cut off; nobody waits for it any more
+                over.set(true) // a call on the way can't be cut off; nobody waits for it any more
             }
             throw quota ?: lastError ?: IllegalStateException("no cloud brain answered")
         }

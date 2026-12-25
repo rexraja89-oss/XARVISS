@@ -108,6 +108,12 @@ class PhoneAgent(
         data class Fail(val why: String) : Action
     }
 
+    private val times = mutableListOf<String>()
+    private val began = System.currentTimeMillis()
+
+    /** What it did and when, for finding out why a job was slow or lost; never what was typed. */
+    fun diary(): String = times.joinToString("\n")
+
     /** Works on [goal]. [already]: what a replay of the last time did just now (so it isn't done twice). */
     suspend fun run(goal: String, already: List<String> = emptyList()): String {
         finished = false
@@ -118,10 +124,12 @@ class PhoneAgent(
             var plan = ""
             var rescues = 0
             var doubts = 0
+            var lookNow = !careful // send a picture with the next question
             /** Stuck: false when there's no other try left; else the brain is told what failed and starts afresh. */
             suspend fun anotherWay(why: String): Boolean {
                 if (!careful || rescues >= MAX_RESCUES) return false
                 rescues++
+                lookNow = true
                 progress("🔁 Stuck ($why) — trying another way ($rescues/$MAX_RESCUES)")
                 did += "(STUCK: $why. That way doesn't work: choose a really different one — another menu, search, BACK, or the app's website)"
                 return true
@@ -141,6 +149,8 @@ class PhoneAgent(
                     ?.take(7)?.joinToString("\n") { it.take(140) }.orEmpty()
             }
             var confused = 0
+            // The list of what's on screen is enough for most screens and answered in a second (26 Dec 2026); a picture is
+            // slow and its free limits are small, so it's only sent when the list can't settle it.
             var seeing = true // until the seeing brain says no (no key, offline, out of quota)
             var before: String? = null
             var still = 0
@@ -166,16 +176,19 @@ class PhoneAgent(
                 }
                 acted = false
                 before = now
-                progress("🤖 Step $step on ${target.name}: ${if (seeing) "looking" else "thinking"}… (${screen.app})")
+                progress("🤖 Step $step on ${target.name}: ${if (seeing && (lookNow || still > 0 || confused > 0)) "looking" else "thinking"}… (${screen.app})")
                 val text = prompt(goal, did, screen, plan, notes, tips(screen.app))
                 var raw: String? = null
-                if (seeing) {
+                if (seeing && (lookNow || still > 0 || confused > 0 || screen.elements.size < FEW_LABELS)) {
+                    lookNow = !careful
                     val jpeg = runCatching { target.look() }.getOrNull()
                     raw = jpeg?.let { runCatching { see(text + SEEING_NOTE, it) }.getOrNull() }
                     if (raw == null) seeing = false
                 }
                 if (raw == null) raw = think(text) ?: return "My brain isn't available right now, so I stopped."
                 val action = parse(raw)
+                times += "${(System.currentTimeMillis() - began) / 1000} s · step $step · ${screen.app} · " +
+                    (action?.let { if (it is Action.Type) "Type in ${it.n}" else it.toString().take(120) } ?: "unclear: ${raw.take(80)}")
                 if (action == null) {
                     if (++confused >= 3 && !(anotherWay("unclear answers").also { if (it) confused = 0 })) return "I couldn't work out what to do next on ${target.name}. " + summary(did)
                     did += "(an unclear answer — answer with one line in the format)"
@@ -366,6 +379,8 @@ class PhoneAgent(
         }
         /** With a brain that sees the screen, longer jobs (a web page with many steps) are worth trying. */
         const val MAX_STEPS_SEEING = 40
+        /** With fewer things than this in the list, the screen is mostly pictures: it's looked at. */
+        const val FEW_LABELS = 5
 
         /** Added to the prompt when the screenshot comes with it. */
         const val SEEING_NOTE = "\n(The screenshot of this screen is attached. Prefer TAP <number> when the thing is in the " +

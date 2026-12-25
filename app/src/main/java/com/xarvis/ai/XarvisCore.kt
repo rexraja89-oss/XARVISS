@@ -1179,16 +1179,16 @@ class XarvisCore(context: Context) {
     }
 
     /** XARVIS Code needs a cloud brain to write code (Gemma on-device is too small for this). */
-    fun cloudReady(): Boolean = cloudLlm.anyKey() && cloudLlm.online()
+    fun cloudReady(): Boolean = cloudLlm.anyFreeKey() && cloudLlm.online()
     /** Ask the cloud brain chain to write code for a project (a whole file needs a big output budget). */
-    suspend fun generateCode(system: String, user: String): String = cloudLlm.chat(system, user, maxTokens = 8192) {}.text
+    suspend fun generateCode(system: String, user: String): String = cloudLlm.chat(system, user, maxTokens = 8192, freeOnly = true) {}.text
     /** Whether some cloud brain that can see pictures is ready (Gemini, or a backup that sees; 25 Dec 2026). */
-    fun visionReady(): Boolean = cloudLlm.canSee() && cloudLlm.online()
+    fun visionReady(): Boolean = cloudLlm.canSee(freeOnly = true) && cloudLlm.online()
     /** The brain chain itself: which brain comes first, Rex's own brain (☰ → BRAIN). */
     val brains: com.xarvis.ai.llm.BrainChain get() = cloudLlm
     /** Ask a brain that sees to write code from a prompt plus an attached screenshot. */
     suspend fun generateCodeWithImage(system: String, user: String, imageB64: String, mime: String): String =
-        cloudLlm.see(system, user, imageB64, mime, maxTokens = 8192).text
+        cloudLlm.see(system, user, imageB64, mime, maxTokens = 8192, freeOnly = true).text
 
     // ---- tools XARVIS Code can use (same ones XARVIS main has) ----
     /** Web search for research (Brave if a key is set, else DuckDuckGo). Returns the top results as text. */
