@@ -35,6 +35,9 @@ class OpenAiCompat(
     @Volatile private var listed: List<ModelPick.Model> = emptyList()
     @Volatile private var listedAt = 0L
 
+    /** Models whose free limit is used up, until when (each has its own). */
+    private val resting = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     private val keys = BrainKeys(context.applicationContext)
 
     override fun hasKey(): Boolean = keys.has(id)
@@ -57,12 +60,17 @@ class OpenAiCompat(
         var lastError: Exception? = null
         var quota: QuotaReached? = null
         val until = System.currentTimeMillis() + BRAIN_MS
-        for (model in order(seeing)) {
+        val now = System.currentTimeMillis()
+        val all = order(seeing)
+        val awake = all.filter { (resting[it] ?: 0L) <= now }
+        if (all.isNotEmpty() && awake.isEmpty()) throw QuotaReached("$label's free limit is used up for now", all.minOf { resting[it] ?: now } - now)
+        for (model in awake) {
             if (System.currentTimeMillis() > until) break
             try {
                 return@withContext call(model, key, systemPrompt, message, maxTokens, imageB64, mime)
             } catch (e: QuotaReached) {
-                quota = e // free limits are per model with most providers: the next one may still have room
+                resting[model] = System.currentTimeMillis() + (e.waitMs ?: 60_000L)
+                if (quota == null || (e.waitMs ?: 60_000L) < (quota.waitMs ?: 60_000L)) quota = e // free limits are per model with most providers: the next one may still have room
             } catch (e: Exception) {
                 lastError = e // that model isn't available or failed; try the next for this provider
             }
@@ -107,8 +115,9 @@ class OpenAiCompat(
                         ),
                     ),
             )
-            .put("max_tokens", maxTokens)
+            .put("max_tokens", maxTokens + if (ModelPick.thinks(model)) 1_000 else 0)
             .put("temperature", 0.7)
+        if (model.contains("gpt-oss")) body.put("reasoning_effort", "low")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
@@ -121,7 +130,10 @@ class OpenAiCompat(
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
-            if (code == 429) throw QuotaReached("$label's free limit is used up for now")
+            if (code == 429) {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw QuotaReached("$label's free limit is used up for now", ModelPick.comeBack(conn.getHeaderField("Retry-After"), err))
+            }
             if (code == 404 || code == 400) throw ModelNotFound("model $model unavailable on $label ($code)")
             if (code >= 400) {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -131,7 +143,7 @@ class OpenAiCompat(
             }
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val text = json.optJSONArray("choices")?.optJSONObject(0)
-                ?.optJSONObject("message")?.optString("content").orEmpty().trim()
+                ?.optJSONObject("message")?.takeIf { !it.isNull("content") }?.optString("content").orEmpty().let { ModelPick.spoken(it) }
             if (text.isEmpty()) throw IllegalStateException("$label returned nothing")
             return text
         } finally {

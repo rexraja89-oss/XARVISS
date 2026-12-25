@@ -33,7 +33,31 @@ object ModelPick {
         }
     }.getOrDefault(emptyList())
 
-    private val NOT_CHAT = Regex("""(?i)whisper|tts|speech|audio|embed|guard|moderation|rerank|ocr|image-gen|flux|stable-diffusion|dall|transcri|realtime|safeguard|orpheus|lyria|imagen|veo""")
+    private val NOT_CHAT = Regex("""(?i)whisper|tts|speech|audio|embed|guard|moderation|rerank|ocr|image-gen|-image|-live|native-audio|robotics|computer-use|flux|stable-diffusion|dall|transcri|realtime|safeguard|orpheus|lyria|imagen|veo""")
+    /** Whether [id] is a model one can talk to (not one for pictures, voices…). */
+    fun chats(id: String): Boolean = !NOT_CHAT.containsMatchIn(id)
+
+    private val THINKS = Regex("""(?i)gpt-oss|qwen-?3|deepseek-r1|reason|thinking|nemotron|magistral|glm-[45]""")
+
+    /** Models that think first and spend their answer's room on it: they need more of it, or nothing is left to say. */
+    fun thinks(id: String): Boolean = THINKS.containsMatchIn(id)
+
+    /** The answer without what a model thought aloud. */
+    fun spoken(text: String): String = text.replace(Regex("""(?s)^\s*<think>.*?</think>"""), "").trim()
+
+    /**
+     * How long to leave a provider alone after "too many requests", in ms: its Retry-After header, or the time in its
+     * message ("try again in 7m12.5s", "retryDelay": "23s"); an hour for a limit counted per day. Null when it doesn't say.
+     */
+    fun comeBack(header: String?, body: String): Long? {
+        if (Regex("""(?i)per ?day|\(TPD\)|\(RPD\)|free-models-per-day""").containsMatchIn(body)) return 3_600_000L
+        val said = header?.trim()?.toDoubleOrNull()
+            ?: Regex("""(?i)(?:try again in|retryDelay"\s*:\s*")\s*(?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)""").find(body)?.let {
+                (it.groupValues[1].toDoubleOrNull() ?: 0.0) * 60 + it.groupValues[2].toDouble() / (if (it.groupValues[3].lowercase() == "ms") 1000 else 1)
+            } ?: return null
+        return (said * 1000).toLong().coerceIn(2_000L, 3_600_000L)
+    }
+
     private val SEES = Regex("""(?i)llama-4|vision|[-/]vl|qwen[\d.]*-vl|pixtral|gemma-[34]|maverick|scout|gpt-4o|gpt-4\.1|gpt-5|gemini|mistral-(?:small|medium)-(?:latest|3)""")
 
     fun canSee(m: Model): Boolean = m.sees ?: SEES.containsMatchIn(m.id)

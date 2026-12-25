@@ -12,7 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** The cloud brain hit its free daily/rate limit; XARVIS falls back to Gemma on the phone. */
-class QuotaReached(message: String) : Exception(message)
+class QuotaReached(message: String, /** When the company says to come back, in ms; null when it doesn't say. */ val waitMs: Long? = null) : Exception(message)
 
 /**
  * The optional cloud brain: Google's Gemini over its free API, chosen by Rex in ☰ → BRAIN with
@@ -107,7 +107,7 @@ class CloudLlm(context: Context) : Brain {
                 if (remember) working = model
                 return answer
             } catch (e: QuotaReached) {
-                rest(model)
+                rest(model, e.waitMs)
                 quota = e // this model's free limit: the next model has its own
             } catch (e: ModelNotFound) {
                 lastError = e // that model id isn't available to this key; try the next
@@ -119,8 +119,8 @@ class CloudLlm(context: Context) : Brain {
         throw quota ?: lastError ?: IllegalStateException("Gemini didn't answer")
     }
 
-    private fun rest(model: String) {
-        resting[model] = System.currentTimeMillis() + REST_MS
+    private fun rest(model: String, waitMs: Long?) {
+        resting[model] = System.currentTimeMillis() + (waitMs ?: REST_MS)
         if (working == model) working = null
     }
 
@@ -161,7 +161,7 @@ class CloudLlm(context: Context) : Brain {
                     (0 until methods.length()).any { methods.optString(it) == "generateContent" }
                 if (!supportsChat) continue
                 val name = m.optString("name").removePrefix("models/")
-                if (name.isNotEmpty()) ids.add(name)
+                if (name.isNotEmpty() && ModelPick.chats(name)) ids.add(name)
             }
             ids.sortedByDescending { score(it) }
         } finally {
@@ -207,7 +207,7 @@ class CloudLlm(context: Context) : Brain {
                     val a = call(model, key, systemPrompt, message, maxTokens, imageB64, mime)
                     working = model
                     return@withContext a
-                } catch (e: QuotaReached) { rest(model); quota = e } // the next model has its own free limit
+                } catch (e: QuotaReached) { rest(model, e.waitMs); quota = e } // the next model has its own free limit
                 catch (e: ModelNotFound) { lastError = e; if (working == model) working = null }
                 catch (e: Exception) { lastError = e }
             }
@@ -221,8 +221,10 @@ class CloudLlm(context: Context) : Brain {
         // budget and left no text. So it gets a fixed thinking budget and that much more room on top (Rex, 14 Nov 2026:
         // "make it strong in logic" — with thinking off, answers were quick but shallow).
         if (model.contains("flash") && (model.contains("latest") || versionAtLeast(model, 2, 5))) {
-            gen.put("thinkingConfig", JSONObject().put("thinkingBudget", THINKING_BUDGET))
-            gen.put("maxOutputTokens", maxTokens + THINKING_BUDGET)
+            // One step of a phone job needs a quick answer, not a deep one.
+            val think = if (maxTokens <= 500) THINKING_BUDGET / 2 else THINKING_BUDGET
+            gen.put("thinkingConfig", JSONObject().put("thinkingBudget", think))
+            gen.put("maxOutputTokens", maxTokens + think)
         }
         val userParts = JSONArray().put(JSONObject().put("text", message))
         if (imageB64 != null) {
@@ -242,7 +244,10 @@ class CloudLlm(context: Context) : Brain {
         try {
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode
-            if (code == 429) throw QuotaReached("Gemini's free limit is used up for now")
+            if (code == 429) {
+                val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw QuotaReached("Gemini's free limit is used up for now", ModelPick.comeBack(conn.getHeaderField("Retry-After"), err))
+            }
             if (code == 404 || code == 400) throw ModelNotFound("model $model unavailable ($code)")
             if (code >= 400) {
                 val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()

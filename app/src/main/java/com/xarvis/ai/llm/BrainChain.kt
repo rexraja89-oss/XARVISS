@@ -185,10 +185,12 @@ class BrainChain(context: Context) {
         private fun now() = System.nanoTime() / 1_000_000
 
         /** Asked last from now on: 3 minutes, then 6, 12… up to an hour while it keeps failing. */
-        private fun rest(b: Brain, what: String, line: String) {
+        private fun rest(b: Brain, what: String, line: String, waitMs: Long? = null) {
             health.compute("${b.id}/$what") { _, h ->
                 val fails = (h?.fails ?: 0) + 1
-                Health(now() + minOf(REST_MS shl (fails - 1).coerceAtMost(6), MAX_REST_MS), fails, line)
+                // A limit counted per minute is over soon: the company says when.
+                val ms = waitMs?.coerceIn(2_000L, MAX_REST_MS) ?: minOf(REST_MS shl (fails - 1).coerceAtMost(6), MAX_REST_MS)
+                Health(now() + ms, if (waitMs != null) fails - 1 else fails, line + (waitMs?.let { " (again in ${ms / 1000} s)" } ?: ""))
             }
         }
         private fun awake(b: Brain, what: String) = (health["${b.id}/$what"]?.until ?: 0L) <= now()
@@ -252,7 +254,7 @@ class BrainChain(context: Context) {
                     val e = result.exceptionOrNull()!!
                     if (e is QuotaReached) quota = e
                     lastError = e
-                    rest(b, what, if (e is QuotaReached) "free limit used up" else "failed: ${(e.message ?: e.javaClass.simpleName).take(90)}")
+                    rest(b, what, if (e is QuotaReached) "free limit used up" else "failed: ${(e.message ?: e.javaClass.simpleName).take(90)}", (e as? QuotaReached)?.waitMs)
                     val next = queue.firstOrNull()
                     if (next != null && (next.free || running.isEmpty())) start()
                 }

@@ -38,4 +38,18 @@ class ModelPickTest {
         assertEquals(listOf("b", "a", "c"), ModelPick.withFirst(listOf("a", "b", "c"), "b") { it })
         assertEquals(listOf("a", "b"), ModelPick.withFirst(listOf("a", "b"), "gone") { it })
     }
+
+    @Test fun whenToComeBack() {
+        assertEquals(7_000L, ModelPick.comeBack("7", ""))
+        assertEquals(432_500L, ModelPick.comeBack(null, "Rate limit reached for model x on tokens per minute (TPM). Please try again in 7m12.5s."))
+        assertEquals(2_000L, ModelPick.comeBack(null, "try again in 340ms"))
+        assertEquals(23_000L, ModelPick.comeBack(null, "{\"retryDelay\": \"23s\"}"))
+        assertEquals(3_600_000L, ModelPick.comeBack("5", "Rate limit exceeded: free-models-per-day"))
+        assertEquals(null, ModelPick.comeBack(null, "slow down"))
+    }
+
+    @Test fun onlyModelsOneCanTalkTo() {
+        assertEquals(listOf(true, true, false, false, false), listOf("gemini-3.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-flash-image", "gemini-2.5-flash-preview-tts", "gemini-3-flash-live").map { ModelPick.chats(it) })
+        assertEquals("Hi", ModelPick.spoken("<think>\nhm\n</think>\n\nHi"))
+    }
 }
