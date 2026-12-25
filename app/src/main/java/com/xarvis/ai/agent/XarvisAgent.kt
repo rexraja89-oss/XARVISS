@@ -1079,16 +1079,19 @@ class XarvisAgent(
             target = here
         }
         onPartial("🤖 On it, sir — working on ${target.name}. The red banner's STOP stops me.")
+        var diary: () -> String = { "" }
         val agent = PhoneAgent(
             target = target,
             think = { prompt -> agentThink(prompt, onPartial) },
-            progress = onPartial,
+            // The diary is kept while it works, so a job that hangs can be read too.
+            progress = { onPartial(it); if (it.startsWith("🤖 Step")) runCatching { com.xarvis.ai.mission.CrashLog.job(appContext, diary()) } },
             pause = { ms -> kotlinx.coroutines.delay(ms) },
             see = { prompt, jpeg -> agentSee(prompt, jpeg) },
             careful = true,
             tips = { app -> com.xarvis.ai.task.TaskManager.lessons(appContext).forApp(app) },
             learn = { app, tip -> com.xarvis.ai.task.TaskManager.lessons(appContext).add(app, tip) },
         )
+        diary = { "(still working) " + agent.diary() }
         // The same request as before: repeat what worked then (seconds, no brain); the brain only looks at the end.
         val book = com.xarvis.ai.task.TaskManager.learned(appContext)
         val name = learnedName(task)
@@ -1142,7 +1145,8 @@ class XarvisAgent(
         // While every brain that sees is resting, the list of what's on screen decides at once.
         if (settings.getBoolean("privateLock", false) || !cloud.sightAwake(freeOnly = true) || !cloud.online()) return null
         val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
-        return runCatching { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400, freeOnly = true).text }
+        // A slow look isn't worth waiting for: the list goes on without it.
+        return runCatching { kotlinx.coroutines.withTimeoutOrNull(15_000) { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400, freeOnly = true).text } }
             .onFailure { android.util.Log.w("XarvisAgent", "No cloud brain could look; deciding from the list", it) }
             .getOrNull()?.takeIf { it.isNotBlank() }
     }

@@ -8,6 +8,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneAgentParseTest {
+    @Test fun aRouteOrAVideoSearchOpensAtOnce() {
+        val maps = "https://www.google.com/maps/dir/?api=1&origin="
+        assertEquals(maps + "Dubai&destination=Abu+Dhabi&travelmode=driving", PhoneAgent.shortcut("open Google Maps, look up the drive from Dubai to Abu Dhabi and tell me the distance and time"))
+        assertEquals(maps + "Deira&destination=Dubai+Mall&travelmode=transit", PhoneAgent.shortcut("how long is it from Deira to Dubai Mall by bus?"))
+        assertEquals("https://www.youtube.com/results?search_query=godot+4+tutorial", PhoneAgent.shortcut("open YouTube, search for godot 4 tutorial and tell me the title of the first video"))
+        assertEquals("https://www.youtube.com/results?search_query=lofi+music", PhoneAgent.shortcut("search for lofi music on YouTube"))
+        for (g in listOf("open Settings and tell me the Android version", "copy the text from Notes to Chrome", "how far from here to the airport", "open YouTube and play my last video")) assertEquals(null, PhoneAgent.shortcut(g))
+    }
+
     @Test fun readsOneActionLine() {
         assertEquals(PhoneAgent.Action.Open("WhatsApp"), PhoneAgent.parse("OPEN WhatsApp"))
         assertEquals(PhoneAgent.Action.Tap(7), PhoneAgent.parse("TAP 7"))
@@ -106,6 +115,17 @@ class PhoneAgentRunTest {
         val paid = FakePhone(listOf(login))
         assertTrue(agent(paid, listOf("TAP 2")).run("pay the bill").startsWith("I stopped"))
         assertFalse(paid.did.any { it.startsWith("tap") })
+    }
+
+    @Test fun doingTheSameAgainAndAgainIsStuck() = runBlocking {
+        // A map that moves by itself: the screen is never quite the same, but nothing gets further.
+        val phone = FakePhone((1..60).map { PhoneAgent.Screen("Maps", listOf(el(1, "Your location"), el(2, "place $it")), 1080, 2340) })
+        var asked = 0
+        val prompts = mutableListOf<String>()
+        val result = PhoneAgent(phone, think = { p -> asked++; prompts += p; "TAP 1" }, progress = {}, pause = {}, careful = true).run("look around the map")
+        assertTrue(result, result.startsWith("I kept doing the same step"))
+        assertTrue("$asked", asked in 10..13)
+        assertTrue(prompts.any { "STUCK: the same step" in it })
     }
 
     @Test fun givesUpAfterUnclearAnswers() = runBlocking {
