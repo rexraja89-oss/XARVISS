@@ -686,7 +686,7 @@ private fun MessageBubble(message: ChatMessage, thinking: Boolean) {
             // SelectionContainer lets Rex long-press to select and copy XARVIS's text (he asked).
             SelectionContainer {
                 Text(
-                    message.text.ifEmpty { "thinking…" },
+                    if (message.text.isEmpty()) androidx.compose.ui.text.AnnotatedString("thinking…") else if (message.fromUser) androidx.compose.ui.text.AnnotatedString(message.text) else mdText(message.text),
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (message.text.isEmpty()) XarvisMuted else MaterialTheme.colorScheme.onSurface,
                 )
