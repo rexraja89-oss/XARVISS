@@ -154,7 +154,8 @@ object GitHubAgent {
         approve: suspend (List<String>) -> Boolean, web: suspend (String) -> String, readUrl: suspend (String) -> String,
         makeDoc: suspend (String, String) -> String, ask: suspend (String) -> String, memory: Memory,
     ): String? {
-        val title = "XARVIS repair: " + task.lineSequence().first { it.isNotBlank() }.trim().take(60)
+        // Only file names: this repo is public, and what Rex wrote may be personal.
+        val title = "XARVIS repair: " + writes.keys.joinToString(", ") { it.substringAfterLast('/') }.take(80)
         val changed = LinkedHashSet<String>()
         var pull = ""
         fun giveUp() {

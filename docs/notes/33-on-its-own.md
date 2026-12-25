@@ -28,3 +28,16 @@ Opening XARVIS on the S22 over the live line shows the Sentinel door, and after 
 **First timed jobs on the G-Tab (26 Dec 2026).** Gemini hung there (over 9 s), GitHub Models was shut down on 30 July 2026 (removed; it answered "OK" to everything), Groq answered in 0.4 to 1 s. With the free brains busy, the phone agent's screenshots went to OpenAI, Rex's paid credit, so: `freeOnly` in `BrainChain.chat`/`see` for everything that asks many times (phone jobs, XARVIS Code, repairs). Normal chat still has OpenAI as the last resort. The agent now decides from the list of labels and sends a picture only when it's stuck, unclear or the list is nearly empty. `crashes` on the live line also returns the last phone job's diary (step, time, action; never typed text).
 Free limits are mostly per minute: a brain (and each of its models) rests exactly as long as the company says (`ModelPick.comeBack`: Retry-After, "try again in 7m12s", "retryDelay"), an hour for a daily limit. An empty answer (JSON null, a model that spent everything on thinking) counts as a failure, not as "null". Gemini's list is filtered to models one can talk to.
 Timed on 1.0.507: the About-page job took 41 s (before: minutes), each step 2–3 s; 23 s of it was a plan waiting for Gemini, which needs up to 52 s on the G-Tab. Since then the app named in the goal is opened at once (`PhoneAgent.appIn`), Settings always starts on its first page (it reopens where it was left, which broke learned steps), and a slow brain gets company after 3 s in phone jobs.
+
+## Exams on 26 Dec 2026 (G-Tab, free brains only, no help from Claude)
+
+| Job | Before | After the fixes |
+|---|---|---|
+| Phone: Android version from Settings | minutes, wandering | 24 s, right |
+| Phone: search YouTube, read the first title (never done before) | — | 21 s, 6 steps, right |
+| XARVIS Code: brick breaker, then repair + trail + power-up | stretched, oval ball; second task lost | fixed and extended by itself |
+| XARVIS Code: expense tracker | — | 2 min, 8/10 |
+| XARVIS Code: split an 870-line page into three files + README | failed twice | no line lost, 9/10 |
+| Repair XARVIS: a cut-off title, told in plain words | — | right file, small edit in under a minute, built and tested by GitHub |
+
+What made the difference: every action in a reply is carried out (`GitHubAgent.parseAll`), `MOVE`, a longer memory, honest checks that run the page, and learned routes that are dropped when they break.
