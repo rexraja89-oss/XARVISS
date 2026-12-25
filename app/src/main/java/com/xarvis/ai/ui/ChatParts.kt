@@ -371,8 +371,12 @@ fun SettingsMenu(
                 )
             }
             "control" -> MenuPopup("⚙ Control", onClose = { open = null }) {
+                val here = androidx.compose.ui.platform.LocalContext.current
                 Go("XARVIS Code ›", "Build separate projects with AI — your XARVIS is never changed.", onXarvisCode)
                 Go("XARVIS Mod ›", "Hand me an offline game's file (OBB/APK/ZIP) — I open, edit and rebuild it in the cloud.", onGameMod)
+                Go("Repair XARVIS ›", "Something broken? Tell me: I mend my own code, test it, and release it when you approve. Undo is here too.") {
+                    here.startActivity(android.content.Intent(here, com.xarvis.ai.RepairActivity::class.java))
+                }
                 Go("Search folders ›", "Folders XARVIS may search when you ask \"search my phone for …\".", onFolders)
                 Go("Permissions ›", "Choose what XARVIS may do by itself, what it asks first, and what's off.", onPermissions)
                 Go("Activity log ›", "Everything XARVIS did for you, newest first.", onActivityLog)

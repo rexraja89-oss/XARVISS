@@ -10,3 +10,8 @@ Rex: "Xarvis is heavily depended on you" → "1. Learn from you… 2. Stronger�
 - `SkillStep.Do` = a mission line inside a skill (back, enter, scroll, url, wait, `if X: tap X`).
 
 **A stronger agent** (`agent/PhoneAgent`, `careful = true`): a short plan first for longer goals; when stuck it's told what failed and tries another way (twice) instead of giving up; "DONE" is checked against the screen (twice at most); new actions LONG, ENTER, WAIT, URL, REMEMBER (kept for later screens), LESSON (kept per app in the LessonBook); up to 30 steps without sight. The safety rules (`PhoneAgent.Safety`) are unchanged.
+
+**Repairing itself** (`code/Repair.kt`, `RepairActivity`, `code/SelfEdit.kt`, `SelfEditTest`; ☰ → Control → Repair XARVIS). Rex describes the fault → `GitHubAgent` with `isSelf` reads `00-repair-guide.md`, the crash reports and the code (SEARCH over a zip snapshot, READ from a line on, EDIT = old lines → new lines) → one commit on `xarvis-code/<time>` and a pull request, so CI builds and tests it → up to 4 rounds on the build's errors → Rex taps Release → squash merge of exactly the tested commit → main builds and releases. Not released → the branch is deleted. `SelfEdit.refuse`: only `app/src` and `shared/src`; never build files, existing tests, permissions, any `object Safety`, or the repair's own files and `BrainKeys`.
+**Undo** (`.github/workflows/undo.yml`): reverts the newest app change on main (marked "Undoes <sha>", so a second run takes the one before) and starts the build; a new higher version, because Android can't go back. It runs from the app or from GitHub's Actions page.
+**For Rex:** `docs/WITHOUT_CLAUDE.md`.
+Not tried yet: a whole real repair on the phone with a free brain (only the parts are tested).

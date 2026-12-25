@@ -1,0 +1,55 @@
+name: Undo last XARVIS change
+
+# Rex's way back when an update made XARVIS worse and nobody is there to help (25 Dec 2026): takes back the newest change
+# to the app's code and releases that as a new, higher version (Android can't install an older one). Started from XARVIS
+# (☰ → Control → Repair XARVIS → Undo), or, when XARVIS doesn't even open, on github.com: Actions → "Undo last XARVIS
+# change" → Run workflow. Pressing it again takes back the change before that one. Nothing is lost: it only adds a commit.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: undo
+  cancel-in-progress: false
+
+jobs:
+  undo:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        ref: main
+        fetch-depth: 200
+    - name: Take back the newest change
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        git config user.name "XARVIS undo"
+        git config user.email "xarvis-undo@users.noreply.github.com"
+        undone=$(git log --format=%B | sed -n 's/^Undoes \([0-9a-f]\{40\}\)$/\1/p')
+        pick=""
+        # Notes and the build's own files are no change to the app; an undo isn't undone either.
+        for c in $(git log --first-parent --format=%H -- . ':!docs' ':!*.md' ':!.github'); do
+          if git log -1 --format=%B "$c" | grep -q '^Undoes [0-9a-f]\{40\}$'; then continue; fi
+          if printf '%s\n' "$undone" | grep -qx "$c"; then continue; fi
+          pick=$c; break
+        done
+        if [ -z "$pick" ]; then echo "::error title=Nothing to undo::No change to the app found."; exit 1; fi
+        subject=$(git log -1 --format=%s "$pick")
+        main=()
+        if [ "$(git rev-list --parents -n1 "$pick" | wc -w)" -gt 2 ]; then main=(-m 1); fi
+        if ! git revert --no-commit "${main[@]}" "$pick"; then
+          echo "::error title=Can't undo by itself::\"$subject\" is mixed with later changes."; exit 1
+        fi
+        # The build's own files stay as they are (GitHub doesn't let a workflow change them), and so do the notes.
+        git checkout HEAD -- .github docs
+        if git diff --cached --quiet; then echo "::error title=Nothing to undo::That change is already gone."; exit 1; fi
+        git commit -q -m "Undo: $subject" -m "Undoes $pick"
+        git push -q origin HEAD:main
+        echo "::notice title=Undone::$subject"
+        gh api -X POST "repos/$REPO/actions/workflows/build.yml/dispatches" -f ref=main

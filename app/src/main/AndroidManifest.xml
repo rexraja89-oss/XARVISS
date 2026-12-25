@@ -153,6 +153,13 @@
             android:name=".XarvisCodeActivity"
             android:exported="false" />
 
+        <!-- ☰ → CONTROL → Repair XARVIS: XARVIS mends its own code; undo the last change. -->
+        <activity
+            android:name=".RepairActivity"
+            android:exported="false"
+            android:label="Repair XARVIS"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
         <!-- ☰ → CONTROL → XARVIS Mod: open/edit/rebuild an offline game's OBB via the cloud. -->
         <activity
             android:name=".GameModActivity"

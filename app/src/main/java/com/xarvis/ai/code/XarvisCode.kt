@@ -81,6 +81,73 @@ object XarvisCode {
         Result(true, "ok", "${r.optString("status")}|${r.optString("conclusion")}|${r.optLong("id")}|${r.optString("head_sha")}")
     }.getOrElse { Result(false, it.message ?: "Couldn't reach GitHub.") }
 
+    /** The newest run for commit [sha] as "status|conclusion|id|headSha" ("no runs" when it hasn't started). */
+    fun runFor(token: String, owner: String, repo: String, sha: String): Result = runCatching {
+        val (code, text) = http("GET", "$API/repos/$owner/$repo/actions/runs?head_sha=$sha&per_page=5", token, null)
+        if (code !in 200..299) return@runCatching Result(false, errorMessage(code, text))
+        val runs = JSONObject(text).optJSONArray("workflow_runs")
+        val r = (0 until (runs?.length() ?: 0)).map { runs!!.getJSONObject(it) }.firstOrNull { it.optString("event") == "pull_request" }
+            ?: return@runCatching Result(false, "no runs")
+        Result(true, "ok", "${r.optString("status")}|${r.optString("conclusion")}|${r.optLong("id")}|${r.optString("head_sha")}")
+    }.getOrElse { Result(false, it.message ?: "Couldn't reach GitHub.") }
+
+    /** All [files] in ONE commit on [branch] (one build instead of one for every file); its id in [Result.data]. */
+    fun commitAll(token: String, owner: String, repo: String, branch: String, files: Map<String, String>, message: String): Result = runCatching {
+        val at = "$API/repos/$owner/$repo/git"
+        fun ask(method: String, url: String, body: JSONObject?): JSONObject {
+            val (code, text) = http(method, url, token, body?.toString())
+            if (code !in 200..299) throw IllegalStateException(errorMessage(code, text))
+            return JSONObject(text)
+        }
+        val head = ask("GET", "$at/ref/heads/$branch", null).getJSONObject("object").getString("sha")
+        val base = ask("GET", "$at/commits/$head", null).getJSONObject("tree").getString("sha")
+        val tree = org.json.JSONArray()
+        for ((path, content) in files) tree.put(JSONObject().put("path", path).put("mode", "100644").put("type", "blob").put("content", content))
+        val made = ask("POST", "$at/trees", JSONObject().put("base_tree", base).put("tree", tree)).getString("sha")
+        val commit = ask("POST", "$at/commits", JSONObject().put("message", message).put("tree", made).put("parents", org.json.JSONArray().put(head))).getString("sha")
+        ask("PATCH", "$at/refs/heads/$branch", JSONObject().put("sha", commit))
+        Result(true, "saved", commit)
+    }.getOrElse { Result(false, it.message ?: "Couldn't reach GitHub.") }
+
+    /** Opens a pull request (its number in [Result.data]): GitHub then builds and tests the branch. */
+    fun openPull(token: String, owner: String, repo: String, branch: String, base: String, title: String, text: String): Result = runCatching {
+        val body = JSONObject().put("title", title).put("head", branch).put("base", base).put("body", text).toString()
+        val (code, out) = http("POST", "$API/repos/$owner/$repo/pulls", token, body)
+        if (code in 200..299) Result(true, "opened", JSONObject(out).optInt("number").toString()) else Result(false, errorMessage(code, out))
+    }.getOrElse { Result(false, it.message ?: "Couldn't reach GitHub.") }
+
+    /** Puts pull request [number] into the main code, only if it's still exactly [sha] (what was tested). */
+    fun mergePull(token: String, owner: String, repo: String, number: String, sha: String): Result = runCatching {
+        val body = JSONObject().put("merge_method", "squash").put("sha", sha).toString()
+        val (code, out) = http("PUT", "$API/repos/$owner/$repo/pulls/$number/merge", token, body)
+        if (code in 200..299) Result(true, "merged") else Result(false, errorMessage(code, out))
+    }.getOrElse { Result(false, it.message ?: "Couldn't reach GitHub.") }
+
+    /** Every text file of [branch] (path → text), fetched once as a zip: for searching and reading the code. */
+    fun snapshot(token: String, owner: String, repo: String, branch: String): Map<String, String> {
+        val c = URL("$API/repos/$owner/$repo/zipball/$branch").openConnection() as HttpURLConnection
+        c.instanceFollowRedirects = false // the token never goes to the storage server
+        c.setRequestProperty("Authorization", "Bearer $token")
+        c.setRequestProperty("User-Agent", "XARVIS-Code")
+        val loc = if (c.responseCode in 300..399) c.getHeaderField("Location") else null
+        c.disconnect()
+        if (loc == null) throw IllegalStateException("GitHub didn't give the code")
+        val out = LinkedHashMap<String, String>()
+        val d = (URL(loc).openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 60_000; setRequestProperty("User-Agent", "XARVIS-Code") }
+        java.util.zip.ZipInputStream(d.inputStream.buffered()).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                val path = e.name.substringAfter('/')
+                if (e.isDirectory || !TEXT_FILE.containsMatchIn(path)) continue
+                val bytes = zip.readBytes()
+                if (bytes.size <= 600_000) out[path] = String(bytes)
+            }
+        }
+        return out
+    }
+
+    private val TEXT_FILE = Regex("""(?i)\.(?:kt|kts|java|xml|md|txt|json|yml|yaml|properties|pro|py|js|html|css|gd|toml)$""")
+
     /** Failure messages (compiler/test errors) for commit [sha], from its check-run annotations. */
     fun buildErrors(token: String, owner: String, repo: String, sha: String): String = runCatching {
         val runs = http("GET", "$API/repos/$owner/$repo/commits/$sha/check-runs", token, null)

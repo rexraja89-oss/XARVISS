@@ -20,6 +20,10 @@ object GitHubAgent {
 
     private const val MAX_STEPS = 18
     private const val MAX_FIX_ROUNDS = 2
+    /** Repairing XARVIS itself: more looking around, more rounds with the build. */
+    private const val MAX_SELF_STEPS = 40
+    private const val MAX_SELF_ROUNDS = 4
+    private const val GUIDE = "docs/notes/00-repair-guide.md"
     private const val FILE_CHARS = 8000
 
     /** What XARVIS Code remembers across jobs (CodeLessons on the phone). */
@@ -47,6 +51,8 @@ object GitHubAgent {
         makeDoc: suspend (String, String) -> String,
         ask: suspend (String) -> String,
         memory: Memory = Memory.NONE,
+        /** XARVIS's own code: ask before the safe branch too (its release is always asked). */
+        askFirst: Boolean = true,
     ): String? {
         val branch = "xarvis-code/" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val writes = LinkedHashMap<String, String>()
@@ -59,9 +65,11 @@ object GitHubAgent {
             withContext(Dispatchers.IO) { XarvisCode.getFile(cfg.token, cfg.owner, cfg.repo, ProjectMemory.FILE, cfg.base) }.takeIf { it.ok }?.data
         } else null
         val brief = Brief(Playbooks.forTask(task + "\n" + (notes ?: "")), memory.lessons())
-        val instruction = ProjectMemory.forPrompt(notes).let { if (it.isBlank()) task else "$it\n\nTASK: $task" }
+        val code = Code(cfg, writes)
+        val guide = if (cfg.isSelf) runCatching { code.all()[GUIDE] }.getOrNull() else null
+        val instruction = if (guide != null) "$guide\n\nTASK: $task" else ProjectMemory.forPrompt(notes).let { if (it.isBlank()) task else "$it\n\nTASK: $task" }
 
-        val outcome = agentLoop(cfg, brief, instruction, transcript, writes, produced, summary, generate, step, say, web, readUrl, makeDoc, ask)
+        val outcome = agentLoop(cfg, code, brief, instruction, transcript, writes, produced, summary, generate, step, say, web, readUrl, makeDoc, ask)
         if (outcome is Loop.Answered) { say(outcome.text); return null }
 
         // What the brain learned on this job, for the next ones.
@@ -82,10 +90,10 @@ object GitHubAgent {
             memory.learn(listOf("Never write an API key or token into a repo file; the user enters keys at run time."))
             return null
         }
-        if (cfg.isSelf) {
+        if (cfg.isSelf && askFirst) {
             say("This is XARVIS's own app. I want to change ${writes.size} file(s):\n• " + writes.keys.joinToString("\n• ") + "\n\nApprove to push them to a safe branch (never your main code)?")
             if (!approve(writes.keys.toList())) { say("Cancelled — nothing was changed."); return null }
-        } else {
+        } else if (!cfg.isSelf) {
             // The project's notes get this job's line (they ride on the same branch).
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
             val done = ProjectMemory.withoutLessons(summary.toString()).ifBlank { "changed " + writes.keys.joinToString(", ") }
@@ -95,6 +103,9 @@ object GitHubAgent {
         step("Creating branch $branch…")
         val cb = withContext(Dispatchers.IO) { XarvisCode.createBranch(cfg.token, cfg.owner, cfg.repo, cfg.base, branch) }
         if (!cb.ok) { say("Couldn't create the branch: ${cb.message}"); return null }
+        if (cfg.isSelf) {
+            return ownCode(cfg, code, brief, branch, task, transcript, writes, produced, summary, generate, step, say, approve, web, readUrl, makeDoc, ask, memory)
+        }
         if (!pushAll(cfg, branch, writes, task, step, say)) return null
 
         var round = 0
@@ -107,7 +118,7 @@ object GitHubAgent {
                     round++
                     say("The build failed. Reading the errors and fixing (round $round/$MAX_FIX_ROUNDS)…")
                     writes.clear(); transcript.setLength(0)
-                    agentLoop(cfg, brief, "The build FAILED with these errors. Fix them:\n${build.second}", transcript, writes, produced, summary, generate, step, say, web, readUrl, makeDoc, ask, branch)
+                    agentLoop(cfg, code, brief, "The build FAILED with these errors. Fix them:\n${build.second}", transcript, writes, produced, summary, generate, step, say, web, readUrl, makeDoc, ask, branch)
                     memory.learn(listOf("A change of mine once broke the build: ${build.second.lines().firstOrNull { it.isNotBlank() }?.take(160) ?: "see the CI errors"} — check that kind of thing before pushing."))
                     if (writes.isEmpty()) { say("I couldn't find a fix. The work is on branch $branch.\n" + done(cfg, branch)); return branch }
                     if (!pushAll(cfg, branch, writes, "XARVIS Code: fix build", step, say)) return branch
@@ -118,13 +129,103 @@ object GitHubAgent {
         return branch
     }
 
+    /**
+     * XARVIS's own code, after the first edit: one commit, a pull request (so GitHub builds and tests it), fixing what
+     * the build says, and then Rex decides: his yes puts it into the main code, which releases it as an update.
+     */
+    private suspend fun ownCode(
+        cfg: Config, code: Code, brief: Brief, branch: String, task: String, transcript: StringBuilder, writes: LinkedHashMap<String, String>,
+        produced: MutableList<String>, summary: StringBuilder, generate: suspend (String, String) -> String, step: (String) -> Unit, say: (String) -> Unit,
+        approve: suspend (List<String>) -> Boolean, web: suspend (String) -> String, readUrl: suspend (String) -> String,
+        makeDoc: suspend (String, String) -> String, ask: suspend (String) -> String, memory: Memory,
+    ): String? {
+        val title = "XARVIS repair: " + task.lineSequence().first { it.isNotBlank() }.trim().take(60)
+        val changed = LinkedHashSet<String>()
+        var pull = ""
+        fun giveUp() {
+            // Leave nothing behind: without its branch the pull request closes by itself.
+            XarvisCode.deleteBranch(cfg.token, cfg.owner, cfg.repo, branch)
+        }
+        for (round in 0..MAX_SELF_ROUNDS) {
+            step("Saving the change on a safe branch…")
+            val saved = withContext(Dispatchers.IO) { XarvisCode.commitAll(cfg.token, cfg.owner, cfg.repo, branch, writes, title) }
+            val sha = saved.data
+            if (!saved.ok || sha == null) { say("Couldn't save the change: ${saved.message}"); return null }
+            changed += writes.keys
+            code.keep(writes)
+            if (pull.isEmpty()) {
+                val pr = withContext(Dispatchers.IO) { XarvisCode.openPull(cfg.token, cfg.owner, cfg.repo, branch, cfg.base, title, "Made by XARVIS itself; released only when Rex approves.") }
+                pull = pr.data ?: run { say("Couldn't start the test build: ${pr.message}"); return branch }
+            }
+            step("GitHub is building and testing it (about 5 minutes)…")
+            val build = watchOwn(cfg, sha)
+            if (build.first == BuildState.NONE) { say("I couldn't see how the build went. Nothing was released. The change waits here: https://github.com/${cfg.owner}/${cfg.repo}/pull/$pull"); return branch }
+            if (build.first == BuildState.PASS) {
+                say("The change is built and every test passed ✓\n• " + changed.joinToString("\n• ") + "\n\n" +
+                    ProjectMemory.withoutLessons(summary.toString()).trim().take(700) + "\n\nRelease it as an update? You can undo it later.")
+                if (!approve(changed.toList())) { withContext(Dispatchers.IO) { giveUp() }; say("Not released. XARVIS stays as it is."); return null }
+                val m = withContext(Dispatchers.IO) { XarvisCode.mergePull(cfg.token, cfg.owner, cfg.repo, pull, sha) }
+                if (!m.ok) { say("Couldn't release it: ${m.message}"); return branch }
+                withContext(Dispatchers.IO) { giveUp() }
+                say("Released ✓ The update is ready in about 10 minutes: open XARVIS Updater and tap Update. If it makes something worse: Undo.")
+                return branch
+            }
+            memory.learn(listOf("A change of mine once broke XARVIS's build: ${build.second.lines().firstOrNull { it.isNotBlank() }?.take(160) ?: "see the errors"}"))
+            if (round == MAX_SELF_ROUNDS) break
+            say("The build found a mistake. Fixing it (${round + 1}/$MAX_SELF_ROUNDS)…")
+            writes.clear(); transcript.setLength(0)
+            agentLoop(
+                cfg, code, brief, "TASK: $task\nYou already changed: ${changed.joinToString()}. The build FAILED with these errors. Fix them with EDIT (READ shows your changed files):\n${build.second.take(6000)}",
+                transcript, writes, produced, summary, generate, step, say, web, readUrl, makeDoc, ask, branch,
+            )
+            if (writes.isEmpty()) break
+        }
+        withContext(Dispatchers.IO) { giveUp() }
+        say("I couldn't get it right this time, so nothing was released and XARVIS stays as it is. Tell me more about what you see, or try again when a stronger brain is set first (☰ → Brain).")
+        return null
+    }
+
+    private suspend fun watchOwn(cfg: Config, sha: String): Pair<BuildState, String> {
+        repeat(150) { // up to 25 minutes: builds wait for each other
+            kotlinx.coroutines.delay(10_000)
+            val r = withContext(Dispatchers.IO) { XarvisCode.runFor(cfg.token, cfg.owner, cfg.repo, sha) }
+            val parts = r.data?.split("|") ?: return@repeat
+            if (parts.getOrNull(0) == "completed") {
+                if (parts.getOrNull(1) == "success") return Pair(BuildState.PASS, "")
+                val errs = withContext(Dispatchers.IO) { XarvisCode.buildErrors(cfg.token, cfg.owner, cfg.repo, sha) }
+                return Pair(BuildState.FAIL, errs.ifBlank { "the build failed without saying why" })
+            }
+        }
+        return Pair(BuildState.NONE, "")
+    }
+
+    /** The repo's code while a job runs: as it was, with the changes made so far on top. */
+    private class Code(private val cfg: Config, private val writes: Map<String, String>) {
+        private var files: MutableMap<String, String>? = null
+        private val pushed = HashMap<String, String>()
+
+        suspend fun all(): Map<String, String> = files ?: withContext(Dispatchers.IO) {
+            XarvisCode.snapshot(cfg.token, cfg.owner, cfg.repo, cfg.base).toMutableMap()
+        }.also { files = it }
+
+        suspend fun text(path: String, branch: String?): String? = writes[path] ?: pushed[path] ?: files?.get(path)
+            ?: withContext(Dispatchers.IO) { XarvisCode.getFile(cfg.token, cfg.owner, cfg.repo, path, branch) }.takeIf { it.ok }?.data
+
+        /** As it was before this job (null: a new file). */
+        suspend fun original(path: String): String? = runCatching { all()[path] }.getOrNull()
+            ?: withContext(Dispatchers.IO) { XarvisCode.getFile(cfg.token, cfg.owner, cfg.repo, path, cfg.base) }.takeIf { it.ok }?.data
+
+        suspend fun search(q: String): String = SelfEdit.search(all() + pushed + writes, q)
+        fun keep(done: Map<String, String>) { pushed += done }
+    }
+
     private sealed interface Loop { data class Answered(val text: String) : Loop; object Edited : Loop }
 
     /** What the brain gets besides the tools: the guides for this job and the lessons from earlier ones. */
     private class Brief(val knowledge: String, val lessons: String)
 
     private suspend fun agentLoop(
-        cfg: Config, brief: Brief, instruction: String, transcript: StringBuilder, writes: LinkedHashMap<String, String>,
+        cfg: Config, code: Code, brief: Brief, instruction: String, transcript: StringBuilder, writes: LinkedHashMap<String, String>,
         produced: MutableList<String>, summary: StringBuilder, generate: suspend (String, String) -> String, step: (String) -> Unit,
         say: (String) -> Unit, web: suspend (String) -> String, readUrl: suspend (String) -> String,
         makeDoc: suspend (String, String) -> String, ask: suspend (String) -> String, readBranch: String? = null,
@@ -132,7 +233,7 @@ object GitHubAgent {
         var steps = 0
         var lastSig = ""
         var repeats = 0
-        while (steps < MAX_STEPS) {
+        while (steps < (if (cfg.isSelf) MAX_SELF_STEPS else MAX_STEPS)) {
             steps++
             if (transcript.length > 24000) transcript.delete(0, transcript.length - 20000) // keep context bounded
             val progress = if (transcript.isEmpty()) "(nothing yet)" else transcript.toString()
@@ -142,7 +243,7 @@ object GitHubAgent {
             val action = parse(reply)
             // Stop wasting the brain's quota if it keeps repeating the same read-only action.
             val sig = "${action.kind}:${action.path}"
-            if (action.kind in setOf(Kind.LIST, Kind.READ, Kind.WEB, Kind.READURL)) {
+            if (action.kind in setOf(Kind.LIST, Kind.READ, Kind.WEB, Kind.READURL, Kind.SEARCH)) {
                 if (sig == lastSig) { repeats++ } else { repeats = 0; lastSig = sig }
                 if (repeats >= 2) { step("I'm going in circles — moving on."); return Loop.Edited }
             } else { repeats = 0; lastSig = "" }
@@ -187,14 +288,34 @@ object GitHubAgent {
                     if (!cfg.hasRepo) { transcript.append("\n(No repository is open — use WEB/READURL/DOC/ANSWER.)\n") }
                     else {
                         step("Reading ${action.path}…")
-                        val f = withContext(Dispatchers.IO) { XarvisCode.getFile(cfg.token, cfg.owner, cfg.repo, action.path, readBranch) }
-                        transcript.append("\nREAD ${action.path} ->\n").append(if (f.ok && f.data != null) f.data!!.take(FILE_CHARS) else "(couldn't read: ${f.message})").append("\n")
+                        val (path, from) = SelfEdit.pathAndLine(action.path)
+                        val text = code.text(path, readBranch)
+                        transcript.append("\nREAD $path ->\n").append(if (text != null) SelfEdit.page(path, text, from, FILE_CHARS) else "(there's no such file; SEARCH or LIST to find it)").append("\n")
                     }
+                }
+                Kind.SEARCH -> {
+                    step("Searching the code: ${action.path.take(60)}…")
+                    val found = if (!cfg.hasRepo) "(no repository is open)" else runCatching { code.search(action.path) }.getOrElse { "(couldn't search: ${it.message})" }
+                    transcript.append("\nSEARCH ${action.path} ->\n").append(found).append("\n")
+                }
+                Kind.EDIT -> {
+                    val path = SelfEdit.pathAndLine(action.path).first
+                    val now = if (cfg.hasRepo) code.text(path, readBranch) else null
+                    val made = when {
+                        now == null -> SelfEdit.Edited(null, "there's no such file")
+                        action.content == null || action.new == null -> SelfEdit.Edited(null, "EDIT needs two ``` blocks: the old lines, then the new ones")
+                        else -> SelfEdit.apply(now, action.content, action.new)
+                    }
+                    val why = made.problem.ifBlank { null } ?: if (cfg.isSelf) SelfEdit.refuse(path, code.original(path), made.text!!) else null
+                    if (why != null) transcript.append("\n(EDIT $path wasn't made: $why)\n")
+                    else { step("Editing $path…"); writes[path] = made.text!!; transcript.append("\nEDITED $path ✓\n") }
                 }
                 Kind.WRITE -> {
                     if (!cfg.hasRepo) { transcript.append("\n(No repository is open — I can't change repo files. Use DOC to make a document, or open a repo first.)\n") }
                     else if (action.path.isBlank() || action.content == null) { transcript.append("\n(WRITE needs a path and a ``` code block with the whole file.)\n") }
-                    else { step("Writing ${action.path} (${action.content.length} chars)…"); writes[action.path] = action.content; transcript.append("\nWROTE ${action.path} (${action.content.length} chars).\n") }
+                    else if (cfg.isSelf && SelfEdit.refuse(action.path, code.original(action.path), action.content) != null) {
+                        transcript.append("\n(WRITE ${action.path} wasn't made: ${SelfEdit.refuse(action.path, code.original(action.path), action.content)})\n")
+                    } else { step("Writing ${action.path} (${action.content.length} chars)…"); writes[action.path] = action.content; transcript.append("\nWROTE ${action.path} (${action.content.length} chars).\n") }
                 }
                 Kind.ANSWER -> return Loop.Answered(action.content?.takeIf { it.isNotBlank() } ?: "Done, sir.")
                 Kind.DONE -> {
@@ -246,10 +367,10 @@ object GitHubAgent {
             "To discard them, just delete that branch on GitHub."
 
     // ---- action parsing ----
-    internal enum class Kind { PLAN, ASK, WEB, READURL, LIST, READ, WRITE, DOC, ANSWER, DONE, UNKNOWN }
-    internal data class Action(val kind: Kind, val path: String = "", val content: String? = null)
+    internal enum class Kind { PLAN, ASK, WEB, READURL, LIST, READ, SEARCH, EDIT, WRITE, DOC, ANSWER, DONE, UNKNOWN }
+    internal data class Action(val kind: Kind, val path: String = "", val content: String? = null, val new: String? = null)
 
-    private val KEYWORDS = listOf("PLAN", "ASK", "WEB", "READURL", "READ URL", "LIST", "READ", "WRITE", "DOC", "PDF", "ANSWER", "DONE")
+    private val KEYWORDS = listOf("PLAN", "ASK", "WEB", "READURL", "READ URL", "LIST", "READ", "SEARCH", "EDIT", "WRITE", "DOC", "PDF", "ANSWER", "DONE")
 
     internal fun parse(reply: String): Action {
         // Find the action line: the first non-empty line that starts with a keyword. If the very first
@@ -278,6 +399,11 @@ object GitHubAgent {
             upper.startsWith("ASK") -> Action(Kind.ASK, content = restText())
             upper.startsWith("WEB") -> Action(Kind.WEB, path = arg())
             upper.startsWith("READURL") || upper.startsWith("READ URL") -> Action(Kind.READURL, path = arg())
+            upper.startsWith("SEARCH") -> Action(Kind.SEARCH, path = arg())
+            upper.startsWith("EDIT") -> {
+                val two = Regex("```[a-zA-Z0-9]*[ \\t]*\\n([\\s\\S]*?)\\n?[ \\t]*```").findAll(reply).map { it.groupValues[1] }.toList()
+                Action(Kind.EDIT, path = arg(), content = two.getOrNull(0), new = two.getOrNull(1))
+            }
             upper.startsWith("LIST") -> Action(Kind.LIST)
             upper.startsWith("ANSWER") -> Action(Kind.ANSWER, content = restText())
             upper.startsWith("DONE") -> Action(Kind.DONE, content = restText())
@@ -296,8 +422,11 @@ object GitHubAgent {
         else "No repository is open, so you cannot read or change repo files — you can plan, research the web, write documents and answer."
         val repoTools = if (cfg.hasRepo)
             "LIST  — all the repository's file paths.\n" +
-                "READ <path>  — a file's current contents.\n" +
-                "WRITE <path>  — then a fenced ``` block with the COMPLETE new contents of that file (saved to a safe branch, never main).\n"
+                "SEARCH <words>  — every line in the code with these words (path:line: text). The quickest way to the right place.\n" +
+                "READ <path> <line>  — a file's contents from that line on (from the top without a line).\n" +
+                "EDIT <path>  — then two fenced ``` blocks: first the exact old lines (copied from READ, enough to be unique), then the new " +
+                "lines that take their place. Use this for every change in an existing file.\n" +
+                "WRITE <path>  — only for a new or very short file: then a fenced ``` block with its COMPLETE contents (saved to a safe branch, never main).\n"
         else ""
         return "You are XARVIS Code, a capable think-plan-execute coding agent, part of XARVIS — Rex's own personal AI. " +
             where + " Complete the task by emitting EXACTLY ONE action per reply; I run it and feed the result back, then you reply again.\n" +
