@@ -123,7 +123,7 @@ fun XarvisCodeScreen(
     var login by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var connectLog by remember { mutableStateOf("") }
-    var project by remember { mutableStateOf("my-app") }
+    var project by remember { mutableStateOf("") } // empty: named after what Rex asks for
     var currentHtml by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     val msgs = remember { mutableStateListOf<Msg>() }
@@ -222,6 +222,7 @@ fun XarvisCodeScreen(
                     activeRepo = XarvisCode.RepoInfo(saved.repoName, saved.repoOwner, saved.repoBranch ?: "main", false)
                 }
                 currentHtml = saved.currentHtml
+                saved.project?.let { project = it }
             } else {
                 msgs.add(Msg(Role.AGENT, "XARVIS Code online, sir. Tell me what to build — e.g. \"a tic-tac-toe game\" or \"a tip calculator\" — and I'll write it, fix my own mistakes, and publish it live. Or tap “My repos” to work on an existing project."))
             }
@@ -232,11 +233,11 @@ fun XarvisCodeScreen(
         // Persist once the session has real activity (a message from Rex), so empty ones don't clutter home.
         if (msgs.any { it.role == Role.USER }) {
             val title = msgs.firstOrNull { it.role == Role.USER }?.text?.take(48)?.ifBlank { null } ?: "New session"
-            val sub = activeRepo?.let { "${it.owner}/${it.name}" } ?: "New web app"
+            val sub = activeRepo?.let { "${it.owner}/${it.name}" } ?: project.ifBlank { "New web app" }
             store.save(com.xarvis.ai.code.CodeSession(
                 sessionId, title, sub, System.currentTimeMillis(),
                 msgs.map { com.xarvis.ai.code.CodeMsg(it.role.name, it.text, it.url) },
-                repoOwner = activeRepo?.owner, repoName = activeRepo?.name, repoBranch = activeRepo?.branch, currentHtml = currentHtml,
+                repoOwner = activeRepo?.owner, repoName = activeRepo?.name, repoBranch = activeRepo?.branch, currentHtml = currentHtml, project = project.trim().ifBlank { null },
             ))
         }
     }
@@ -347,7 +348,7 @@ fun XarvisCodeScreen(
         } else {
             OutlinedTextField(
                 value = project, onValueChange = { project = it.replace(" ", "-") },
-                label = { Text("New project name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                label = { Text("New project name") }, placeholder = { Text("I'll pick one from what you ask") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             )
         }
@@ -444,7 +445,14 @@ fun XarvisCodeScreen(
                             }
                             // Earlier requests in this session give the brain the thread ("make her voice softer").
                             val earlier = msgs.filter { it.role == Role.USER }.map { it.text }.dropLast(1).takeLast(6)
-                            val nh = runAgent(task, project.trim().ifBlank { "my-app" }, login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage) { r, t, u -> msgs.add(Msg(r, t, u)) }
+                            // Never a name that's taken: an older project must not be written over.
+                            if (project.isBlank()) {
+                                val mine = withContext(Dispatchers.IO) { XarvisCode.listRepos(token() ?: "") }
+                                if (!mine.ok) { msgs.add(Msg(Role.AGENT, "I couldn't see your projects on GitHub (${mine.message}), so I can't pick a free name. Type one above and send it again.")); return@launch }
+                                project = com.xarvis.ai.code.PageWork.nameFor(text, XarvisCode.parseRepos(mine.data.orEmpty()).map { it.name })
+                                msgs.add(Msg(Role.STEP, "New project: $project"))
+                            }
+                            val nh = runAgent(task, project.trim(), login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage) { r, t, u -> msgs.add(Msg(r, t, u)) }
                             if (nh != null) currentHtml = nh
                         }
                     } catch (e: Exception) {

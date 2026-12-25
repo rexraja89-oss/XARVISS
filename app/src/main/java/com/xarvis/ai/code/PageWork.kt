@@ -30,6 +30,26 @@ object PageWork {
         return head + (if (html.endsWith("\n")) "\n" else "") + rest
     }
 
+    // ---- the project's name ----
+
+    /** The project a published address belongs to: https://rex.github.io/bricks/ → bricks. */
+    fun projectIn(url: String): String? = Regex("""^https://[\w-]+\.github\.io/([\w.-]+)/?""").find(url)?.groupValues?.get(1)
+
+    private val FILLER = setOf(
+        "build", "make", "create", "write", "design", "develop", "code", "me", "a", "an", "the", "my", "please", "can", "you", "could", "i", "want", "need", "would", "like", "to",
+        "new", "simple", "small", "nice", "web", "for", "with", "that", "which", "where", "and", "of", "in", "it", "xarvis", "hey",
+    )
+
+    /** A repository name from what was asked ("build a brick breaker game: …" → brick-breaker-game), not one of [taken]. */
+    fun nameFor(request: String, taken: Collection<String>): String {
+        val said = request.lowercase().split(Regex("""[:.,;!?\n]""")).firstOrNull { p -> words(p).any { it !in FILLER } }.orEmpty()
+        val base = words(said).filter { it !in FILLER }.take(3).joinToString("-").take(40).trim('-').ifBlank { "web-app" }
+        val used = taken.map { it.lowercase() }.toSet()
+        return generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { it !in used }
+    }
+
+    private fun words(s: String) = Regex("[a-z0-9]+").findAll(s).map { it.value }.toList()
+
     // ---- small edits ----
 
     /** How a brain may answer when a page exists already. */

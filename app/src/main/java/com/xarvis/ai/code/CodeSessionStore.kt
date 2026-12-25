@@ -19,6 +19,8 @@ data class CodeSession(
     val repoName: String? = null,
     val repoBranch: String? = null,
     val currentHtml: String? = null,
+    /** The web app's own project (its repository), so a reopened session never writes into another one (26 Dec 2026). */
+    val project: String? = null,
 )
 
 /**
@@ -51,7 +53,7 @@ class CodeSessionStore(context: Context) {
         val msgs = JSONArray()
         s.messages.forEach { m -> msgs.put(JSONObject().put("r", m.role).put("t", m.text).put("u", m.url ?: "")) }
         return JSONObject().put("id", s.id).put("title", s.title).put("sub", s.subtitle).put("at", s.updatedAt).put("msgs", msgs)
-            .put("ro", s.repoOwner ?: "").put("rn", s.repoName ?: "").put("rb", s.repoBranch ?: "").put("html", s.currentHtml ?: "")
+            .put("ro", s.repoOwner ?: "").put("rn", s.repoName ?: "").put("rb", s.repoBranch ?: "").put("html", s.currentHtml ?: "").put("pj", s.project ?: "")
     }
 
     private fun parse(o: JSONObject): CodeSession {
@@ -64,6 +66,7 @@ class CodeSessionStore(context: Context) {
             o.optString("id"), o.optString("title"), o.optString("sub"), o.optLong("at"), list,
             o.optString("ro").ifBlank { null }, o.optString("rn").ifBlank { null },
             o.optString("rb").ifBlank { null }, o.optString("html").ifBlank { null },
+            o.optString("pj").ifBlank { null } ?: list.firstNotNullOfOrNull { m -> m.url?.let { PageWork.projectIn(it) } },
         )
     }
 

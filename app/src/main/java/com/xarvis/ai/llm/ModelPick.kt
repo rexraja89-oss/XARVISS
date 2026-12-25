@@ -33,7 +33,7 @@ object ModelPick {
         }
     }.getOrDefault(emptyList())
 
-    private val NOT_CHAT = Regex("""(?i)whisper|tts|speech|audio|embed|guard|moderation|rerank|ocr|image-gen|-image|-live|native-audio|robotics|computer-use|flux|stable-diffusion|dall|transcri|realtime|safeguard|orpheus|lyria|imagen|veo""")
+    private val NOT_CHAT = Regex("""(?i)whisper|allam|tts|speech|audio|embed|guard|moderation|rerank|ocr|image-gen|-image|-live|native-audio|robotics|computer-use|flux|stable-diffusion|dall|transcri|realtime|safeguard|orpheus|lyria|imagen|veo""")
     /** Whether [id] is a model one can talk to (not one for pictures, voices…). */
     fun chats(id: String): Boolean = !NOT_CHAT.containsMatchIn(id)
 

@@ -20,6 +20,14 @@ class PageWorkTest {
         assertTrue(PageWork.goOn(cut).contains(cut.takeLast(40)))
     }
 
+    @Test fun aProjectGetsItsOwnName() {
+        assertEquals("brick-breaker-game", PageWork.nameFor("build a brick breaker game: a paddle I move", emptyList()))
+        assertEquals("tip-calculator-2", PageWork.nameFor("Please make me a tip calculator", listOf("Tip-Calculator", "my-app")))
+        assertEquals("web-app", PageWork.nameFor("build it!", emptyList()))
+        assertEquals("bricks", PageWork.projectIn("https://rexraja89-oss.github.io/bricks/"))
+        assertNull(PageWork.projectIn("https://example.com/bricks/"))
+    }
+
     @Test fun smallEditsAreMade() {
         val p = PageWork.patch(page, "Sure:\n<<<OLD\n<p>one</p>\n===\n<p>one</p>\n<p>two</p>\n>>>\n<<<OLD\nfunction a(){ return 1 }\n===\nfunction a(){ return 2 }\n>>>")!!
         assertEquals(2, p.made)
