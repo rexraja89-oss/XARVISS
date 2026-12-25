@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SelfEditTest {
+    @Test fun linesMoveToAnotherFile() {
+        val m = SelfEdit.move("a\n<style>\nx{}\ny{}\n</style>\nb", 2, 5, "<link href=\"s.css\">\n")
+        assertEquals("a\n<link href=\"s.css\">\nb", m.left)
+        assertEquals("<style>\nx{}\ny{}\n</style>", m.taken)
+        assertEquals("x{}\ny{}", SelfEdit.bare(m.taken, "style.css"))
+        assertEquals(m.taken, SelfEdit.bare(m.taken, "part.html"))
+        assertEquals("a\nb", SelfEdit.move("a\nx\nb", 2, 2, null).left)
+        assertNull(SelfEdit.move("a\nb", 2, 9, null).left)
+        assertEquals(Triple("index.html", 12..340, "style.css"), SelfEdit.moveOf("index.html 12-340 style.css"))
+        assertEquals(Triple("a/b.js", 3..9, "c.js"), SelfEdit.moveOf("a/b.js lines 3 to 9 into `c.js`"))
+        assertNull(SelfEdit.moveOf("index.html style.css"))
+    }
+
     private val file = "class A {\n    fun a() {\n        val x = list.first()\n        use(x)\n    }\n    fun b() {\n        use(1)\n    }\n}\n"
 
     @Test fun aSmallEditChangesOnlyItsLines() {

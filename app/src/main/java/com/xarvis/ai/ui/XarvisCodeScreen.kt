@@ -430,6 +430,7 @@ fun XarvisCodeScreen(
                                         override fun lessons(): String = lessons.forPrompt()
                                         override fun learn(lines: List<String>) = lessons.learn(lines)
                                     },
+                                    tryPage = { page -> tryPage(page).problems },
                                 )
                             }
                         } else {
@@ -463,7 +464,7 @@ fun XarvisCodeScreen(
             }
             if (approvalFiles != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Approve changes to XARVIS?", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A030), modifier = Modifier.weight(1f))
+                    Text(if (activeRepo?.let { XarvisCode.isSelfRepo(it.name) } != false) "Approve changes to XARVIS?" else "Put it into ${activeRepo?.name}?", style = MaterialTheme.typography.labelMedium, color = Color(0xFFE0A030), modifier = Modifier.weight(1f))
                     Button(onClick = { approvalDeferred?.complete(true) }) { Text("APPROVE") }
                     Spacer(Modifier.size(6.dp))
                     OutlinedButton(onClick = { approvalDeferred?.complete(false) }) { Text("CANCEL") }

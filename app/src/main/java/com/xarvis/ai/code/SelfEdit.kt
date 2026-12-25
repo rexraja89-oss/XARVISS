@@ -31,6 +31,30 @@ object SelfEdit {
         return Edited((lines.take(at[0]) + put + lines.drop(at[0] + want.size)).joinToString("\n"))
     }
 
+    /** What's left of a file, and the lines that were taken out of it. */
+    data class Moved(val left: String?, val taken: String = "", val problem: String = "")
+
+    /** Takes lines [from] to [to] out of [text] (counted from 1, both included) and puts [instead] there. */
+    fun move(text: String, from: Int, to: Int, instead: String?): Moved {
+        val lines = text.split("\n")
+        if (from < 1 || to < from || to > lines.size) return Moved(null, problem = "the file has ${lines.size} lines")
+        val put = instead?.trim('\n')?.takeIf { it.isNotBlank() }?.split("\n").orEmpty()
+        return Moved((lines.take(from - 1) + put + lines.drop(to)).joinToString("\n"), lines.subList(from - 1, to).joinToString("\n"))
+    }
+
+    /** Lines for a .css or .js file without the <style> or <script> tags around them, which would break it there. */
+    fun bare(taken: String, target: String): String {
+        val tag = if (target.endsWith(".css")) "style" else if (target.endsWith(".js")) "script" else return taken
+        return taken.replace(Regex("""^\s*<$tag\b[^>]*>[ \t]*\n?""", RegexOption.IGNORE_CASE), "").replace(Regex("""\n?[ \t]*</$tag\s*>\s*$""", RegexOption.IGNORE_CASE), "")
+    }
+
+    /** "index.html 12-340 style.css" → from which file, which lines, to which file. */
+    fun moveOf(arg: String): Triple<String, IntRange, String>? {
+        val m = Regex("""^`?([^\s`]+)`?[:\s]+(?:lines?\s+)?(\d+)\s*(?:-|–|to|\.\.)\s*(\d+)\s+(?:(?:to|into|->|→)\s+)?`?([^\s`]+)`?$""").find(arg.trim()) ?: return null
+        val (path, a, b, target) = m.destructured
+        return Triple(path, (a.toIntOrNull() ?: return null)..(b.toIntOrNull() ?: return null), target)
+    }
+
     private fun count(text: String, part: String): Int {
         var n = 0
         var i = text.indexOf(part)

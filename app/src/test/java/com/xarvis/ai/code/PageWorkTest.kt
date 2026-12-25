@@ -28,6 +28,17 @@ class PageWorkTest {
         assertNull(PageWork.projectIn("https://example.com/bricks/"))
     }
 
+    @Test fun aPageOfSeveralFilesIsTriedAsOne() {
+        val page = "<head><link rel=\"stylesheet\" href=\"style.css\"><script src=\"./game.js\" defer></script><script src=\"https://cdn.x/y.js\"></script></head><body><p>hi</p></body>"
+        val files = mapOf("style.css" to "p{color:red}", "game.js" to "var a='$1</script>'")
+        val one = PageWork.bundle(page, files)
+        assertTrue(one, "<style>\np{color:red}\n</style>" in one)
+        assertTrue(one, one.indexOf("var a='$1<\\/script>'") > one.indexOf("<p>hi</p>"))
+        assertTrue(one, "https://cdn.x/y.js" in one)
+        assertEquals(listOf("game.js"), PageWork.missing(page, setOf("style.css")))
+        assertEquals(emptyList<String>(), PageWork.missing(page, files.keys))
+    }
+
     @Test fun smallEditsAreMade() {
         val p = PageWork.patch(page, "Sure:\n<<<OLD\n<p>one</p>\n===\n<p>one</p>\n<p>two</p>\n>>>\n<<<OLD\nfunction a(){ return 1 }\n===\nfunction a(){ return 2 }\n>>>")!!
         assertEquals(2, p.made)

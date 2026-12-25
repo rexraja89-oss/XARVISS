@@ -50,6 +50,33 @@ object PageWork {
 
     private fun words(s: String) = Regex("[a-z0-9]+").findAll(s).map { it.value }.toList()
 
+    /** [page] with its own style sheets and scripts put inside it, so a project of several files can be tried in one go. */
+    fun bundle(page: String, files: Map<String, String>): String {
+        fun file(ref: String) = ref.takeIf { "//" !in it && !it.startsWith("data:") }?.substringBefore('?')?.removePrefix("./")?.trimStart('/')?.let { files[it] }
+        val styled = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE).replace(page) { m ->
+            val href = Regex("""href\s*=\s*["']([^"']+)""", RegexOption.IGNORE_CASE).find(m.value)?.groupValues?.get(1).orEmpty()
+            if (!m.value.contains("stylesheet", true)) m.value else file(href)?.let { "<style>\n$it\n</style>" } ?: m.value
+        }
+        // Scripts that wait for the page (defer, module) or stand in the head go to its end, where the page is already there.
+        val later = StringBuilder()
+        val out = Regex("""<script\b([^>]*)>\s*</script>""", RegexOption.IGNORE_CASE).replace(styled) { m ->
+            val src = Regex("""src\s*=\s*["']([^"']+)""", RegexOption.IGNORE_CASE).find(m.groupValues[1])?.groupValues?.get(1).orEmpty()
+            val js = file(src) ?: return@replace m.value
+            val module = Regex("""type\s*=\s*["']module""", RegexOption.IGNORE_CASE).containsMatchIn(m.groupValues[1])
+            val tag = "<script${if (module) " type=\"module\"" else ""}>\n${js.replace("</script", "<\\/script", ignoreCase = true)}\n</script>"
+            if (Regex("""\bdefer\b""", RegexOption.IGNORE_CASE).containsMatchIn(m.groupValues[1])) { later.append(tag).append('\n'); "" } else tag
+        }
+        if (later.isEmpty()) return out
+        val end = out.lastIndexOf("</body", ignoreCase = true).takeIf { it >= 0 } ?: out.length
+        return out.substring(0, end) + later + out.substring(end)
+    }
+
+    /** The style sheets and scripts [page] asks for that aren't among [files] (only its own, not those from the web). */
+    fun missing(page: String, files: Set<String>): List<String> =
+        Regex("""<(?:script\b[^>]*?\bsrc|link\b[^>]*?\bhref)\s*=\s*["']([^"'#?]+)""", RegexOption.IGNORE_CASE).findAll(page).map { it.groupValues[1] }
+            .filter { "//" !in it && !it.startsWith("data:") }.map { it.removePrefix("./").trimStart('/') }
+            .filter { (it.endsWith(".js") || it.endsWith(".css")) && it !in files }.distinct().toList()
+
     // ---- small edits ----
 
     /** How a brain may answer when a page exists already. */
