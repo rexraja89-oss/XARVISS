@@ -30,6 +30,7 @@ class BrainChain(context: Context) {
             appContext, "deepseek", "DeepSeek", "https://api.deepseek.com",
             listOf("deepseek-chat", "deepseek-reasoner"),
             "platform.deepseek.com → API keys. Small paid credit; excellent at coding.",
+            discover = false,
         ),
         OpenAiCompat(
             appContext, "mistral", "Mistral", "https://api.mistral.ai/v1",
@@ -56,13 +57,64 @@ class BrainChain(context: Context) {
             appContext, "openai", "OpenAI", "https://api.openai.com/v1",
             listOf("gpt-4o-mini", "gpt-4.1-mini"),
             "platform.openai.com → API keys. Uses your paid credit.",
+            discover = false,
         ),
     )
 
-    private fun all(): List<Brain> = listOf(gemini) + backupBrains
+    private val prefs = appContext.getSharedPreferences("brains", Context.MODE_PRIVATE)
+
+    /**
+     * A brain of Rex's own choice (25 Dec 2026: "swappable"): any company that speaks the common "chat/completions"
+     * format, by its address and model name, so a brain that doesn't exist yet can join without new code.
+     */
+    data class Own(val name: String, val base: String, val model: String)
+
+    fun own(): Own? = prefs.getString("ownBase", null)?.let { Own(prefs.getString("ownName", null) ?: "My brain", it, prefs.getString("ownModel", null) ?: "") }
+
+    /** Saves Rex's own brain; what's wrong with it, or null when it's saved. */
+    fun saveOwn(name: String, address: String, model: String, key: String): String? {
+        val base = ModelPick.base(address) ?: return "The address must look like https://api.company.com/v1"
+        if (model.isBlank()) return "Write the model's name too (it's on the company's page)."
+        if (key.isBlank() && !BrainKeys(appContext).has(OWN)) return "Paste its key too."
+        prefs.edit().putString("ownName", name.trim().ifBlank { "My brain" }).putString("ownBase", base).putString("ownModel", model.trim()).apply()
+        if (key.isNotBlank()) BrainKeys(appContext).save(OWN, key.trim())
+        ownBrain = null
+        return null
+    }
+
+    fun clearOwn() {
+        prefs.edit().remove("ownName").remove("ownBase").remove("ownModel").apply()
+        BrainKeys(appContext).clear(OWN)
+        if (first() == OWN) setFirst(BrainKeys.GEMINI)
+        ownBrain = null
+    }
+
+    @Volatile private var ownBrain: Pair<Own, Brain>? = null
+
+    // It may cost money (Rex's choice), so XARVIS never picks another of its models by itself.
+    private fun ownAsBrain(): Brain? = own()?.let { o ->
+        ownBrain?.takeIf { it.first == o }?.second
+            ?: OpenAiCompat(appContext, OWN, o.name, o.base, listOf(o.model), "", discover = false).also { ownBrain = o to it }
+    }
+
+    /** The brain asked first (Gemini unless Rex chose another); the others stay behind it as backups. */
+    fun first(): String = prefs.getString("first", null) ?: BrainKeys.GEMINI
+    fun setFirst(id: String) = prefs.edit().putString("first", id).apply()
+
+    private fun all(): List<Brain> = ModelPick.withFirst(listOf(gemini) + listOfNotNull(ownAsBrain()) + backupBrains, first()) { it.id }
 
     /** Brains with a key, in try-order. */
     private fun enabled(): List<Brain> = all().filter { it.hasKey() }
+
+    /** The brains that have a key, in the order they're asked, for ☰ → BRAIN. */
+    fun ready(): List<BrainInfo> = enabled().map { BrainInfo(it.id, it.label, it.keyHint, true) }
+
+    /** True when some brain with a key can look at a screenshot. */
+    fun canSee(): Boolean = enabled().any { it.sees() }
+
+    /** The first brain that can see and answers. */
+    suspend fun see(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer =
+        firstSight(enabled(), systemPrompt, message, imageB64, mime, maxTokens)
 
     /** True if any brain (Gemini or a backup) has a key. */
     fun anyKey(): Boolean = all().any { it.hasKey() }
@@ -100,6 +152,26 @@ class BrainChain(context: Context) {
     }
 
     companion object {
+        /** The key id of Rex's own brain ([Own]). */
+        const val OWN = "own"
+
+        internal suspend fun firstSight(brains: List<Brain>, system: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer {
+            var lastError: Exception? = null
+            var quota: QuotaReached? = null
+            for (b in brains.filter { it.sees() }) {
+                try {
+                    return Answer(b.chatWithImage(system, message, imageB64, mime, maxTokens), b.label)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: QuotaReached) {
+                    quota = e
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            throw quota ?: lastError ?: IllegalStateException("no brain that can see pictures")
+        }
+
         /** Tries each brain in order; returns the first answer. Shared so it can be unit-tested. */
         internal suspend fun firstAnswer(
             brains: List<Brain>, systemPrompt: String, message: String, maxTokens: Int = 1536, onStage: (String) -> Unit,

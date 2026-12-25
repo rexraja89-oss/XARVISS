@@ -164,6 +164,7 @@ object CodexBridge {
             _status.value = line
         }
         override suspend fun crashes() = CrashLog.read(c)
+        override suspend fun learn(mission: Mission): String = MissionBridge.learnSkill(c, mission, "Codex")
         override suspend fun unlink(name: String): String = (c as XarvisApp).core.unlinkPeer(name)
         override suspend fun keep(name: String, value: String): String {
             if (name != "ably") throw IllegalStateException("I only keep the Ably key")

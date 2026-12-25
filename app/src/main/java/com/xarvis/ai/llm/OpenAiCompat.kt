@@ -22,7 +22,16 @@ class OpenAiCompat(
     private val models: List<String>,
     override val keyHint: String,
     private val extraHeaders: Map<String, String> = emptyMap(),
+    /**
+     * May XARVIS pick other models by itself when the known names are gone? Off where every model costs Rex money
+     * (his OpenAI and DeepSeek credit): there only the cheap ones written here are ever used.
+     */
+    private val discover: Boolean = true,
 ) : Brain {
+
+    /** What the provider lists, asked once a day at most (and again when every name failed). */
+    @Volatile private var listed: List<ModelPick.Model> = emptyList()
+    @Volatile private var listedAt = 0L
 
     private val keys = BrainKeys(context.applicationContext)
 
@@ -30,26 +39,54 @@ class OpenAiCompat(
     override fun saveKey(key: String) = keys.save(id, key)
     override fun clearKey() = keys.clear(id)
 
-    override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String = withContext(Dispatchers.IO) {
+    override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String = ask(systemPrompt, message, maxTokens, null, null)
+
+    override fun sees(): Boolean = hasKey() && (discover || order(seeing = true).isNotEmpty())
+
+    override suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): String =
+        ask(systemPrompt, message, maxTokens, imageB64, mime)
+
+    private fun order(seeing: Boolean) = ModelPick.order(models, listed, seeing, discover)
+
+    private suspend fun ask(systemPrompt: String, message: String, maxTokens: Int, imageB64: String?, mime: String?): String = withContext(Dispatchers.IO) {
         val key = keys.get(id) ?: throw IllegalStateException("no $label key")
+        val seeing = imageB64 != null
+        if (discover && (listed.isEmpty() || System.currentTimeMillis() - listedAt > DAY_MS)) list(key)
         var lastError: Exception? = null
-        for (model in models) {
+        var quota: QuotaReached? = null
+        for (model in order(seeing)) {
             try {
-                return@withContext call(model, key, systemPrompt, message, maxTokens)
+                return@withContext call(model, key, systemPrompt, message, maxTokens, imageB64, mime)
             } catch (e: QuotaReached) {
-                throw e
-            } catch (e: ModelNotFound) {
-                lastError = e // that model isn't available; try the next for this provider
+                quota = e // free limits are per model with most providers: the next one may still have room
             } catch (e: Exception) {
-                lastError = e
+                lastError = e // that model isn't available or failed; try the next for this provider
             }
         }
-        throw lastError ?: IllegalStateException("$label didn't answer")
+        throw quota ?: lastError ?: IllegalStateException(if (seeing) "$label has no model that sees pictures" else "$label didn't answer")
+    }
+
+    /** Asks the provider which models it has now. A provider that can't say changes nothing. */
+    private fun list(key: String) {
+        listedAt = System.currentTimeMillis()
+        runCatching {
+            val conn = (URL("$base/models").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 15_000
+                setRequestProperty("Authorization", "Bearer $key")
+                extraHeaders.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            try {
+                if (conn.responseCode == 200) ModelPick.parse(conn.inputStream.bufferedReader().use { it.readText() }).takeIf { it.isNotEmpty() }?.let { listed = it }
+            } finally {
+                conn.disconnect()
+            }
+        }.onFailure { Log.w(TAG, "$label didn't list its models: ${it.javaClass.simpleName}") }
     }
 
     private class ModelNotFound(message: String) : Exception(message)
 
-    private fun call(model: String, key: String, systemPrompt: String, message: String, maxTokens: Int): String {
+    private fun call(model: String, key: String, systemPrompt: String, message: String, maxTokens: Int, imageB64: String?, mime: String?): String {
         val url = URL("$base/chat/completions")
         val body = JSONObject()
             .put("model", model)
@@ -57,7 +94,14 @@ class OpenAiCompat(
                 "messages",
                 JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                    .put(JSONObject().put("role", "user").put("content", message)),
+                    .put(
+                        JSONObject().put("role", "user").put(
+                            "content",
+                            if (imageB64 == null) message else JSONArray()
+                                .put(JSONObject().put("type", "text").put("text", message))
+                                .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", "data:${mime ?: "image/jpeg"};base64,$imageB64"))),
+                        ),
+                    ),
             )
             .put("max_tokens", maxTokens)
             .put("temperature", 0.7)
@@ -93,5 +137,6 @@ class OpenAiCompat(
 
     companion object {
         private const val TAG = "XarvisCloud"
+        private const val DAY_MS = 86_400_000L
     }
 }

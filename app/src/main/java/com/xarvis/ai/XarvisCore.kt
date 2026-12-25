@@ -1175,11 +1175,13 @@ class XarvisCore(context: Context) {
     fun cloudReady(): Boolean = cloudLlm.anyKey() && cloudLlm.online()
     /** Ask the cloud brain chain to write code for a project (a whole file needs a big output budget). */
     suspend fun generateCode(system: String, user: String): String = cloudLlm.chat(system, user, maxTokens = 8192) {}.text
-    /** Vision (seeing a screenshot) needs Gemini specifically — the backup brains aren't wired for images. */
-    fun visionReady(): Boolean = cloudLlm.gemini.hasKey() && cloudLlm.online()
-    /** Ask Gemini to write code from a prompt plus an attached screenshot. */
+    /** Whether some cloud brain that can see pictures is ready (Gemini, or a backup that sees; 25 Dec 2026). */
+    fun visionReady(): Boolean = cloudLlm.canSee() && cloudLlm.online()
+    /** The brain chain itself: which brain comes first, Rex's own brain (☰ → BRAIN). */
+    val brains: com.xarvis.ai.llm.BrainChain get() = cloudLlm
+    /** Ask a brain that sees to write code from a prompt plus an attached screenshot. */
     suspend fun generateCodeWithImage(system: String, user: String, imageB64: String, mime: String): String =
-        cloudLlm.gemini.chatWithImage(system, user, imageB64, mime, maxTokens = 8192)
+        cloudLlm.see(system, user, imageB64, mime, maxTokens = 8192).text
 
     // ---- tools XARVIS Code can use (same ones XARVIS main has) ----
     /** Web search for research (Brave if a key is set, else DuckDuckGo). Returns the top results as text. */

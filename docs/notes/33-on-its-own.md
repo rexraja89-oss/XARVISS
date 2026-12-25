@@ -1,0 +1,12 @@
+# XARVIS on its own (Rex, 25 Dec 2026)
+
+Rex: "Xarvis is heavily depended on you" → "1. Learn from you… 2. Stronger… 3. Swappable 4. Fix… Go with all 4. You might not be with us due to cost." The goal of everything here: XARVIS must manage when no Claude session exists, with free brains only.
+
+**Swappable brains** (`llm/`). `BrainChain` asks the brain Rex put first (☰ → Brain → "Who thinks first"; default Gemini) and falls to the others. "My own brain" (id `own`): any OpenAI-compatible address + model + key, so a company that doesn't exist yet can join without code. `ModelPick` (pure, `ModelPickTest`): the provider is asked for its models once a day and the best free chat model is taken when the names in the code are gone; never where every model costs money (`discover = false`: OpenAI, DeepSeek, Rex's own). Backups that take pictures now also look at screenshots (`BrainChain.see`), and the phone agent asks every cloud brain before the small Gemma. 🔒 still keeps everything on the phone.
+
+**Learning** (`task/Learn.kt`, `LearnTest`).
+- `Trail`: a job the phone agent or Task mode finished alone (no question to Rex, no new plan, ≤ 30 steps) is kept in `tasks/learned.json` under Rex's exact words. Asked again with the same words: `SkillRunner` repeats it without a brain, then the brain only looks at the end, answers, and finishes what's missing (it's told which steps are done, so nothing is sent twice). Leads nowhere → forgotten and learned again. Rex sees and forgets them in 🎓 Skills → "Learned by myself".
+- Skills from Claude / Codex: a mission or live command with `SKILL: name` is kept as Rex's skill when every step worked; `SAVE SKILL: name` keeps it without doing it. `type {message=Good morning} into Message` = a text that changes ("do my morning message: Hello"). Never over a skill Rex taught himself; no banking apps. **When you do a job for Rex that he'll want again, leave it behind as a skill.**
+- `SkillStep.Do` = a mission line inside a skill (back, enter, scroll, url, wait, `if X: tap X`).
+
+**A stronger agent** (`agent/PhoneAgent`, `careful = true`): a short plan first for longer goals; when stuck it's told what failed and tries another way (twice) instead of giving up; "DONE" is checked against the screen (twice at most); new actions LONG, ENTER, WAIT, URL, REMEMBER (kept for later screens), LESSON (kept per app in the LessonBook); up to 30 steps without sight. The safety rules (`PhoneAgent.Safety`) are unchanged.

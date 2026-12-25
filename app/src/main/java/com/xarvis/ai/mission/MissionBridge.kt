@@ -246,6 +246,7 @@ object MissionBridge {
             onProgress(line)
         }
         override suspend fun crashes() = CrashLog.read(c)
+        override suspend fun learn(mission: Mission): String = learnSkill(c, mission, "Claude")
         override suspend fun unlink(name: String): String = (c as XarvisApp).core.unlinkPeer(name)
         override suspend fun keep(name: String, value: String): String {
             if (name != "ably") throw IllegalStateException("I only keep the Ably key")
@@ -449,6 +450,18 @@ object MissionBridge {
         withContext(Dispatchers.IO) { reply(LiveLine.seal(key, out)) }
         busy()
         return answer.optString("summary")
+    }
+
+    /** Keeps a mission as one of Rex's skills, so XARVIS can do it without whoever wrote it (25 Dec 2026). */
+    internal fun learnSkill(c: Context, mission: Mission, by: String): String {
+        if (!com.xarvis.ai.hands.HandsBridge.builtIn) throw IllegalStateException("skills live on the S22 (send it there)")
+        val made = com.xarvis.ai.task.SkillScript.from(mission, by, System.currentTimeMillis())
+        val skill = made.skill ?: throw IllegalStateException(made.problems.joinToString("; "))
+        val book = com.xarvis.ai.task.TaskManager.skills(c)
+        if (book.exact(skill.name)?.by == "") throw IllegalStateException("Rex taught a skill called \"${skill.name}\" himself; choose another name")
+        book.save(skill)
+        return "XARVIS knows \"${skill.name}\" now (${skill.steps.size} steps): \"do my ${skill.name}" +
+            (if (skill.variables.isNotEmpty()) ": " + skill.variables.joinToString(" | ") { "<$it>" } else "") + "\""
     }
 
     private fun bridgeRepo(c: Context): BridgeRepo? {

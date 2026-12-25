@@ -88,6 +88,7 @@ class SkillsActivity : Activity() {
         body.removeAllViews()
         teach()
         skills()
+        learnedJobs()
         night()
     }
 
@@ -204,6 +205,29 @@ class SkillsActivity : Activity() {
                             .setPositiveButton("Forget") { _, _ -> TaskManager.skills(this@SkillsActivity).delete(s.name); render() }
                             .setNegativeButton("Keep", null).show()
                     })
+                },
+            )
+        }
+    }
+
+    /** Jobs XARVIS worked out alone: used again when Rex asks with the same words; he can look at them and forget them. */
+    private fun learnedJobs() {
+        val book = TaskManager.learned(this)
+        val all = book.all().reversed()
+        if (all.isEmpty()) return
+        body.addView(heading("🧠 LEARNED BY MYSELF (${all.size})"))
+        body.addView(label("Jobs I finished alone. Ask with the same words and I repeat them quickly."))
+        all.take(20).forEach { s ->
+            body.addView(label(s.name.take(120), Color.BLACK, 15f, bold = true))
+            body.addView(
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(button("👁 Steps") {
+                        AlertDialog.Builder(this@SkillsActivity).setTitle(s.name.take(80))
+                            .setMessage(s.steps.mapIndexed { i, st -> "${i + 1}. ${st.describe()}" }.joinToString("\n"))
+                            .setPositiveButton("OK", null).show()
+                    })
+                    addView(button("🗑") { book.delete(s.name); render() })
                 },
             )
         }

@@ -31,6 +31,10 @@ class TaskRunner(
         suspend fun tap(x: Int, y: Int, long: Boolean)
         /** Types into the box with the cursor; whether it took the text. */
         suspend fun type(text: String): Boolean
+        /** Puts exactly [text] into the box at x,y; false where that isn't possible (then it's typed). */
+        suspend fun setText(x: Int, y: Int, text: String): Boolean = false
+        /** Enter / Send / Search on the keyboard. */
+        suspend fun enter(): Boolean = false
         suspend fun swipe(direction: String)
         suspend fun key(name: String)
         suspend fun open(app: String): String
@@ -74,6 +78,8 @@ class TaskRunner(
     /** Rex's goal: what decides whether a Send / Upload / Install button is part of the task. */
     private var goalText = ""
     private var asked = 0
+    /** What was done, for doing the same job again without the brain ([Trail]). */
+    val trail = Trail()
 
     suspend fun run(goal: String, approved: Plan): Outcome {
         startedAt = env.now()
@@ -141,6 +147,7 @@ class TaskRunner(
         // A step one of Rex's skills does: replay it (seconds, no brain); if it can't, the brain finishes the step.
         val named = plan.steps[index].skill.takeIf { it.isNotBlank() }?.let { skills(it) }
         if (named != null) {
+            trail.spoil()
             say("🎓 Using your skill “${named.name}”")
             val r = SkillRunner(env, lessons, brainHelp = false).run(named)
             if (r.ok) return StepEnd.Done(r.summary)
@@ -161,6 +168,7 @@ class TaskRunner(
                 if (++blocked >= 3) return StepEnd.Stuck("the only way forward was through a banking or payment app")
                 continue
             }
+            trail.look(screen)
             val image = runCatching { env.screenshot(screen) }.getOrNull()
             val app = screen.app
             val prompt = TaskPrompts.runPrompt(
@@ -207,6 +215,7 @@ class TaskRunner(
             is TaskAction.Stuck -> Act.End(StepEnd.Stuck(action.why))
             is TaskAction.Ask -> {
                 asked++
+                trail.spoil()
                 say("❓ Asking you: ${action.question}")
                 val answer = env.ask(action.question, yesNo = false) ?: return Act.End(StepEnd.Ended("Stopped — you pressed STOP."))
                 guidance += answer.trim()
@@ -220,16 +229,18 @@ class TaskRunner(
             is TaskAction.Open -> {
                 if (Safety.moneyApp(action.app)) return Act.Blocked("OPEN ${action.app} → refused: XARVIS never opens banking or payment apps")
                 say("📱 Opening ${action.app}")
+                trail.open(action.app)
                 Act.Did("OPEN ${action.app} → ${env.open(action.app)}").also { settle() }
             }
             is TaskAction.Url -> {
                 if (Safety.money(action.url)) return Act.Blocked("URL ${action.url} → refused: it looks like a payment page")
                 say("🌐 Opening ${action.url.take(80)}")
+                trail.line("url ${action.url}")
                 Act.Did("URL ${action.url} → ${env.openUrl(action.url)}").also { settle() }
             }
             is TaskAction.Tap -> {
                 val el = element(action.n) ?: return Act.Did("TAP ${action.n} → there's no [${action.n}] on this screen")
-                tapChecked(el.label, el.x, el.y, action.long, screen.app, "${if (action.long) "LONG" else "TAP"} ${el.n} \"${el.label.take(40)}\"")
+                tapChecked(el.label, el.x, el.y, action.long, screen, el, "${if (action.long) "LONG" else "TAP"} ${el.n} \"${el.label.take(40)}\"")
             }
             is TaskAction.TapXY -> {
                 if (screen.width <= 0 || screen.height <= 0) return Act.Did("TAPXY → the screen size isn't known; use a number")
@@ -238,7 +249,7 @@ class TaskRunner(
                 // The nearest labelled thing decides what it is (no tapping "Buy" by coordinates).
                 val near = screen.elements.minByOrNull { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) }
                     ?.takeIf { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) < NEAR_PX * NEAR_PX }
-                tapChecked(near?.label.orEmpty(), x, y, action.long, screen.app, "TAPXY ${action.x},${action.y}" + (near?.let { " (near \"${it.label.take(30)}\")" } ?: ""))
+                tapChecked(near?.label.orEmpty(), x, y, action.long, screen, null, "TAPXY ${action.x},${action.y}" + (near?.let { " (near \"${it.label.take(30)}\")" } ?: ""))
             }
             is TaskAction.Type -> {
                 val el = action.n?.let { element(it) ?: return Act.Did("TYPE ${action.n} → there's no [${action.n}] on this screen") }
@@ -252,21 +263,25 @@ class TaskRunner(
                 }
                 say("⌨ Typing \"${action.text.take(50)}\"")
                 val ok = env.type(action.text)
+                if (ok) trail.type(el, action.text, screen)
                 settle()
                 Act.Did("TYPE${el?.let { " ${it.n}" } ?: ""} \"${action.text.take(60)}\"" + if (ok) "" else " → no text box took it (tap the box first)")
             }
             is TaskAction.Swipe -> {
                 env.swipe(action.direction)
+                trail.line(if (action.direction == "left" || action.direction == "right") "swipe ${action.direction}" else "scroll ${action.direction}")
                 settle()
                 Act.Did("SWIPE ${action.direction.uppercase()}")
             }
             TaskAction.Back -> {
                 env.key("back")
+                trail.line("back")
                 settle()
                 Act.Did("BACK")
             }
             TaskAction.Home -> {
                 env.key("home")
+                trail.line("home")
                 settle()
                 Act.Did("HOME")
             }
@@ -283,6 +298,7 @@ class TaskRunner(
                     env.pause(chunk)
                     left -= chunk
                     waited += chunk
+                    trail.waited(chunk)
                     if (left > 0 && waited % 2_000L == 0L) {
                         val close = runCatching { env.screen() }.getOrNull()?.elements
                             ?.firstOrNull { CLOSE.matches(it.label.trim()) && it.label.trim() !in before }
@@ -295,6 +311,7 @@ class TaskRunner(
                 Act.Did("WAIT ${action.seconds} s")
             }
             is TaskAction.Save -> {
+                trail.spoil()
                 val where = env.save(action.name, action.text)
                 say("💾 Saved ${action.name}")
                 Act.Did("SAVE ${action.name} → $where")
@@ -302,7 +319,8 @@ class TaskRunner(
         }
     }
 
-    private suspend fun tapChecked(label: String, x: Int, y: Int, long: Boolean, app: String, line: String): Act {
+    private suspend fun tapChecked(label: String, x: Int, y: Int, long: Boolean, screen: PhoneAgent.Screen, el: PhoneAgent.Element?, line: String): Act {
+        val app = screen.app
         when (Safety.check(label, goalText)) {
             PhoneAgent.Safety.Verdict.NEVER -> return Act.Blocked("$line → refused: \"${label.take(40)}\" is about money, a password or a subscription; find the free way")
             PhoneAgent.Safety.Verdict.OUT_OF_SCOPE -> return Act.Blocked(
@@ -311,6 +329,8 @@ class TaskRunner(
             PhoneAgent.Safety.Verdict.OK -> {}
         }
         say("👆 ${if (long) "Long-pressing" else "Tapping"} ${label.take(50).ifBlank { "a spot" }}")
+        // By coordinates: no name to look for, so a replay taps that spot only on the same-looking screen.
+        if (el != null) trail.tap(el, screen, long) else trail.tapAt("", "", x, y, screen, long)
         env.tap(x, y, long)
         settle()
         return Act.Did(line)
@@ -366,6 +386,7 @@ class TaskRunner(
         if (now.isNotBlank() && (now.contains(app, true) || app.contains(now, true))) return
         val r = env.open(app)
         if (r.startsWith("opened")) {
+            trail.open(app)
             say("📱 Opening $app")
             history += "OPEN $app → $r (done for you before this turn)"
             settle()

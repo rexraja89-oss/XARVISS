@@ -191,7 +191,9 @@ class CloudLlm(context: Context) : Brain {
         } == true
 
     /** Asks Gemini with an image (base64 JPEG/PNG) attached, so XARVIS Code can "see" a screenshot. */
-    suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): String =
+    override fun sees(): Boolean = hasKey()
+
+    override suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): String =
         withContext(Dispatchers.IO) {
             val key = keys.get(BrainKeys.GEMINI) ?: throw IllegalStateException("no Gemini key")
             var lastError: Exception? = null

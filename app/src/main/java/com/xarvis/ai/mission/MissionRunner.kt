@@ -38,6 +38,8 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         suspend fun state(app: String): String = throw IllegalStateException("the phone's state isn't available here")
         /** `release`: this line is done with the phone, so the other assistant may drive at once ([DriveLock]). */
         suspend fun release(): String = throw IllegalStateException("there's no turn to give back here")
+        /** Keeps [mission] as one of Rex's skills ("do my …"); a line saying so. Throws when it can't be one. */
+        suspend fun learn(mission: Mission): String = throw IllegalStateException("skills can't be kept here")
     }
 
     data class Look(val n: Int, val afterStep: Int, val title: String, val jpeg: ByteArray?, val text: String)
@@ -61,6 +63,11 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
         if (mission.problems.isNotEmpty() || mission.steps.isEmpty()) {
             val why = mission.problems.ifEmpty { listOf("the mission has no steps") }
             return Report(mission, false, "Not started: " + why.joinToString("; "), why.map { "⚠ $it" }, emptyList(), 0)
+        }
+        if (mission.skillOnly) {
+            val said = runCatching { io.learn(mission) }
+            val line = said.getOrElse { it.message ?: it.javaClass.simpleName }
+            return Report(mission, said.isSuccess, line, listOf((if (said.isSuccess) "🎓 " else "❌ ") + line), emptyList(), 0)
         }
         var finished = true
         var summary = "All ${mission.steps.size} steps done"
@@ -119,6 +126,10 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
             }
         } finally {
             if (!screenless) runCatching { phone.end() }
+        }
+        if (finished && mission.skill.isNotBlank()) {
+            val said = runCatching { io.learn(mission) }
+            lines += (if (said.isSuccess) "🎓 " else "❌ ") + said.getOrElse { "not kept as a skill: ${it.message}" }
         }
         return Report(mission, finished, summary, lines.toList(), looks.toList(), (io.now() - start) / 1000)
     }
@@ -354,7 +365,7 @@ class MissionRunner(private val phone: PhoneAgent.Target, private val io: Io) {
          * understand, a wait that's too long). It shows no banner, isn't held up by a locked phone or the other
          * assistant's turn, and its answer carries no screen listing (Rex, 20 Dec 2026: the screen only when needed).
          */
-        fun screenFree(m: Mission): Boolean = m.problems.isNotEmpty() || m.steps.isEmpty() || m.steps.all { it.kind in QUIET }
+        fun screenFree(m: Mission): Boolean = m.skillOnly || m.problems.isNotEmpty() || m.steps.isEmpty() || m.steps.all { it.kind in QUIET }
 
         /** [app] (the name in front, or its package) is the one called [want]: "ChatGPT", "chatgpt", "Samsung Notes"… */
         fun sameApp(app: String, want: String): Boolean {

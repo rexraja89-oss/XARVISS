@@ -75,3 +75,4 @@ A plain Kotlin/JVM Gradle project in the scratchpad (`gradle -q test`, kotlin("j
 | `docs/notes/28-architecture.md`, `29-cloud-brain.md`, `30-roadmap.md` | Architecture, cloud brain chain, Rex's roadmap / bucket list |
 | `docs/notes/31-call-keeper.md` | Call Keeper (**undone 13 Dec 2026** at Rex's request — code back to 10 Dec; a record only) |
 | `docs/notes/32-google-play.md` | Google Play developer account (Rex Imagination Studio), Lucky Ludo with ads, new projects |
+| `docs/notes/33-on-its-own.md` | **XARVIS without Claude** (25 Dec 2026): swappable brains, learned jobs and skills, stronger agent, self-repair |

@@ -1071,9 +1071,23 @@ class XarvisAgent(
             progress = onPartial,
             pause = { ms -> kotlinx.coroutines.delay(ms) },
             see = { prompt, jpeg -> agentSee(prompt, jpeg) },
+            careful = true,
+            tips = { app -> com.xarvis.ai.task.TaskManager.lessons(appContext).forApp(app) },
+            learn = { app, tip -> com.xarvis.ai.task.TaskManager.lessons(appContext).add(app, tip) },
         )
+        // The same request as before: repeat what worked then (seconds, no brain); the brain only looks at the end.
+        val book = com.xarvis.ai.task.TaskManager.learned(appContext)
+        val name = learnedName(task)
+        val known = book.exact(name)
         val result = try {
-            agent.run(task.goal)
+            val replayed = known?.let { replayLearned(target, it, onPartial) }.orEmpty()
+            val said = agent.run(task.goal, replayed)
+            when {
+                known == null -> if (agent.finished) agent.trail.skill(name, System.currentTimeMillis())?.let { book.learn(it, com.xarvis.ai.task.Trail.KEEP) }
+                !agent.finished -> book.delete(known.name) // it doesn't lead there any more: learned again next time
+                else -> book.recordRun(known.name, true, true, said, System.currentTimeMillis())
+            }
+            said
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             "I had to stop: ${e.message ?: e.javaClass.simpleName}"
@@ -1081,20 +1095,44 @@ class XarvisAgent(
         return Reply("🤖 $result", via = target.name)
     }
 
+    /** A job on the other phone is another job: its screens differ. */
+    private fun learnedName(task: PhoneTask.Task) = task.goal + if (task.onOtherPhone) " (other phone)" else ""
+
+    /** Repeats a job XARVIS did before; what it did, for the brain that finishes or checks it. */
+    private suspend fun replayLearned(target: PhoneAgent.Target, skill: com.xarvis.ai.task.Skill, onPartial: (String) -> Unit): List<String> {
+        onPartial("⚡ I've done this before — repeating it…")
+        target.begin()
+        val r = com.xarvis.ai.task.SkillRunner(
+            com.xarvis.ai.task.TargetEnv(target, onPartial) { ms -> kotlinx.coroutines.delay(ms) },
+            com.xarvis.ai.task.TaskManager.lessons(appContext), brainHelp = false,
+        ).run(skill)
+        return skill.steps.take(r.stepsDone).map { it.describe() + " (already done just now by repeating last time's steps)" } +
+            if (r.ok) "(all of last time's steps are repeated: if the screen shows the goal is reached, reply DONE with the result; never do a step twice)"
+            else "(repeating stopped: ${r.summary.take(160)} — go on from here, and don't do the steps above again)"
+    }
+
     /**
      * One step's decision by Gemini looking at the screenshot (free; Rex chose it over a paid brain, 15 Nov 2026). Null
      * when Gemini can't (no key, offline, out of its free quota, or Rex's 🔒): then Gemma decides from the list alone.
      */
     private suspend fun agentSee(prompt: String, jpeg: ByteArray): String? {
-        if (settings.getBoolean("privateLock", false) || !cloud.gemini.hasKey() || !cloud.online()) return null
+        if (settings.getBoolean("privateLock", false) || !cloud.canSee() || !cloud.online()) return null
         val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
-        return runCatching { cloud.gemini.chatWithImage(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400) }
-            .onFailure { android.util.Log.w("XarvisAgent", "Gemini couldn't look; Gemma decides", it) }
+        return runCatching { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400).text }
+            .onFailure { android.util.Log.w("XarvisAgent", "No cloud brain could look; deciding from the list", it) }
             .getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    /** One step's decision: this phone's Gemma, or the linked phone's, with the operating instructions. */
+    /**
+     * One step's decision from the list of what's on screen: any cloud brain (they all read; before 25 Dec 2026 a
+     * used-up Gemini meant the small Gemma at once), then this phone's Gemma, or the linked phone's.
+     */
     private suspend fun agentThink(prompt: String, onPartial: (String) -> Unit): String? {
+        if (!settings.getBoolean("privateLock", false) && cloud.anyKey() && cloud.online()) {
+            runCatching { cloud.chat(PhoneAgent.SYSTEM, prompt, 400) {}.text }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+        }
         if (llm.isReady) return runCatching { llm.oneShot(PhoneAgent.SYSTEM, prompt) }.getOrNull()
         val brain = linkedBrain(onPartial) ?: return null
         return runCatching { link.remoteThink(brain, PhoneAgent.SYSTEM, prompt) }.getOrNull()

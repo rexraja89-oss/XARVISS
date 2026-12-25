@@ -9,6 +9,8 @@ package com.xarvis.ai.mission
  * ```
  * MISSION: Check Galaxy AI call features      (optional title)
  * PHONE: benco                                (optional; without it the S22 runs it)
+ * SKILL: Good morning message                 (when every step worked, XARVIS keeps this job as Rex's skill: "do my good
+ *                                              morning message"; "SAVE SKILL: name" keeps it without doing it now)
  * open Settings
  * tap Galaxy AI                               (quotes optional: tap "Call assist"; scrolls down to find it)
  * try tap Call assist                         ("try" = a miss doesn't stop the mission; waits only 3 s)
@@ -17,6 +19,7 @@ package com.xarvis.ai.mission
  * tapxy 0.5 0.3                               (a spot, as parts of the screen width/height)
  * type hello                                  (into the box with the cursor)
  * type hello into Search                      (REPLACES what's in the box labelled/hinted "Search"; the last " into " counts, \n = new line)
+ * type {message=Good morning} into Message     (in a skill: a text that changes each time, with one for this run)
  * clear Search                                (empties that box)
  * enter                                       (the keyboard's Enter/Send/Search in the box with the cursor)
  * download channel/logo.png                   (a file from this repo → the phone's Pictures/XARVIS/Missions)
@@ -44,9 +47,9 @@ package com.xarvis.ai.mission
  *                                              to switch back off what the mission switched on; not after STOP)
  * ```
  */
-data class Mission(val title: String, val phone: String, val steps: List<Step>, val problems: List<String>) {
+data class Mission(val title: String, val phone: String, val steps: List<Step>, val problems: List<String>, val skill: String = "", val skillOnly: Boolean = false) {
 
-    data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false)
+    data class Step(val line: Int, val text: String, val kind: Kind, val arg: String = "", val arg2: String = "", val seconds: Int = 0, val optional: Boolean = false, val onlyIf: String = "", val always: Boolean = false, val variable: String = "")
 
     enum class Kind { OPEN, TAP, LONG, TAPXY, TYPE, ENTER, CLEAR, DOWNLOAD, SCROLL, SWIPE, UPLOAD, KEY, WAIT, WAIT_FOR, LOOK, READ, NOTE, URL, CRASHES, KEEP, UNLINK, DRAG, CODEX, STATE, EXPECT, CHECK, RELEASE, PICK }
 
@@ -91,19 +94,25 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
             val steps = ArrayList<Step>()
             val problems = ArrayList<String>()
             var always = false
+            var skill = ""
+            var skillOnly = false
             text.lines().forEachIndexed { i, raw ->
                 val line = raw.trim()
                 if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) return@forEachIndexed
                 header(line, "MISSION")?.let { title = it; return@forEachIndexed }
                 header(line, "PHONE")?.let { phone = it; return@forEachIndexed }
+                header(line, "SKILL")?.let { skill = it; return@forEachIndexed }
+                header(line, "SAVE SKILL")?.let { skill = it; skillOnly = true; return@forEachIndexed }
                 if (header(line, "FINALLY") == "") { always = true; return@forEachIndexed }
                 tooLong(line)?.let { problems += "line ${i + 1}: \"$line\" — $it"; return@forEachIndexed }
                 val step = step(i + 1, line)
                 if (step == null) problems += "line ${i + 1}: I don't understand \"$line\"" else steps += if (always) step.copy(always = true) else step
             }
             if (steps.size > MAX_STEPS) problems += "more than $MAX_STEPS steps; split it into two missions"
-            return Mission(title.ifBlank { "Mission" }, phone, steps.take(MAX_STEPS), problems)
+            return Mission(title.ifBlank { "Mission" }, phone, steps.take(MAX_STEPS), problems, skill, skillOnly)
         }
+
+        private val CHANGING = Regex("""(?s)^\{([A-Za-z][A-Za-z0-9 ]{0,20})=(.+)\}$""")
 
         private fun frac(t: String): Float? = t.removeSuffix("%").toFloatOrNull()?.let { if (it > 1f) it / 100f else it }?.takeIf { it in 0f..1f }
 
@@ -165,7 +174,10 @@ data class Mission(val title: String, val phone: String, val steps: List<Step>, 
                     if (rest.isBlank()) null else {
                         // The LAST " into " names the box, so the text itself may say "into"; "\n" in the text = a new line.
                         val into = Regex("""^(.*)\s+into\s+(.+)$""", RegexOption.IGNORE_CASE).find(rest)
-                        if (into != null) s(Kind.TYPE, lines(unquote(into.groupValues[1])), unquote(into.groupValues[2])) else s(Kind.TYPE, lines(unquote(rest)))
+                        val what = unquote(if (into != null) into.groupValues[1] else rest)
+                        val changing = CHANGING.find(what)
+                        s(Kind.TYPE, lines(changing?.groupValues?.get(2) ?: what), if (into != null) unquote(into.groupValues[2]) else "")
+                            .copy(variable = changing?.groupValues?.get(1)?.trim().orEmpty())
                     }
                 }
                 "enter" -> if (rest.isBlank()) s(Kind.ENTER) else null

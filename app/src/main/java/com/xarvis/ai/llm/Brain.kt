@@ -25,6 +25,13 @@ interface Brain {
      * XARVIS Code needs a whole file). Throws [QuotaReached] when the free limit is used up.
      */
     suspend fun chat(systemPrompt: String, message: String, maxTokens: Int = 1536): String
+
+    /** Whether this brain can look at a picture (needed to work on a phone's screen by sight). */
+    fun sees(): Boolean = false
+
+    /** Like [chat] with a picture (base64). Throws where the brain can't see. */
+    suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): String =
+        throw IllegalStateException("$label can't see pictures")
 }
 
 /** A brain's state for the settings UI (no key material). */

@@ -291,7 +291,11 @@ fun SettingsMenu(
                 }
                 // Cloud works on any phone with internet (including the benco), so it's always shown.
                 CloudBrain(cloudEnabled, hasCloudKey, onCloud, onSaveKey, onClearKey, councilEnabled, onCouncil, cloudMemory, onCloudMemory)
-                if (cloudEnabled) BackupBrains(backups, onSaveBackup, onClearBackup)
+                if (cloudEnabled) {
+                    FirstBrain()
+                    BackupBrains(backups, onSaveBackup, onClearBackup)
+                    OwnBrain()
+                }
                 JobHunterKeys(searchKeyHas, onSaveSearchKey, onClearSearchKey)
             }
             "voice" -> MenuPopup("🎙 Voice", onClose = { open = null }) {
@@ -612,6 +616,63 @@ private fun BackupBrains(
             style = MaterialTheme.typography.labelSmall, color = XarvisMuted,
         )
         list.forEach { ProviderKeyRow(it, onSaveBackup, onClearBackup) }
+    }
+}
+
+/** ☰ → BRAIN: which brain is asked first; the others with a key stay behind it as backups (Rex, 25 Dec 2026). */
+@Composable
+private fun FirstBrain() {
+    val core = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.xarvis.ai.XarvisApp).core
+    var first by remember { mutableStateOf(core.brains.first()) }
+    val ready = core.brains.ready()
+    if (ready.size < 2) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Text("Who thinks first", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        Text(
+            "Tap one to make it the main brain. When it can't answer, the others take over by themselves.",
+            style = MaterialTheme.typography.labelSmall, color = XarvisMuted,
+        )
+        ready.forEach { b ->
+            val main = b.id == first || (ready.none { it.id == first } && b === ready.first())
+            TextButton(onClick = { core.brains.setFirst(b.id); first = b.id }) { Text((if (main) "● " else "○ ") + b.label, color = if (main) XarvisCyan else XarvisMuted) }
+        }
+    }
+}
+
+/** ☰ → BRAIN: any other brain Rex wants, by its address, model name and key. */
+@Composable
+private fun OwnBrain() {
+    val core = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.xarvis.ai.XarvisApp).core
+    var own by remember { mutableStateOf(core.brains.own()) }
+    var open by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text("My own brain", style = MaterialTheme.typography.bodyLarge)
+        Text(
+            "Any other AI company, also one that doesn't exist yet: its page shows an address (\"base URL\", OpenAI-compatible), a model name and a key. Check its price first: some cost money for every answer.",
+            style = MaterialTheme.typography.labelSmall, color = XarvisMuted,
+        )
+        val o = own
+        if (o != null) {
+            Text("${o.name} ✓ (${o.model})", style = MaterialTheme.typography.bodyMedium, color = XarvisCyan, modifier = Modifier.padding(top = 4.dp))
+            TextButton(onClick = { core.brains.clearOwn(); own = null }) { Text("Remove") }
+        } else if (!open) {
+            TextButton(onClick = { open = true }) { Text("Add one") }
+        } else {
+            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+            OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Address (https://…/v1)") }, singleLine = true)
+            OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true)
+            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Key") }, singleLine = true)
+            problem?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+            Button(onClick = {
+                problem = core.brains.saveOwn(name, address, model, key)
+                if (problem == null) { key = ""; open = false; own = core.brains.own() }
+            }) { Text("SAVE") }
+        }
     }
 }
 

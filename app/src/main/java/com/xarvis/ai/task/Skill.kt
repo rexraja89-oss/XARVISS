@@ -62,8 +62,12 @@ sealed interface SkillStep {
     /** The job is done when these show (at least half of them). */
     data class Check(val expect: List<String>, val waitMs: Long) : SkillStep
 
+    /** Any other simple step, written as a mission line: "back", "enter", "scroll down", "url https://…", "if Skip ad: tap Skip ad". */
+    data class Do(val line: String) : SkillStep
+
     fun describe(): String = when (this) {
         is Open -> "Open $app"
+        is Do -> line.take(60).replaceFirstChar { it.uppercase() }
         is Tap -> (if (long) "Long-press " else "Tap ") + (target.label.takeIf { it.isNotBlank() }?.let { "“${it.take(40)}”" } ?: "a spot without a name") +
             (if (target.app.isNotBlank()) " in ${target.app}" else "")
         is Type -> "Type “${text.take(40)}”" + (variable?.let { " (changes each time: {$it})" } ?: "")
@@ -84,6 +88,7 @@ sealed interface SkillStep {
             .put("expect", JSONArray(expect)).put("wait", waitMs)
         is Type -> JSONObject().put("k", "type").put("t", target.toJson()).put("text", text).put("var", variable ?: "")
         is YourTurn -> JSONObject().put("k", "you").put("what", what)
+        is Do -> JSONObject().put("k", "do").put("line", line)
         is Check -> JSONObject().put("k", "check").put("expect", JSONArray(expect)).put("wait", waitMs)
     }
 
@@ -95,6 +100,7 @@ sealed interface SkillStep {
             "tap" -> Tap(SkillTarget.from(o.optJSONObject("t") ?: JSONObject()), o.optBoolean("long"), strings(o.optJSONArray("before")), strings(o.optJSONArray("expect")), o.optLong("wait", 15_000))
             "type" -> Type(SkillTarget.from(o.optJSONObject("t") ?: JSONObject()), o.optString("text"), o.optString("var").takeIf { it.isNotBlank() })
             "you" -> YourTurn(o.optString("what"))
+            "do" -> o.optString("line").takeIf { it.isNotBlank() }?.let { Do(it) }
             "check" -> Check(strings(o.optJSONArray("expect")), o.optLong("wait", 60_000))
             else -> null
         }
@@ -109,6 +115,8 @@ data class Skill(
     val clean: Int = 0,
     val lastRun: Long = 0,
     val lastResult: String = "",
+    /** Who taught it: "" = Rex himself, "Claude", "Codex", or [Trail.ITSELF]. */
+    val by: String = "",
 ) {
     /** The values that change each time, in the order they're typed. */
     val variables: List<String> get() = steps.filterIsInstance<SkillStep.Type>().mapNotNull { it.variable }.distinct()
@@ -121,6 +129,7 @@ data class Skill(
 
     fun toJson(): JSONObject = JSONObject().put("name", name).put("steps", JSONArray().apply { steps.forEach { put(it.toJson()) } })
         .put("created", createdAt).put("runs", runs).put("clean", clean).put("lastRun", lastRun).put("lastResult", lastResult)
+        .apply { if (by.isNotBlank()) put("by", by) }
 
     companion object {
         fun from(o: JSONObject): Skill? {
@@ -128,7 +137,7 @@ data class Skill(
             val arr = o.optJSONArray("steps") ?: return null
             val steps = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let { s -> SkillStep.from(s) } }
             if (steps.isEmpty()) return null
-            return Skill(name, steps, o.optLong("created"), o.optInt("runs"), o.optInt("clean"), o.optLong("lastRun"), o.optString("lastResult"))
+            return Skill(name, steps, o.optLong("created"), o.optInt("runs"), o.optInt("clean"), o.optLong("lastRun"), o.optString("lastResult"), o.optString("by"))
         }
     }
 }
@@ -370,6 +379,59 @@ class SkillRunner(
             }
         }
         is SkillStep.Check -> check(step)
+        is SkillStep.Do -> doLine(step)
+    }
+
+    private suspend fun doLine(step: SkillStep.Do): Went {
+        val m = com.xarvis.ai.mission.Mission.step(0, step.line) ?: return Went.Stop("I don't understand “${step.line.take(60)}”")
+        val s = screen() ?: return Went.Stop("stopped")
+        if (TaskRunner.Safety.moneyApp(s.app)) {
+            env.key("home")
+            return Went.Stop("${s.app} (a banking or payment app) came up — XARVIS went Home and stopped")
+        }
+        if (m.onlyIf.isNotBlank() && SkillMatch.find(s, SkillTarget(m.onlyIf, "", 0.5f, 0.5f, "")) == null) return Went.Ok
+        val done = doKind(m, s)
+        return if (m.optional && done is Went.Problem) Went.Ok else done
+    }
+
+    private suspend fun doKind(m: com.xarvis.ai.mission.Mission.Step, s: PhoneAgent.Screen): Went {
+        when (m.kind) {
+            com.xarvis.ai.mission.Mission.Kind.TAP, com.xarvis.ai.mission.Mission.Kind.LONG ->
+                return tap(SkillStep.Tap(SkillTarget(m.arg, "", 0.5f, 0.5f, ""), m.kind == com.xarvis.ai.mission.Mission.Kind.LONG, emptyList(), emptyList(), 3_000))
+            com.xarvis.ai.mission.Mission.Kind.KEY -> env.key(m.arg)
+            com.xarvis.ai.mission.Mission.Kind.ENTER -> if (!env.enter()) return Went.Problem("no text box took Enter")
+            com.xarvis.ai.mission.Mission.Kind.SCROLL -> env.swipe(m.arg)
+            com.xarvis.ai.mission.Mission.Kind.SWIPE -> {
+                val (x, y) = m.arg.split(",").map { it.toFloat() }
+                val (x2, y2) = m.arg2.split(",").map { it.toFloat() }
+                env.swipe(if (kotlin.math.abs(x2 - x) > kotlin.math.abs(y2 - y)) (if (x2 < x) "left" else "right") else if (y2 < y) "down" else "up")
+            }
+            com.xarvis.ai.mission.Mission.Kind.URL -> {
+                if (TaskRunner.Safety.money(m.arg)) return Went.Stop("that address looks like a payment page")
+                if (!env.openUrl(m.arg).startsWith("opened")) return Went.Problem("the browser didn't open")
+                env.pause(settleMs * 3)
+            }
+            com.xarvis.ai.mission.Mission.Kind.TAPXY -> {
+                if (s.width <= 0) return Went.Problem("the screen's size isn't known")
+                val x = (m.arg.toFloat() * (s.width - 1)).toInt()
+                val y = (m.arg2.toFloat() * (s.height - 1)).toInt()
+                val near = s.elements.filter { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) < NEAR_PX * NEAR_PX }
+                if (near.any { TaskRunner.Safety.check(it.label, "") == PhoneAgent.Safety.Verdict.NEVER }) return Went.Stop("a money or password button is at that spot")
+                env.tap(x, y, false)
+            }
+            com.xarvis.ai.mission.Mission.Kind.WAIT -> {
+                var left = m.seconds * 1000L
+                while (left > 0) {
+                    if (screen() == null) return Went.Stop("you pressed STOP")
+                    env.pause(minOf(left, 1_000L))
+                    left -= 1_000L
+                }
+            }
+            com.xarvis.ai.mission.Mission.Kind.WAIT_FOR -> return check(SkillStep.Check(listOf(m.arg), m.seconds * 1000L))
+            else -> return Went.Stop("“${m.text.take(60)}” can't be part of a skill")
+        }
+        env.pause(settleMs)
+        return Went.Ok
     }
 
     private suspend fun open(step: SkillStep.Open): Went {
@@ -448,7 +510,7 @@ class SkillRunner(
                 env.tap(box.x, box.y, false)
                 env.pause(400)
                 say("⌨ Typing “${text.take(50)}”")
-                return if (env.type(text)) {
+                return if (env.setText(box.x, box.y, text) || env.type(text)) {
                     env.pause(settleMs)
                     Went.Ok
                 } else {
@@ -506,10 +568,10 @@ object Skills {
     }
 
     fun list(skills: List<Skill>): String =
-        if (skills.isEmpty()) "No skills yet. Teach me one: ☰ → 🧠 Task mode → 🎓 Skills → 🔴 Teach, then do the job once."
+        if (skills.isEmpty()) "No skills yet. Teach me one: ☰ → 🧠 Task mode → 🎓 Skills → 🔴 Teach, then do the job once. Jobs I finish by myself I remember on my own."
         else "🎓 Your skills (say \"do my <name>\"):\n" + skills.joinToString("\n") { s ->
             "• ${s.name}" + (s.variables.takeIf { it.isNotEmpty() }?.joinToString(" | ", " — needs: ") { "{$it}" } ?: "") +
-                " (${s.steps.size} steps" + (if (s.runs > 0) ", ${s.clean}/${s.runs} clean runs" else "") + ")"
+                " (${s.steps.size} steps" + (if (s.runs > 0) ", ${s.clean}/${s.runs} clean runs" else "") + (if (s.by.isNotBlank()) ", taught by ${s.by}" else "") + ")"
         }
 }
 
@@ -537,6 +599,13 @@ class SkillBook(private val file: File) {
 
     /** The skill Rex means: its name, or a sentence containing it ("do my VPN" → "VPN"). */
     fun find(query: String): Skill? = match(all(), query)
+
+    /** The skill called exactly this (a job XARVIS learned by itself is only used for the very same request). */
+    fun exact(name: String): Skill? = all().firstOrNull { key(it.name).isNotEmpty() && key(it.name) == key(name) }
+
+    /** Saves [skill] and forgets the oldest ones over [keep]. */
+    @Synchronized
+    fun learn(skill: Skill, keep: Int) = write((all().filterNot { key(it.name) == key(skill.name) } + skill).takeLast(keep))
 
     private fun write(list: List<Skill>) {
         file.parentFile?.mkdirs()

@@ -86,6 +86,12 @@ object TaskManager {
     fun skills(context: Context): SkillBook =
         skillBook ?: synchronized(this) { skillBook ?: SkillBook(File(context.filesDir, "tasks/skills.json")).also { skillBook = it } }
 
+    @Volatile private var learnedBook: SkillBook? = null
+
+    /** Jobs XARVIS worked out by itself, by Rex's exact words ([Trail]); apart from his own skills. */
+    fun learned(context: Context): SkillBook =
+        learnedBook ?: synchronized(this) { learnedBook ?: SkillBook(File(context.filesDir, "tasks/learned.json")).also { learnedBook = it } }
+
     /** Whether a task or skill is planning, running or waiting for Rex. */
     fun busy(): Boolean = _state.value.phase.let { it == Phase.PLANNING || it == Phase.RUNNING || it == Phase.WAITING } || job?.isActive == true
 
@@ -160,7 +166,9 @@ object TaskManager {
         _state.value = State(Phase.PLANNING, goal = g, startedAt = System.currentTimeMillis(), from = from?.name)
         job = scope.launch {
             // A simple job in one known app ("open Ninja VPN and connect it…") needs no planning call: one step, its app.
-            val plan = Plan.quick(g, appHint) ?: runCatching { askPlan(app, g) }.getOrNull()
+            val known = if (practice == null) learned(app).exact(g) else null
+            val plan = known?.let { Plan(g.take(60), listOf(PlanStep(g.take(300), "", "", "the screen shows it's done"))) }
+                ?: Plan.quick(g, appHint) ?: runCatching { askPlan(app, g) }.getOrNull()
             if (plan == null) {
                 val why = "I couldn't make a plan just now (is the internet on, and the Gemini key working?). Try again."
                 _state.value = State(Phase.IDLE, goal = g, error = why)
@@ -170,7 +178,7 @@ object TaskManager {
                 return@launch
             }
             report("🧠 On it: ${plan.title} — " + plan.steps.mapIndexed { i, st -> "${i + 1}. ${st.title}" }.joinToString(" · "))
-            run(app, g, plan)
+            run(app, g, plan, known)
         }
         return null
     }
@@ -184,14 +192,29 @@ object TaskManager {
         return Plan.parse(core.generateCode(TaskPrompts.PLAN_SYSTEM, prompt))
     }
 
-    private suspend fun run(app: XarvisApp, goal: String, plan: Plan) {
+    private suspend fun run(app: XarvisApp, goal: String, plan: Plan, known: Skill? = null) {
         _state.value = _state.value.copy(phase = Phase.RUNNING, plan = plan, error = null, log = emptyList())
         keepAwake(app, true)
         HandsBridge.service?.controlBanner("XARVIS (task)") { stop = true }
         val env = PhoneEnv(app, plan.title)
         val runner = TaskRunner(env, lessons(app), skills = { name -> skills(app).find(name) })
         progress("🧠 Plan: ${plan.title} — " + plan.steps.mapIndexed { i, st -> "${i + 1}. ${st.title.take(80)}" }.joinToString(" · "))
-        val outcome = runCatching { runner.run(goal, plan) }.getOrElse { e ->
+        val outcome = runCatching {
+            // Done before with the same words: those steps again, without the brain; it only finishes or checks.
+            val replay = known?.let {
+                progress("⚡ I've done this before — repeating it")
+                SkillRunner(env, lessons(app), brainHelp = false).run(it)
+            }
+            if (replay != null) runner.trail.spoil()
+            runner.run(
+                goal,
+                if (replay == null) plan else Plan(plan.title, listOf(plan.steps[0].copy(
+                    how = "Last time's steps were repeated just now: " + known.steps.take(replay.stepsDone).joinToString(" → ") { it.describe() } + ". " +
+                        (if (replay.ok) "Look at the screen: if the goal is reached, answer DONE with the result. " else "It stopped there: ${replay.summary.take(160)}. Go on from here. ") +
+                        "Never do one of those steps a second time (nothing may be sent twice).",
+                ))),
+            )
+        }.getOrElse { e ->
             if (e is kotlinx.coroutines.CancellationException) null else TaskRunner.Outcome(false, "It broke off: ${e.message ?: e.javaClass.simpleName}", 0, plan)
         }
         runCatching { HandsBridge.service?.controlBanner(null) {} }
@@ -200,6 +223,13 @@ object TaskManager {
         val summary = outcome?.summary ?: "Stopped."
         remember(app, goal, plan, finished, summary)
         practiceId?.let { id -> Practice.record(app, id, outcome) }
+        runCatching {
+            when {
+                outcome == null || stop -> Unit
+                known != null -> if (finished) learned(app).recordRun(known.name, true, true, summary, System.currentTimeMillis()) else learned(app).delete(known.name)
+                finished && outcome.replans == 0 && outcome.asked == 0 -> runner.trail.skill(goal, System.currentTimeMillis())?.let { learned(app).learn(it, Trail.KEEP) }
+            }
+        }
         _state.value = _state.value.copy(phase = Phase.DONE, question = null, result = summary)
         notify(app, if (finished) "🏁 Task finished" else "⏹ Task ended", summary.lineSequence().first(), high = true)
         report(if (finished) "🏁 Done — $summary" else "⏹ $summary")
@@ -375,6 +405,11 @@ object TaskManager {
         }
 
         override suspend fun type(text: String): Boolean = withContext(Dispatchers.Main) { hands().typeText(text, false) }
+
+        override suspend fun setText(x: Int, y: Int, text: String): Boolean =
+            withContext(Dispatchers.Main) { runCatching { hands().setField(x, y, text) }.getOrDefault(false) }
+
+        override suspend fun enter(): Boolean = withContext(Dispatchers.Main) { runCatching { hands().typeText("", true) }.getOrDefault(false) }
 
         override suspend fun swipe(direction: String) = withContext(Dispatchers.Main) {
             val w = width.takeIf { it > 0 } ?: app.resources.displayMetrics.widthPixels
