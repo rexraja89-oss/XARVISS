@@ -1,0 +1,120 @@
+package com.xarvis.ai.code
+
+import org.json.JSONObject
+
+/**
+ * XARVIS Code's work on a web page, the parts that need no phone (26 Dec 2026, after Rex asked to test it and make it
+ * perfect): carrying on when a brain was cut off, small edits instead of a whole new file, and the test that is run on
+ * the page itself ([PageRunner] runs it in a hidden browser). Pure, unit-tested.
+ */
+object PageWork {
+    // ---- a page longer than one answer ----
+
+    /** Whether [html] stops in the middle. */
+    fun cutOff(html: String): Boolean = !html.trimEnd().trimEnd('`').trimEnd().endsWith("</html>", ignoreCase = true)
+
+    /** What to ask so the brain writes on from where it stopped. */
+    fun goOn(html: String): String =
+        "You were cut off in the middle of index.html. Here is the END of what you wrote so far:\n<<<\n" + html.takeLast(TAIL) +
+            "\n>>>\nContinue from exactly that point. Reply with ONLY the rest of the file (don't repeat what's above, no explanation, no markdown fences), up to </html>."
+
+    /** Puts the continuation behind what was there, without the piece a brain likes to repeat. */
+    fun join(html: String, more: String): String {
+        val head = html.trimEnd('\n', ' ', '`')
+        var rest = more.trim('\n').removeSuffix("```").trimEnd()
+        Regex("""^```[a-zA-Z]*\n""").find(rest)?.let { rest = rest.substring(it.range.last + 1) }
+        // It started again from the top: that is the page (when it's complete).
+        if (Regex("(?i)^\\s*(<!doctype|<html)").containsMatchIn(rest) && !cutOff(rest)) return rest
+        val longest = minOf(TAIL, rest.length, head.length)
+        for (n in longest downTo MIN_OVERLAP) if (head.regionMatches(head.length - n, rest, 0, n)) return head + rest.substring(n)
+        return head + (if (html.endsWith("\n")) "\n" else "") + rest
+    }
+
+    // ---- small edits ----
+
+    /** How a brain may answer when a page exists already. */
+    const val EDIT_FORMAT =
+        "To change the existing page, reply with ONLY edit blocks, as many as needed, each exactly like this:\n" +
+            "<<<OLD\n(the exact lines now in index.html, enough of them to be unique)\n===\n(the new lines in their place)\n>>>\n" +
+            "Copy the old lines exactly. To add something, repeat a line next to it and put the new lines beside it. " +
+            "Only when nearly everything changes, reply with the whole new index.html instead."
+
+    data class Patched(val html: String, val made: Int, val problems: List<String>)
+
+    /** The edits in [reply] made on [html]; null when the reply has none. */
+    fun patch(html: String, reply: String): Patched? {
+        val blocks = Regex("""<<<\s*OLD[ \t]*\n([\s\S]*?)\n?={3,}[ \t]*\n([\s\S]*?)\n?>>>""").findAll(reply).toList()
+        if (blocks.isEmpty()) return null
+        var now = html
+        var made = 0
+        val problems = ArrayList<String>()
+        for (b in blocks) {
+            val e = SelfEdit.apply(now, b.groupValues[1], b.groupValues[2])
+            if (e.text != null) { now = e.text; made++ }
+            else problems += "this edit couldn't be made (${e.problem}): ${b.groupValues[1].trim().lineSequence().firstOrNull().orEmpty().take(80)}"
+        }
+        return Patched(now, made, problems)
+    }
+
+    // ---- running it ----
+
+    /** The page with a listener in front, which notes every error from the first line on. */
+    fun watched(html: String): String {
+        val at = Regex("(?i)<head[^>]*>").find(html)?.range?.last?.plus(1)
+            ?: Regex("(?i)<html[^>]*>").find(html)?.range?.last?.plus(1) ?: Regex("(?i)<!doctype[^>]*>").find(html)?.range?.last?.plus(1) ?: 0
+        return html.substring(0, at) + "<script>$LISTEN</script>" + html.substring(at)
+    }
+
+    private const val LISTEN =
+        "(function(){var x=window.__x={e:[],f:0};function n(m){m=String(m).slice(0,220);if(x.e.length<12&&x.e.indexOf(m)<0)x.e.push(m)}" +
+            "window.addEventListener('error',function(v){var t=v.target;if(t&&t!==window&&(t.src||t.href))n('could not load '+(t.src||t.href));" +
+            "else n('JavaScript error: '+v.message+(v.lineno?' (line '+v.lineno+')':''))},true);" +
+            "window.addEventListener('unhandledrejection',function(v){n('JavaScript error in a promise: '+(v.reason&&v.reason.message||v.reason))});" +
+            "var c=console.error;console.error=function(){n('console error: '+Array.prototype.join.call(arguments,' '));c.apply(console,arguments)};" +
+            "(function f(){x.f++;requestAnimationFrame(f)})();})();"
+
+    /** Presses what can be pressed, like a person trying the page out. */
+    const val TRY =
+        "(function(){var b=[].slice.call(document.querySelectorAll('button,[onclick],[role=button],input[type=button],input[type=submit],a[href^=\"#\"]')).filter(function(e){" +
+            "var r=e.getBoundingClientRect();return r.width>0&&r.height>0}).slice(0,14);" +
+            "function p(e,x,y){['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){try{e.dispatchEvent(new (t.indexOf('pointer')==0?PointerEvent:MouseEvent)(t," +
+            "{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:1,view:window}))}catch(q){}})}" +
+            "b.forEach(function(e,i){setTimeout(function(){var r=e.getBoundingClientRect();p(e,r.left+r.width/2,r.top+r.height/2)},i*90)});" +
+            "setTimeout(function(){[].slice.call(document.querySelectorAll('canvas')).slice(0,2).forEach(function(c){var r=c.getBoundingClientRect();" +
+            "[[.5,.5],[.3,.6],[.7,.4]].forEach(function(q){p(c,r.left+r.width*q[0],r.top+r.height*q[1])})})},1400);return b.length})()"
+
+    /** What the page looks like after that, as JSON. */
+    const val LOOK =
+        "(function(){var x=window.__x||{e:[],f:0},d=document,b=d.body,o={errors:x.e,frames:x.f};" +
+            "o.text=b?(b.innerText||'').trim().length:0;o.shown=b?b.querySelectorAll('canvas,svg,img,video,button,input').length:0;" +
+            "o.wide=Math.round(d.documentElement.scrollWidth-window.innerWidth);" +
+            "o.blank=[].slice.call(d.querySelectorAll('canvas')).filter(function(c){var r=c.getBoundingClientRect();if(r.width<120||r.height<120||!c.width)return false;" +
+            "var g=null;try{g=c.getContext('2d')}catch(q){}if(!g)return false;try{var s=null;for(var i=0;i<24;i++)for(var j=0;j<24;j++){" +
+            "var p=g.getImageData(Math.floor((i+.5)*c.width/24),Math.floor((j+.5)*c.height/24),1,1).data.join();if(s===null)s=p;else if(s!==p)return false}return true}catch(q){return false}}).length;" +
+            "o.small=[].slice.call(d.querySelectorAll('button')).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.width<30||r.height<30)}).length;" +
+            "return JSON.stringify(o)})()"
+
+    /** The problems in [LOOK]'s answer, in words a brain can fix; null means the page never answered. */
+    fun problems(json: String?): List<String> {
+        if (json == null) return listOf("the page hangs: it never answered after loading (an endless loop?)")
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<String>()
+        val errors = o.optJSONArray("errors")
+        for (i in 0 until (errors?.length() ?: 0)) out += "when I ran it: " + errors!!.getString(i)
+        if (o.optInt("text") == 0 && o.optInt("shown") == 0) out += "when I ran it, the screen stayed empty"
+        if (o.optInt("blank") > 0) out += "when I ran it, the canvas stayed one plain colour: nothing is drawn"
+        if (o.optInt("wide") > 8) out += "the page is ${o.optInt("wide")} px wider than a phone's screen: it must fit without scrolling sideways"
+        if (o.optInt("small") > 0) out += "${o.optInt("small")} button(s) are smaller than 30 px: too small for a finger"
+        return out
+    }
+
+    /** Lines in a [watched] page are the page's own lines (the listener sits on one line), so error lines fit. */
+    fun line(html: String, problem: String): String {
+        val n = Regex("""\(line (\d+)\)""").find(problem)?.groupValues?.get(1)?.toIntOrNull() ?: return problem
+        val text = html.split("\n").getOrNull(n - 1)?.trim().orEmpty()
+        return if (text.isBlank()) problem else "$problem: `${text.take(160)}`"
+    }
+
+    private const val TAIL = 1_500
+    private const val MIN_OVERLAP = 12
+}

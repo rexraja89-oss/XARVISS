@@ -126,6 +126,7 @@ fun XarvisCodeScreen(
     var input by remember { mutableStateOf("") }
     val msgs = remember { mutableStateListOf<Msg>() }
     val lessons = remember { com.xarvis.ai.code.CodeLessons(realCtx) }
+    val tryPage: suspend (String) -> List<String> = { page -> (realCtx as? android.app.Activity)?.let { com.xarvis.ai.code.PageRunner.check(it, page) } ?: emptyList() }
     val listState = rememberLazyListState()
     val repos = remember { mutableStateListOf<XarvisCode.RepoInfo>() }
     var showRepos by remember { mutableStateOf(false) }
@@ -433,7 +434,7 @@ fun XarvisCodeScreen(
                             }
                             // Earlier requests in this session give the brain the thread ("make her voice softer").
                             val earlier = msgs.filter { it.role == Role.USER }.map { it.text }.dropLast(1).takeLast(6)
-                            val nh = runAgent(task, project.trim().ifBlank { "my-app" }, login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier) { r, t, u -> msgs.add(Msg(r, t, u)) }
+                            val nh = runAgent(task, project.trim().ifBlank { "my-app" }, login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage) { r, t, u -> msgs.add(Msg(r, t, u)) }
                             if (nh != null) currentHtml = nh
                         }
                     } catch (e: Exception) {
@@ -661,6 +662,8 @@ private suspend fun runAgent(
     cloudReady: () -> Boolean, generate: suspend (String, String) -> String,
     imageB64: String?, generateWithImage: suspend (String, String, String, String) -> String,
     lessons: com.xarvis.ai.code.CodeLessons, earlier: List<String>,
+    /** Runs the page and says what went wrong ([com.xarvis.ai.code.PageRunner]). */
+    tryIt: suspend (String) -> List<String>,
     add: (Role, String, String?) -> Unit,
 ): String? {
     if (token.isBlank()) { add(Role.AGENT, "No GitHub token saved.", null); return null }
@@ -692,17 +695,36 @@ private suspend fun runAgent(
         "they just need to say what to build. The current project (repository) is named \"$project\"."
     val img = if (imageB64 != null) "\n\nThe user attached a screenshot — use it as the reference for what to build." else ""
     val sys = XCODE_SYSTEM + STAGES + "\n\n" + knowledge + (if (memory.isNotBlank()) "\n\n$memory" else "") + connected + img +
-        if (currentHtml != null) "\n\nThe current index.html is:\n$currentHtml" else "\n\nThere is no file yet; create one from scratch."
+        if (currentHtml != null) "\n\n${com.xarvis.ai.code.PageWork.EDIT_FORMAT}\n\nThe current index.html is:\n$currentHtml" else "\n\nThere is no file yet; create one from scratch."
     add(Role.STEP, if (imageB64 != null) "Looking at your screenshot…" else "Thinking…", null)
     val reply = try {
         withContext(Dispatchers.IO) { if (imageB64 != null) generateWithImage(sys, userText, imageB64, "image/jpeg") else generate(sys, userText) }
     } catch (e: Exception) { add(Role.AGENT, "Brain error: ${e.message}", null); return null }
 
-    var html = XarvisCode.extractHtml(reply)
-    if (html == null) { add(Role.AGENT, reply.trim().ifBlank { "(no reply)" }.take(1500), null); return null }
+    // A change to a page that's there already comes as small edits; a new page (or a big change) as the whole file.
+    val written: String? = currentHtml?.let { now ->
+        com.xarvis.ai.code.PageWork.patch(now, reply)?.let { p ->
+            if (p.problems.isEmpty()) p.html
+            else {
+                add(Role.STEP, "${p.made} edit(s) made, ${p.problems.size} didn't fit. Asking again for those…", null)
+                val again = try {
+                    withContext(Dispatchers.IO) { generate(FIX_SYSTEM + "\n" + com.xarvis.ai.code.PageWork.EDIT_FORMAT, "The user asked: $userText\n\nProblems to fix:\n- " + p.problems.joinToString("\n- ") + "\n\nCurrent index.html:\n" + p.html) }
+                } catch (e: Exception) { "" }
+                com.xarvis.ai.code.PageWork.patch(p.html, again)?.html ?: XarvisCode.extractHtml(again) ?: p.html.takeIf { p.made > 0 }
+            }
+        }
+    } ?: XarvisCode.extractHtml(reply)?.let { finishPage(it, sys, generate) { s -> add(Role.STEP, s, null) } }
+    if (written == null) { add(Role.AGENT, reply.trim().ifBlank { "(no reply)" }.take(1500), null); return null }
+    var html: String = written
 
     add(Role.STEP, "Wrote index.html (${html.length} chars). Checking it…", null)
-    var issues = XarvisCode.issuesIn(html)
+    // First by reading it, then by really running it (26 Dec 2026).
+    suspend fun look(page: String): List<String> = XarvisCode.issuesIn(page).ifEmpty {
+        add(Role.STEP, "Running it to see if it works…", null)
+        runCatching { tryIt(page) }.getOrDefault(emptyList())
+    }
+    var issues = look(html)
+    var best: Pair<String, Int> = html to issues.size
     // What my own checks catch is a lesson for next time.
     if (issues.isNotEmpty()) lessons.learn(issues.map { com.xarvis.ai.code.CodeLessons.fromIssue(it) }.distinct())
     var pass = 0
@@ -710,12 +732,17 @@ private suspend fun runAgent(
         pass++
         add(Role.STEP, "Found: ${issues.joinToString("; ")} — fixing (pass $pass/5)…", null)
         val fixed = try {
-            withContext(Dispatchers.IO) { generate(FIX_SYSTEM, "Problems to fix:\n- " + issues.joinToString("\n- ") + "\n\nCurrent index.html:\n" + html) }
+            withContext(Dispatchers.IO) { generate(FIX_SYSTEM + "\n" + com.xarvis.ai.code.PageWork.EDIT_FORMAT, "The user asked for: ${userText.take(1500)}\n\nProblems to fix:\n- " + issues.joinToString("\n- ") + "\n\nCurrent index.html:\n" + html) }
         } catch (e: Exception) { add(Role.STEP, "Fix failed: ${e.message}", null); break }
-        val fh = XarvisCode.extractHtml(fixed) ?: break
+        val patched = com.xarvis.ai.code.PageWork.patch(html, fixed)
+        val fh = patched?.html?.takeIf { patched.made > 0 } ?: XarvisCode.extractHtml(fixed)?.let { finishPage(it, FIX_SYSTEM, generate) { s -> add(Role.STEP, s, null) } }
+        if (fh == null) continue // an unusable answer: ask once more
         html = fh
-        issues = XarvisCode.issuesIn(html)
+        issues = look(html)
+        if (issues.size <= best.second) best = html to issues.size
     }
+    // A fix may make it worse: the best version counts.
+    if (issues.size > best.second) { html = best.first; issues = look(html) }
     if (issues.isEmpty() && pass > 0) add(Role.STEP, "All problems fixed after $pass pass(es). ✓", null)
     else if (issues.isNotEmpty()) add(Role.STEP, "Still imperfect after $pass pass(es); publishing the best version.", null)
 
@@ -740,6 +767,21 @@ private suspend fun runAgent(
     withContext(Dispatchers.IO) { XarvisCode.putFile(token, owner, project, com.xarvis.ai.code.ProjectMemory.FILE, newNotes, "XARVIS Code: notes") }
     add(Role.AGENT, "Done — published. It can take about a minute to go live." + (plan?.let { "\n📋 Plan: $it\nSay \"next stage\" to carry on." } ?: ""), pages.data)
     return html
+}
+
+/** A page longer than one answer: the brain is asked to write on until it's complete. */
+private suspend fun finishPage(first: String, system: String, generate: suspend (String, String) -> String, say: (String) -> Unit): String {
+    var page = first
+    var part = 1
+    while (com.xarvis.ai.code.PageWork.cutOff(page) && part < 6) {
+        part++
+        say("It's a long page: writing part $part…")
+        val more = try { withContext(Dispatchers.IO) { generate(system, com.xarvis.ai.code.PageWork.goOn(page)) } } catch (e: Exception) { break }
+        val joined = com.xarvis.ai.code.PageWork.join(page, more)
+        if (joined.length <= page.length) break
+        page = joined
+    }
+    return page
 }
 
 /** A small thumbnail of the screenshot for the "Paste" pill. */

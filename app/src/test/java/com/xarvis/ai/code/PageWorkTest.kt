@@ -1,0 +1,43 @@
+package com.xarvis.ai.code
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PageWorkTest {
+    private val page = "<!doctype html>\n<html><head><title>a</title></head><body>\n<p>one</p>\n<script>\nfunction a(){ return 1 }\n</script></body></html>"
+
+    @Test fun aCutPageIsContinued() {
+        assertFalse(PageWork.cutOff(page + "\n```\n"))
+        val cut = page.take(90)
+        assertTrue(PageWork.cutOff(cut))
+        assertEquals(page, PageWork.join(cut, page.drop(90)))
+        assertEquals(page, PageWork.join(cut, page.drop(60))) // it repeated the end
+        assertEquals(page, PageWork.join(cut, "```html\n" + page.drop(60) + "\n```"))
+        assertEquals(page, PageWork.join(cut, page)) // it wrote everything again
+        assertTrue(PageWork.goOn(cut).contains(cut.takeLast(40)))
+    }
+
+    @Test fun smallEditsAreMade() {
+        val p = PageWork.patch(page, "Sure:\n<<<OLD\n<p>one</p>\n===\n<p>one</p>\n<p>two</p>\n>>>\n<<<OLD\nfunction a(){ return 1 }\n===\nfunction a(){ return 2 }\n>>>")!!
+        assertEquals(2, p.made)
+        assertTrue(p.html.contains("<p>one</p>\n<p>two</p>\n<script>\nfunction a(){ return 2 }"))
+        val q = PageWork.patch(page, "<<<OLD\nnot here\n===\nx\n>>>")!!
+        assertEquals(0, q.made)
+        assertEquals(1, q.problems.size)
+        assertNull(PageWork.patch(page, page))
+    }
+
+    @Test fun whatTheRunSaysBecomesProblems() {
+        val w = PageWork.watched(page)
+        assertEquals(page.split("\n").size, w.split("\n").size) // line numbers stay right
+        assertTrue(w.indexOf("window.__x") < w.indexOf("<title>"))
+        val all = PageWork.problems("""{"errors":["JavaScript error: x is not defined (line 5)"],"frames":3,"text":0,"shown":0,"wide":40,"blank":1,"small":2}""")
+        assertEquals(5, all.size)
+        assertEquals("when I ran it: JavaScript error: x is not defined (line 5): `function a(){ return 1 }`", PageWork.line(page, all[0]))
+        assertTrue(PageWork.problems("""{"errors":[],"text":20,"shown":2,"wide":0,"blank":0,"small":0}""").isEmpty())
+        assertTrue(PageWork.problems(null).single().contains("hangs"))
+    }
+}
