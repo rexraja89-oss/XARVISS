@@ -23,6 +23,31 @@ class BrainChainTest {
             reply ?: throw (error ?: IllegalStateException("no reply"))
     }
 
+    @org.junit.Before fun awake() = BrainChain.wakeAll()
+
+    @Test fun aBrainThatFailedIsAskedLastForAWhile() = runBlocking {
+        var knocks = 0
+        val closed = object : Brain by Fake("Gemini") {
+            override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String { knocks++; throw QuotaReached("limit") }
+        }
+        val chain = listOf(closed, Fake("Groq", reply = "hello"))
+        repeat(5) { assertEquals("Groq", BrainChain.firstAnswer(chain, "sys", "hi") {}.via) }
+        assertEquals(1, knocks)
+        BrainChain.wakeAll()
+        BrainChain.firstAnswer(chain, "sys", "hi") {}
+        assertEquals(2, knocks)
+    }
+
+    @Test fun aScreenshotGoesToTheFirstBrainThatSees() = runBlocking {
+        val seeing = object : Brain by Fake("Groq") {
+            override fun sees() = true
+            override suspend fun chatWithImage(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int) = "I see it"
+        }
+        val a = BrainChain.firstSight(listOf(Fake("Mistral", reply = "blind"), seeing), "sys", "what is this", "x", "image/png", 100)
+        assertEquals("I see it", a.text)
+        assertEquals("Groq", a.via)
+    }
+
     @Test fun fallsToTheNextBrainWhenOneIsOutOfQuota() = runBlocking {
         val chain = listOf(Fake("Gemini", error = QuotaReached("limit")), Fake("Groq", reply = "hello from groq"))
         val answer = BrainChain.firstAnswer(chain, "sys", "hi") {}

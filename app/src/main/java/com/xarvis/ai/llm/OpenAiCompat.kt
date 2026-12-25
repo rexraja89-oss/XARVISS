@@ -54,7 +54,9 @@ class OpenAiCompat(
         if (discover && (listed.isEmpty() || System.currentTimeMillis() - listedAt > DAY_MS)) list(key)
         var lastError: Exception? = null
         var quota: QuotaReached? = null
+        val until = System.currentTimeMillis() + BRAIN_MS
         for (model in order(seeing)) {
+            if (System.currentTimeMillis() > until) break
             try {
                 return@withContext call(model, key, systemPrompt, message, maxTokens, imageB64, mime)
             } catch (e: QuotaReached) {
@@ -137,6 +139,8 @@ class OpenAiCompat(
 
     companion object {
         private const val TAG = "XarvisCloud"
+        /** No further model of this provider is tried after this long: the next brain gets its turn. */
+        private const val BRAIN_MS = 25_000L
         private const val DAY_MS = 86_400_000L
     }
 }

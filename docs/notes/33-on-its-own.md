@@ -15,3 +15,6 @@ Rex: "Xarvis is heavily depended on you" → "1. Learn from you… 2. Stronger�
 **Undo** (`.github/workflows/undo.yml`): reverts the newest app change on main (marked "Undoes <sha>", so a second run takes the one before) and starts the build; a new higher version, because Android can't go back. It runs from the app or from GitHub's Actions page.
 **For Rex:** `docs/WITHOUT_CLAUDE.md`.
 Not tried yet: a whole real repair on the phone with a free brain (only the parts are tested).
+
+**First try on a phone (25 Dec 2026, G-Tab, 1.0.501, "open Settings and tell me which Android version…").** It found the right page alone, but the plan took minutes: with Gemini's free limit used up, every model of every brain was asked again at each step (up to 45 s each). Since then: a brain that failed is asked last for 3 minutes (`BrainChain.awakeFirst`), at most 6 models / 25 s for one brain and 75 s for the chain, and the plan and the "done" check wait 20 s at most.
+Opening XARVIS on the S22 over the live line shows the Sentinel door, and after a minute without the code it LOCKS the phone: never do it unless Rex is there to pass it.

@@ -17,6 +17,7 @@ import com.xarvis.ai.workflow.Step
 import com.xarvis.ai.workflow.WorkflowEngine
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -1129,9 +1130,17 @@ class XarvisAgent(
      */
     private suspend fun agentThink(prompt: String, onPartial: (String) -> Unit): String? {
         if (!settings.getBoolean("privateLock", false) && cloud.anyKey() && cloud.online()) {
-            runCatching { cloud.chat(PhoneAgent.SYSTEM, prompt, 400) {}.text }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+            // The plan and the check before "done" are extras: they never hold up the job for long. The call runs apart,
+            // because a network call can't be cut off in the middle: STOP and the time limit don't wait for it.
+            val extra = prompt.startsWith("PLAN") || prompt.startsWith("CHECK")
+            val call = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async { runCatching { cloud.chat(PhoneAgent.SYSTEM, prompt, 400) {}.text }.getOrNull() }
+            val said = try {
+                kotlinx.coroutines.withTimeoutOrNull(if (extra) EXTRA_THINK_MS else THINK_MS) { call.await() }
+            } finally {
+                call.cancel()
+            }
+            if (!said.isNullOrBlank()) return said
+            if (extra) return null
         }
         if (llm.isReady) return runCatching { llm.oneShot(PhoneAgent.SYSTEM, prompt) }.getOrNull()
         val brain = linkedBrain(onPartial) ?: return null
@@ -1253,6 +1262,10 @@ class XarvisAgent(
             (com.xarvis.ai.task.NightShiftRunner.lastReport(appContext)?.let { "\n\nLast night:\n$it" } ?: "")
 
     companion object {
+        /** How long the phone agent waits for its plan or check, and for a step's decision. */
+        private const val EXTRA_THINK_MS = 20_000L
+        private const val THINK_MS = 90_000L
+
         private const val YOUTUBE = "com.google.android.youtube"
         /** The S22's answer when a "do my X" names no skill there (the benco then lets the chat answer). */
         const val NO_SKILL = "no skill called"

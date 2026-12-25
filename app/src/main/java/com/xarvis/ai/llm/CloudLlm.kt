@@ -99,7 +99,9 @@ class CloudLlm(context: Context) : Brain {
     private fun runModels(models: List<String>, key: String, systemPrompt: String, message: String, maxTokens: Int = 1536, remember: Boolean): String {
         var lastError: Exception? = null
         var quota: QuotaReached? = null
-        for (model in models) {
+        val until = System.currentTimeMillis() + BRAIN_MS
+        for (model in models.take(MAX_MODELS)) {
+            if (System.currentTimeMillis() > until) break
             try {
                 val answer = call(model, key, systemPrompt, message, maxTokens)
                 if (remember) working = model
@@ -198,7 +200,9 @@ class CloudLlm(context: Context) : Brain {
             val key = keys.get(BrainKeys.GEMINI) ?: throw IllegalStateException("no Gemini key")
             var lastError: Exception? = null
             var quota: QuotaReached? = null
-            for (model in modelsToTry(key)) {
+            val until = System.currentTimeMillis() + BRAIN_MS
+            for (model in modelsToTry(key).take(MAX_MODELS)) {
+                if (System.currentTimeMillis() > until) break
                 try {
                     val a = call(model, key, systemPrompt, message, maxTokens, imageB64, mime)
                     working = model
@@ -262,6 +266,10 @@ class CloudLlm(context: Context) : Brain {
     companion object {
         /** Tokens Gemini may think with before answering (a few seconds; enough for a real check of its reasoning). */
         private const val THINKING_BUDGET = 1024
+
+        /** A key lists dozens of models: after this many, or this long, the next brain gets its turn (resting ones go last). */
+        private const val MAX_MODELS = 6
+        private const val BRAIN_MS = 25_000L
 
         private const val TAG = "XarvisCloud"
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta"

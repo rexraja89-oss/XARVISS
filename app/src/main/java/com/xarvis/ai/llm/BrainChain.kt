@@ -79,6 +79,7 @@ class BrainChain(context: Context) {
         prefs.edit().putString("ownName", name.trim().ifBlank { "My brain" }).putString("ownBase", base).putString("ownModel", model.trim()).apply()
         if (key.isNotBlank()) BrainKeys(appContext).save(OWN, key.trim())
         ownBrain = null
+        wakeAll()
         return null
     }
 
@@ -99,7 +100,7 @@ class BrainChain(context: Context) {
 
     /** The brain asked first (Gemini unless Rex chose another); the others stay behind it as backups. */
     fun first(): String = prefs.getString("first", null) ?: BrainKeys.GEMINI
-    fun setFirst(id: String) = prefs.edit().putString("first", id).apply()
+    fun setFirst(id: String) { prefs.edit().putString("first", id).apply(); wakeAll() }
 
     private fun all(): List<Brain> = ModelPick.withFirst(listOf(gemini) + listOfNotNull(ownAsBrain()) + backupBrains, first()) { it.id }
 
@@ -129,7 +130,7 @@ class BrainChain(context: Context) {
     // ---- key management for the settings UI ----
     /** The backup brains (not Gemini, which has its own section) for ☰ → BRAIN. */
     fun backups(): List<BrainInfo> = backupBrains.map { BrainInfo(it.id, it.label, it.keyHint, it.hasKey()) }
-    fun saveBackupKey(id: String, key: String) { backupBrains.firstOrNull { it.id == id }?.saveKey(key) }
+    fun saveBackupKey(id: String, key: String) { backupBrains.firstOrNull { it.id == id }?.saveKey(key); wakeAll() }
     fun clearBackupKey(id: String) { backupBrains.firstOrNull { it.id == id }?.clearKey() }
 
     /** One brain's answer and which brain(s) gave it (for the "via …" tag). */
@@ -155,17 +156,36 @@ class BrainChain(context: Context) {
         /** The key id of Rex's own brain ([Own]). */
         const val OWN = "own"
 
+        /**
+         * A brain that just failed (its free limit is used up, no answer) is asked last for a while: a job on the phone asks
+         * a brain at every step, and knocking on the same closed door each time took minutes (seen 25 Dec 2026).
+         */
+        private val asleep = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        private const val REST_MS = 3 * 60_000L
+        /** After this long no further brain is tried. */
+        private const val PATIENCE_MS = 75_000L
+        private fun now() = System.nanoTime() / 1_000_000
+        private fun rest(b: Brain, what: String) { asleep["${b.id}/$what"] = now() + REST_MS }
+        private fun woke(b: Brain, what: String) { asleep.remove("${b.id}/$what") }
+        internal fun awakeFirst(brains: List<Brain>, what: String): List<Brain> = brains.sortedBy { (asleep["${it.id}/$what"] ?: 0L) > now() }
+        /** Every brain is asked again at once (a new key, a new choice; tests). */
+        internal fun wakeAll() = asleep.clear()
+
         internal suspend fun firstSight(brains: List<Brain>, system: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer {
             var lastError: Exception? = null
             var quota: QuotaReached? = null
-            for (b in brains.filter { it.sees() }) {
+            val until = now() + PATIENCE_MS
+            for (b in awakeFirst(brains.filter { it.sees() }, "see")) {
+                if (now() > until) break
                 try {
-                    return Answer(b.chatWithImage(system, message, imageB64, mime, maxTokens), b.label)
+                    return Answer(b.chatWithImage(system, message, imageB64, mime, maxTokens), b.label).also { woke(b, "see") }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: QuotaReached) {
+                    rest(b, "see")
                     quota = e
                 } catch (e: Exception) {
+                    rest(b, "see")
                     lastError = e
                 }
             }
@@ -178,13 +198,16 @@ class BrainChain(context: Context) {
         ): Answer {
             if (brains.isEmpty()) throw IllegalStateException("no cloud brain")
             var lastError: Exception? = null
-            for ((i, b) in brains.withIndex()) {
+            val until = now() + PATIENCE_MS
+            for ((i, b) in awakeFirst(brains, "chat").withIndex()) {
+                if (now() > until) break
                 try {
                     onStage(if (i == 0) "Thinking…" else "Switching to ${b.label}…")
-                    return Answer(b.chat(systemPrompt, message, maxTokens), b.label)
+                    return Answer(b.chat(systemPrompt, message, maxTokens), b.label).also { woke(b, "chat") }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    rest(b, "chat")
                     lastError = e // quota or error: try the next brain in the chain
                 }
             }
