@@ -414,11 +414,13 @@ object TaskManager {
         override suspend fun swipe(direction: String) = withContext(Dispatchers.Main) {
             val w = width.takeIf { it > 0 } ?: app.resources.displayMetrics.widthPixels
             val h = height.takeIf { it > 0 } ?: app.resources.displayMetrics.heightPixels
+            if (direction != "left" && direction != "right") {
+                hands().scrollPage(direction != "up", w, h)
+                return@withContext
+            }
             val (x1, y1, x2, y2) = when (direction) {
-                "up" -> listOf(w / 2f, h * 0.30f, w / 2f, h * 0.72f)
                 "left" -> listOf(w * 0.80f, h / 2f, w * 0.20f, h / 2f)
-                "right" -> listOf(w * 0.20f, h / 2f, w * 0.80f, h / 2f)
-                else -> listOf(w / 2f, h * 0.72f, w / 2f, h * 0.30f)
+                else -> listOf(w * 0.20f, h / 2f, w * 0.80f, h / 2f)
             }
             hands().gesture("swipe", x1, y1, x2, y2, 350).let { }
         }

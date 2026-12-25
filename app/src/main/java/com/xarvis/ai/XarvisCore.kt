@@ -585,6 +585,7 @@ class XarvisCore(context: Context) {
         // Reconnects (a network hop, switching to live video) add nothing — Rex's chat filled up with them (13 Nov 2026).
         com.xarvis.ai.hands.ScreenHost.onSession = { by -> controlNote(by) }
         scope.launch { reportUpdate() }
+        scope.launch { com.xarvis.ai.know.ProjectBrain.keepFresh(appContext) }
         board.start()
         // Claude's missions, when Rex switched them on. The relay is handed over here: asking XarvisApp.core for it
         // while this core is still being built made a new core, which did the same, forever (v1.0.409 stuck on its logo).

@@ -515,6 +515,7 @@ object MissionBridge {
             "battery: ${if (pct >= 0) "$pct %" else "unknown"}${if (charging) ", charging" else ", not charging"} · heat: $heat",
             "network: ${network(c)}",
             "XARVIS Hands: $hands",
+            "brains: " + runCatching { (c as XarvisApp).core.brains.report() }.getOrDefault("unknown"),
             "driving: ${drive.who(now)}$paused",
             "asked by: $who (command $id)",
         ).joinToString("\n")

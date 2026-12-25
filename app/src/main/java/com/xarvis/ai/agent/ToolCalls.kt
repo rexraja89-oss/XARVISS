@@ -64,6 +64,8 @@ object ToolCalls {
         arg(t, "images|image search|show images|find images|pictures of|photos of|image of|picture of")?.takeIf { it.isNotBlank() }?.let { return Step.WebImages(it) }
         arg(t, "websearch|web search|search web|search the web|search online|find online")?.takeIf { it.isNotBlank() }?.let { return Step.WebSearch(it) }
         arg(t, "search|google")?.takeIf { it.isNotBlank() }?.let { return Step.Search(it) }
+        arg(t, "project news|desk news|check desk|check the desk|desk")?.let { return Step.ProjectNews }
+        arg(t, "project notes|project")?.takeIf { it.isNotBlank() }?.let { return Step.Project(it.trim('"', '\'')) }
         arg(t, "recall|history|chat history|past chats|earlier chats|search chats")?.let { return Step.Recall(it.trim('"', '\'')) }
         arg(t, "memories|memory|my memories|list memories|what you remember")?.let { if (it.isBlank()) return Step.ListMemories }
         arg(t, "health add|add health|health note|note health")?.takeIf { it.isNotBlank() }?.let { return Step.HealthAdd(it) }

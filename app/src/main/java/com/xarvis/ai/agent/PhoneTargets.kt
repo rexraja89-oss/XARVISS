@@ -149,7 +149,7 @@ class LocalPhone(
     override suspend fun scroll(down: Boolean) = withContext(Dispatchers.IO) { acted();
         val w = width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels
         val h = height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels
-        hands().gesture("swipe", w / 2f, h * if (down) 0.72f else 0.30f, w / 2f, h * if (down) 0.30f else 0.72f, 350).let { }
+        hands().scrollPage(down, w, h).let { }
     }
 
     override suspend fun key(name: String) = withContext(Dispatchers.IO) { acted(); hands().globalAction(name).let { } }

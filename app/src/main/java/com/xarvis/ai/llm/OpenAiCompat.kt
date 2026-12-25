@@ -29,6 +29,8 @@ class OpenAiCompat(
     private val discover: Boolean = true,
 ) : Brain {
 
+    override val free: Boolean get() = discover
+
     /** What the provider lists, asked once a day at most (and again when every name failed). */
     @Volatile private var listed: List<ModelPick.Model> = emptyList()
     @Volatile private var listedAt = 0L
@@ -110,7 +112,7 @@ class OpenAiCompat(
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
-            readTimeout = 45_000
+            readTimeout = CloudLlm.readTimeout(maxTokens)
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Authorization", "Bearer $key")

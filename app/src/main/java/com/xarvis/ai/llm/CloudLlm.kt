@@ -235,7 +235,7 @@ class CloudLlm(context: Context) : Brain {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
-            readTimeout = 45_000
+            readTimeout = readTimeout(maxTokens)
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
@@ -266,6 +266,9 @@ class CloudLlm(context: Context) : Brain {
     companion object {
         /** Tokens Gemini may think with before answering (a few seconds; enough for a real check of its reasoning). */
         private const val THINKING_BUDGET = 1024
+
+        /** A whole file of code takes a brain far longer to write than a sentence. */
+        internal fun readTimeout(maxTokens: Int) = if (maxTokens > 2_000) 150_000 else 45_000
 
         /** A key lists dozens of models: after this many, or this long, the next brain gets its turn (resting ones go last). */
         private const val MAX_MODELS = 6

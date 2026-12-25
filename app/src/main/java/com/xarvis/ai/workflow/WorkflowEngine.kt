@@ -92,6 +92,10 @@ sealed interface Step {
     data class Jobs(val titles: String, val place: String? = null, val site: String? = null) : Step
     /** Search earlier chats for [query] and give them back to Gemma (handled by the agent). */
     data class Recall(val query: String) : Step
+    /** What Claude's and Codex's notes say about Rex's projects (handled by the agent). */
+    data class Project(val question: String) : Step
+    /** Looks at the shared desk now: what's new and what's being worked on (handled by the agent). */
+    data object ProjectNews : Step
     /** List everything XARVIS remembers. */
     data object ListMemories : Step
 
@@ -265,6 +269,7 @@ class WorkflowEngine(
         is Step.WebRead -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.WebSearch -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.WebImages -> StepResult(true, "") // done by the agent before the reply is shown
+        is Step.Project, Step.ProjectNews -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.Recall -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.SearchPhone -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.RemoteGallery -> StepResult(true, "") // done by the agent before the reply is shown

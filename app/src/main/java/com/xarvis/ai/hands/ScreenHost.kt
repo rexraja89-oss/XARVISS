@@ -371,7 +371,7 @@ object ScreenHost {
             "swipe" -> {
                 val (w, h) = size(context)
                 val down = arg != "up"
-                hands.gesture("swipe", w / 2f, h * if (down) 0.72f else 0.30f, w / 2f, h * if (down) 0.30f else 0.72f, 350)
+                hands.scrollPage(down, w.toInt(), h.toInt())
                 "ok"
             }
             "key" -> if (hands.globalAction(arg)) "ok" else "no such key"

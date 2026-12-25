@@ -27,6 +27,19 @@ object HandsBridge {
         fun screenshot(onFrame: (android.graphics.Bitmap?) -> Unit)
         /** "tap" / "long" at ([x],[y]), or "swipe" to ([x2],[y2]) over [ms]; screen pixels. */
         fun gesture(kind: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean
+        /**
+         * Scrolls a page. With a text box on the screen the keyboard may be open, and a finger gliding over it types a
+         * word (25 Dec 2026: "by" appeared in a chat nobody had touched), so then it stays in the upper half.
+         */
+        fun scrollPage(down: Boolean, w: Int, h: Int): Boolean {
+            val boxes = runCatching {
+                val els = org.json.JSONObject(screenElements()).optJSONArray("els")
+                (0 until (els?.length() ?: 0)).any { els!!.getJSONObject(it).optBoolean("e") }
+            }.getOrDefault(true)
+            val low = h * if (boxes) 0.52f else 0.72f
+            val high = h * if (boxes) 0.18f else 0.30f
+            return gesture("swipe", w / 2f, if (down) low else high, w / 2f, if (down) high else low, 350)
+        }
         /** A whole finger path (x, y in px, ms since down) as one gesture — a lock pattern; default: a swipe end to end. */
         fun stroke(points: List<Triple<Float, Float, Long>>): Boolean {
             val a = points.first()

@@ -38,6 +38,31 @@ class BrainChainTest {
         assertEquals(2, knocks)
     }
 
+    private class Slow(label: String, private val ms: Long, override val free: Boolean = true) : Brain by Fake(label) {
+        var asked = 0
+        override suspend fun chat(systemPrompt: String, message: String, maxTokens: Int): String { asked++; Thread.sleep(ms); return "from $label" }
+    }
+
+    @Test fun aSlowBrainGetsCompanyAndTheFirstAnswerCounts() = runBlocking {
+        val slow = Slow("Gemini", 3_000)
+        val quick = Slow("Groq", 10)
+        val t0 = System.currentTimeMillis()
+        val (text, _) = BrainChain.race(listOf(slow, quick), "chat", hedgeMs = 100) { it.chat("s", "m", 10) }
+        assertEquals("from Groq", text)
+        assertTrue(System.currentTimeMillis() - t0 < 1_500)
+        // The slow one is asked last the next time.
+        assertEquals(listOf("Groq", "Gemini"), BrainChain.awakeFirst(listOf(slow, quick), "chat").map { it.label })
+    }
+
+    @Test fun aPaidBrainNeverJoinsJustBecauseAFreeOneIsSlow() = runBlocking {
+        val slow = Slow("Gemini", 500)
+        val paid = Slow("OpenAI", 10, free = false)
+        assertEquals("from Gemini", BrainChain.race(listOf(slow, paid), "chat", hedgeMs = 50) { it.chat("s", "m", 10) }.first)
+        assertEquals(0, paid.asked)
+        val closed = Fake("Groq", error = QuotaReached("limit"))
+        assertEquals("from OpenAI", BrainChain.race(listOf(closed, paid), "chat", hedgeMs = 50) { it.chat("s", "m", 10) }.first)
+    }
+
     @Test fun aScreenshotGoesToTheFirstBrainThatSees() = runBlocking {
         val seeing = object : Brain by Fake("Groq") {
             override fun sees() = true

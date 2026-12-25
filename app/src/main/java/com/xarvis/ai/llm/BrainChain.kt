@@ -4,6 +4,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The backup brain chain (Rex asked, Phase 1): Gemini first, then other free brains, then Rex's
@@ -110,8 +117,14 @@ class BrainChain(context: Context) {
     /** The brains that have a key, in the order they're asked, for ☰ → BRAIN. */
     fun ready(): List<BrainInfo> = enabled().map { BrainInfo(it.id, it.label, it.keyHint, true) }
 
+    /** "Gemini: free limit used up · Groq: answered in 0.8 s", for ☰ → BRAIN and the live line's `state`. */
+    fun report(): String = enabled().joinToString(" · ") { "${it.label}: ${healthOf(it)}" }.ifBlank { "no cloud brain has a key" }
+
     /** True when some brain with a key can look at a screenshot. */
     fun canSee(): Boolean = enabled().any { it.sees() }
+
+    /** Whether looking is worth trying now: false while every brain that sees is resting. */
+    fun sightAwake(): Boolean = enabled().any { it.sees() && awake(it, "see") }
 
     /** The first brain that can see and answers. */
     suspend fun see(systemPrompt: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer =
@@ -156,40 +169,92 @@ class BrainChain(context: Context) {
         /** The key id of Rex's own brain ([Own]). */
         const val OWN = "own"
 
-        /**
-         * A brain that just failed (its free limit is used up, no answer) is asked last for a while: a job on the phone asks
-         * a brain at every step, and knocking on the same closed door each time took minutes (seen 25 Dec 2026).
-         */
-        private val asleep = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        // ---- how each brain is doing (25 Dec 2026: a phone job asks a brain at every step, and waiting for the same
+        // closed or slow ones each time took minutes) ----
+        private class Health(val until: Long, val fails: Int, val line: String)
+        private val health = java.util.concurrent.ConcurrentHashMap<String, Health>()
         private const val REST_MS = 3 * 60_000L
+        private const val MAX_REST_MS = 60 * 60_000L
         /** After this long no further brain is tried. */
         private const val PATIENCE_MS = 75_000L
+        /** A brain that hasn't answered by now gets company: the next free one is asked too, and the first answer counts. */
+        private const val HEDGE_MS = 8_000L
         private fun now() = System.nanoTime() / 1_000_000
-        private fun rest(b: Brain, what: String) { asleep["${b.id}/$what"] = now() + REST_MS }
-        private fun woke(b: Brain, what: String) { asleep.remove("${b.id}/$what") }
-        internal fun awakeFirst(brains: List<Brain>, what: String): List<Brain> = brains.sortedBy { (asleep["${it.id}/$what"] ?: 0L) > now() }
+
+        /** Asked last from now on: 3 minutes, then 6, 12… up to an hour while it keeps failing. */
+        private fun rest(b: Brain, what: String, line: String) {
+            health.compute("${b.id}/$what") { _, h ->
+                val fails = (h?.fails ?: 0) + 1
+                Health(now() + minOf(REST_MS shl (fails - 1).coerceAtMost(6), MAX_REST_MS), fails, line)
+            }
+        }
+        private fun awake(b: Brain, what: String) = (health["${b.id}/$what"]?.until ?: 0L) <= now()
+        internal fun awakeFirst(brains: List<Brain>, what: String): List<Brain> = brains.sortedBy { !awake(it, what) }
         /** Every brain is asked again at once (a new key, a new choice; tests). */
-        internal fun wakeAll() = asleep.clear()
+        internal fun wakeAll() = health.clear()
+
+        private fun healthOf(b: Brain): String = listOf("chat", "see").mapNotNull { w -> health["${b.id}/$w"]?.let { (if (w == "see") "pictures: " else "") + it.line } }.joinToString("; ").ifBlank { "not asked yet" }
+
+        /**
+         * Asks the brains one after another and returns the first answer. The next one starts when one fails, or when it's
+         * slow ([hedgeMs]). A brain that costs money is only asked when every free one before it has failed.
+         */
+        internal suspend fun <T> race(
+            brains: List<Brain>, what: String, hedgeMs: Long = HEDGE_MS, patienceMs: Long = PATIENCE_MS, starting: (Int, Brain) -> Unit = { _, _ -> }, call: suspend (Brain) -> T,
+        ): Pair<T, Brain> {
+            val queue = ArrayDeque(awakeFirst(brains, what))
+            val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+            val answers = Channel<Triple<Brain, Result<T>, Long>>(Channel.UNLIMITED)
+            val running = LinkedHashSet<Brain>()
+            var asked = 0
+            var lastError: Throwable? = null
+            var quota: QuotaReached? = null
+            fun start() {
+                val b = queue.removeFirst()
+                running += b
+                starting(asked++, b)
+                val t0 = now()
+                scope.launch { answers.trySend(Triple(b, runCatching { call(b) }, now() - t0)) }
+            }
+            val from = now()
+            val until = from + patienceMs
+            try {
+                if (queue.isNotEmpty()) start()
+                while (running.isNotEmpty()) {
+                    val left = until - now()
+                    if (left <= 0) break
+                    val company = queue.firstOrNull()?.let { it.free && awake(it, what) } == true
+                    val got = withTimeoutOrNull(if (company) minOf(left, hedgeMs) else left) { answers.receive() }
+                    if (got == null) {
+                        if (company) start()
+                        continue
+                    }
+                    val (b, result, ms) = got
+                    running -= b
+                    if (result.isSuccess) {
+                        health["${b.id}/$what"] = Health(0, 0, "answered in ${"%.1f".format(java.util.Locale.US, ms / 1000.0)} s")
+                        running.forEach { rest(it, what, "too slow (over ${(now() - from) / 1000} s)") }
+                        return result.getOrThrow() to b
+                    }
+                    val e = result.exceptionOrNull()!!
+                    if (e is QuotaReached) quota = e
+                    lastError = e
+                    rest(b, what, if (e is QuotaReached) "free limit used up" else "failed: ${(e.message ?: e.javaClass.simpleName).take(90)}")
+                    val next = queue.firstOrNull()
+                    if (next != null && (next.free || running.isEmpty())) start()
+                }
+                running.forEach { rest(it, what, "no answer in ${patienceMs / 1000} s") }
+            } finally {
+                scope.cancel() // a call on the way can't be cut off; nobody waits for it any more
+            }
+            throw quota ?: lastError ?: IllegalStateException("no cloud brain answered")
+        }
 
         internal suspend fun firstSight(brains: List<Brain>, system: String, message: String, imageB64: String, mime: String, maxTokens: Int): Answer {
-            var lastError: Exception? = null
-            var quota: QuotaReached? = null
-            val until = now() + PATIENCE_MS
-            for (b in awakeFirst(brains.filter { it.sees() }, "see")) {
-                if (now() > until) break
-                try {
-                    return Answer(b.chatWithImage(system, message, imageB64, mime, maxTokens), b.label).also { woke(b, "see") }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: QuotaReached) {
-                    rest(b, "see")
-                    quota = e
-                } catch (e: Exception) {
-                    rest(b, "see")
-                    lastError = e
-                }
-            }
-            throw quota ?: lastError ?: IllegalStateException("no brain that can see pictures")
+            val seeing = brains.filter { it.sees() }
+            if (seeing.isEmpty()) throw IllegalStateException("no brain that can see pictures")
+            val (text, b) = race(seeing, "see") { it.chatWithImage(system, message, imageB64, mime, maxTokens) }
+            return Answer(text, b.label)
         }
 
         /** Tries each brain in order; returns the first answer. Shared so it can be unit-tested. */
@@ -197,21 +262,9 @@ class BrainChain(context: Context) {
             brains: List<Brain>, systemPrompt: String, message: String, maxTokens: Int = 1536, onStage: (String) -> Unit,
         ): Answer {
             if (brains.isEmpty()) throw IllegalStateException("no cloud brain")
-            var lastError: Exception? = null
-            val until = now() + PATIENCE_MS
-            for ((i, b) in awakeFirst(brains, "chat").withIndex()) {
-                if (now() > until) break
-                try {
-                    onStage(if (i == 0) "Thinking…" else "Switching to ${b.label}…")
-                    return Answer(b.chat(systemPrompt, message, maxTokens), b.label).also { woke(b, "chat") }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    rest(b, "chat")
-                    lastError = e // quota or error: try the next brain in the chain
-                }
-            }
-            throw lastError ?: IllegalStateException("no cloud brain answered")
+            val big = maxTokens > 2_000 // a whole file: the best brain gets its time, a quicker weak one doesn't win
+            val (text, b) = race(brains, "chat", if (big) 90_000L else HEDGE_MS, if (big) 240_000L else PATIENCE_MS, starting = { i, b -> onStage(if (i == 0) "Thinking…" else "Asking ${b.label}…") }) { it.chat(systemPrompt, message, maxTokens) }
+            return Answer(text, b.label)
         }
 
         /** Draft with the first working brain, review with a different one (self-review if only one). */

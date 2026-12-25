@@ -636,6 +636,7 @@ private fun FirstBrain() {
             "Tap one to make it the main brain. When it can't answer, the others take over by themselves.",
             style = MaterialTheme.typography.labelSmall, color = XarvisMuted,
         )
+        Text("Now: " + core.brains.report(), style = MaterialTheme.typography.labelSmall, color = XarvisMuted, modifier = Modifier.padding(top = 4.dp))
         ready.forEach { b ->
             val main = b.id == first || (ready.none { it.id == first } && b === ready.first())
             TextButton(onClick = { core.brains.setFirst(b.id); first = b.id }) { Text((if (main) "● " else "○ ") + b.label, color = if (main) XarvisCyan else XarvisMuted) }

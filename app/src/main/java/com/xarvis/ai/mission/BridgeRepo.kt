@@ -25,6 +25,16 @@ class BridgeRepo(private val token: String, val owner: String, val repo: String)
         return (0 until arr.length()).map { arr.getJSONObject(it).optString("name") } to r.etag
     }
 
+    /** Every file up to [maxBytes] on the default branch: path → its id (which changes when the text does). */
+    fun tree(maxBytes: Int): Map<String, String> {
+        val r = http("GET", "$API/repos/$owner/$repo/git/trees/HEAD?recursive=1", null, null)
+        check(r.code)
+        val arr = JSONObject(r.text).getJSONArray("tree")
+        return (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("type") == "blob" && it.optInt("size") in 1..maxBytes }
+            .associate { it.getString("path") to it.getString("sha") }
+    }
+
     fun exists(path: String): Boolean = http("GET", "$API/repos/$owner/$repo/contents/${path(path)}", null, null).code == 200
 
     fun text(path: String): String {

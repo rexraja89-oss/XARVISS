@@ -55,7 +55,7 @@ object FormRunner {
                 override suspend fun scrollDown() = withContext(Dispatchers.Main) {
                     val hh = (h.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels).toFloat()
                     val w = context.resources.displayMetrics.widthPixels / 2f
-                    hands.gesture("swipe", w, hh * 0.72f, w, hh * 0.34f, 450).let { }
+                    hands.scrollPage(true, (w * 2).toInt(), hh.toInt()).let { }
                 }
                 override suspend fun think(system: String, prompt: String) = brain(system, prompt)
                 override fun progress(line: String) = report(line)

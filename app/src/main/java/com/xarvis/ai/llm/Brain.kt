@@ -26,6 +26,9 @@ interface Brain {
      */
     suspend fun chat(systemPrompt: String, message: String, maxTokens: Int = 1536): String
 
+    /** False when every answer costs Rex money: then it's only asked when the free ones can't. */
+    val free: Boolean get() = true
+
     /** Whether this brain can look at a picture (needed to work on a phone's screen by sight). */
     fun sees(): Boolean = false
 

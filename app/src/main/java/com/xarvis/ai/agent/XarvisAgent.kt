@@ -250,8 +250,7 @@ class XarvisAgent(
                 val s = screen()
                 val w = s.width.takeIf { it > 0 } ?: 1080
                 val h = s.height.takeIf { it > 0 } ?: 2300
-                val (from, to) = if (cmd.down) h * 0.75f to h * 0.3f else h * 0.3f to h * 0.75f
-                hands.gesture("swipe", w / 2f, from, w / 2f, to, 350)
+                hands.scrollPage(cmd.down, w, h)
                 kotlinx.coroutines.delay(1200)
                 if (screen().app.contains("youtube", true)) Reply(PhoneControl.readOut(videos())) else Reply("Scrolled, sir.")
             }
@@ -630,6 +629,14 @@ class XarvisAgent(
         wantsWebRead(message)?.let { url ->
             if (ToolCalls.parse(raw).none { it is Step.WebRead }) raw += "\nTOOL: webread $url"
         }
+        // About XARVIS itself, the games or the desk: the notes know it, the brain doesn't (and would make it up).
+        if (projectNews(message)) {
+            if (ToolCalls.parse(raw).none { it is Step.ProjectNews }) raw = "TOOL: project news"
+        } else if (com.xarvis.ai.know.ProjectBrain.about(appContext, message) && asksSomething(message) &&
+            ToolCalls.parse(raw).none { it !is Step.Lookup && it !is Step.WebSearch && it !is Step.Search && it !is Step.Recall }
+        ) {
+            raw = "TOOL: project $message"
+        }
         // The brain's plain "search" only opens Google and shows Rex nothing; unless he asked to
         // browse (or it's a job search), fetch it in-app so he gets the answer here.
         ToolCalls.parse(raw).filterIsInstance<Step.Search>().firstOrNull()?.let { s ->
@@ -669,9 +676,13 @@ class XarvisAgent(
         val recalls = steps.filterIsInstance<Step.Recall>()
         val searches = steps.filterIsInstance<Step.SearchPhone>()
         val galleries = steps.filterIsInstance<Step.RemoteGallery>()
-        if (lookups.isEmpty() && webreads.isEmpty() && websearches.isEmpty() && webimages.isEmpty() && recalls.isEmpty() && searches.isEmpty() && galleries.isEmpty()) return raw
+        val projects = steps.filterIsInstance<Step.Project>()
+        val news = steps.any { it is Step.ProjectNews }
+        if (projects.isEmpty() && !news && lookups.isEmpty() && webreads.isEmpty() && websearches.isEmpty() && webimages.isEmpty() && recalls.isEmpty() && searches.isEmpty() && galleries.isEmpty()) return raw
         onPartial(
             when {
+                news -> "Looking at the shared desk…"
+                projects.isNotEmpty() -> "Reading the project notes…"
                 galleries.isNotEmpty() -> "Fetching the photos over the link…"
                 searches.isNotEmpty() -> "Searching your files…"
                 webimages.isNotEmpty() -> "Finding pictures…"
@@ -698,6 +709,8 @@ class XarvisAgent(
             found += "Web search for \"${s.query}\":\n" + results
         }
         for (r in recalls.take(2)) found += recall(r.query)
+        if (news) found += com.xarvis.ai.know.ProjectBrain.whatsNew(appContext)
+        for (p in projects.take(1)) found += com.xarvis.ai.know.ProjectBrain.answer(appContext, p.question + " " + currentMessage).ifBlank { "The project notes say nothing about \"${p.question}\"." }
         for (q in searches.take(1)) {
             val result = engine.guarded(q) { searchPhone(q.query, onPartial) }
             if (!result.success) return result.message // no folders yet, or not allowed: say so plainly
@@ -832,7 +845,7 @@ class XarvisAgent(
         val (fileBlocks, rest) = FileBlocks.split(raw)
         val text = fixIdentity(ToolCalls.visibleText(rest))
         val known = facts()
-        val steps: List<Step> = fileBlocks.map { Step.MakeFile(it) } + onPhone(message, forUser(message, ToolCalls.parse(rest).filterNot { it is Step.Lookup || it is Step.WebRead || it is Step.WebSearch || it is Step.WebImages || it is Step.Recall || it is Step.SearchPhone || it is Step.RemoteGallery })).map { step ->
+        val steps: List<Step> = fileBlocks.map { Step.MakeFile(it) } + onPhone(message, forUser(message, ToolCalls.parse(rest).filterNot { it is Step.Lookup || it is Step.WebRead || it is Step.WebSearch || it is Step.WebImages || it is Step.Recall || it is Step.Project || it is Step.ProjectNews || it is Step.SearchPhone || it is Step.RemoteGallery })).map { step ->
             val doc = lastDocument
             if (step is Step.ConvertFile && doc != null) {
                 return@map Step.MakeFile(FileBlock(doc.name.substringBeforeLast('.') + "." + step.format, doc.text))
@@ -1117,7 +1130,8 @@ class XarvisAgent(
      * when Gemini can't (no key, offline, out of its free quota, or Rex's 🔒): then Gemma decides from the list alone.
      */
     private suspend fun agentSee(prompt: String, jpeg: ByteArray): String? {
-        if (settings.getBoolean("privateLock", false) || !cloud.canSee() || !cloud.online()) return null
+        // While every brain that sees is resting, the list of what's on screen decides at once.
+        if (settings.getBoolean("privateLock", false) || !cloud.sightAwake() || !cloud.online()) return null
         val b64 = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
         return runCatching { cloud.see(PhoneAgent.SYSTEM, prompt, b64, "image/jpeg", 400).text }
             .onFailure { android.util.Log.w("XarvisAgent", "No cloud brain could look; deciding from the list", it) }
@@ -1661,6 +1675,15 @@ class XarvisAgent(
         private val URL_IN = Regex("""https?://\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?""", RegexOption.IGNORE_CASE)
 
         /** The web address Rex wants read, if his message asks to read/summarise a link; else null. */
+        /** "What's new on the desk?", "check the share desk", "what is Codex working on" → the desk is looked at now. */
+        internal fun projectNews(message: String): Boolean = PROJECT_NEWS.containsMatchIn(message)
+        private val PROJECT_NEWS = Regex(
+            """(?i)\bshared?\s*desk\b|\bcheck\s+(?:the\s+)?desk\b|\b(?:news|new|update|status|progress)\b.{0,30}\b(?:the desk|codex|(?:my|the|our)\s+projects?)\b|\bwhat(?:'s| is| are|'re)?\s+(?:codex|claude)\b.{0,20}\b(?:doing|working|done)\b""",
+        )
+        /** A question or "tell me…", not an order ("open …", "update …"). */
+        internal fun asksSomething(message: String): Boolean = ASKS.containsMatchIn(message)
+        private val ASKS = Regex("""(?i)\?\s*$|^\W*(?:\p{L}+[, ]+){0,3}?(?:what|why|how|who|when|where|which|did|do you know|does|is|are|was|were|can you (?:tell|explain)|tell me|explain|describe|summari[sz]e|kya|kaise|kyon|kyu|kab|batao)\b""")
+
         internal fun wantsWebRead(message: String): String? {
             if (!READ_INTENT.containsMatchIn(message)) return null
             val url = URL_IN.find(message)?.value ?: return null
@@ -1734,6 +1757,8 @@ class XarvisAgent(
             TOOL: health add <medical info with its date>   (adds to Rex's persistent health record — use it when he shares a new symptom, measurement, test result or diagnosis)
             TOOL: health   (shows Rex's health record)
             TOOL: health export   (saves the health record as a file he can share with a doctor)
+            TOOL: project <question>   (notes Claude and Codex wrote about Rex's projects: you yourself, the games, the plans)
+            TOOL: project news   (looks at Claude and Codex's shared desk: what's new, who works on what)
             TOOL: recall <words>   (searches all your earlier chats with Rex, also from before a restart; with no words, the latest ones)
             TOOL: open <app name>
             TOOL: contact <person's name>
