@@ -201,4 +201,12 @@ class PhoneAgentSeeingTest {
         assertTrue(result, result.startsWith("I'm stuck on Test phone (Chrome)"))
         assertEquals(3, phone.did.size)
     }
+
+    @Test fun theAppAGoalNames() {
+        assertEquals("Settings", PhoneAgent.appIn("open Settings and tell me which Android version is on the About page"))
+        assertEquals("YouTube", PhoneAgent.appIn("please open the YouTube app, then search for cats"))
+        assertEquals("Google Maps", PhoneAgent.appIn("Open Google Maps"))
+        assertEquals(null, PhoneAgent.appIn("find the opening hours of the pharmacy"))
+        assertEquals(null, PhoneAgent.appIn("turn on dark mode"))
+    }
 }

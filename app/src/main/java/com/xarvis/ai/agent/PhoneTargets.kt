@@ -157,6 +157,14 @@ class LocalPhone(
     override suspend fun open(app: String): String = withContext(Dispatchers.IO) { acted();
         val found = com.xarvis.ai.device.DeviceCapabilityManager(context).findApp(app)
             ?: return@withContext "there's no app called \"$app\" on this phone"
+        // Settings comes back on whatever page was left open, so steps learned from its first page wouldn't fit: start it afresh.
+        if (found.packageName == "com.android.settings") runCatching {
+            context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+            kotlinx.coroutines.delay(400)
+        }
         if (hands().openApp(found.packageName)) "opened ${found.label}" else "couldn't open ${found.label}"
     }
 

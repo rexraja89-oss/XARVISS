@@ -143,6 +143,16 @@ class PhoneAgent(
                     pause(LINK_SETTLE_MS)
                 }
             }
+            // An app named in the goal is opened at once: weaker brains went looking for its icon (26 Dec 2026).
+            appIn(goal)?.takeIf { careful && already.isEmpty() && did.isEmpty() && !Safety.moneyApp(it) }?.let { app ->
+                progress("🤖 Opening $app…")
+                val said = runCatching { target.open(app) }.getOrDefault("")
+                if (said.startsWith("opened", true)) {
+                    trail.open(app)
+                    did += "OPEN $app → $said"
+                    pause(1_500)
+                }
+            }
             if (careful && already.isEmpty() && goal.trim().split(Regex("""\s+""")).size > PLAN_WORDS) {
                 progress("🧠 Making a short plan…")
                 plan = think("$PLAN_ASK\nGOAL: $goal")?.lines()?.map { it.trim() }?.filter { Regex("""^\d+[.)]\s*\S.*""").matches(it) }
@@ -377,6 +387,12 @@ class PhoneAgent(
             val url = m.value.trimEnd('.', ')', '"', '\'')
             return if (url.startsWith("http", ignoreCase = true)) url else "https://$url"
         }
+
+        /** The app a goal starts with: "open Settings and tell me…" → Settings. Null when it doesn't name one that way. */
+        fun appIn(goal: String): String? =
+            Regex("""(?i)\b(?:open|launch|start)\s+(?:up\s+)?(?:the\s+|my\s+)?([\p{L}\d][\p{L}\d .&'+-]{1,28}?)(?:\s+app)?(?=\s*(?:,|;|:|\.(?:\s|$)|$|\s(?:and|to|then|in|on|for)\s))""")
+                .find(goal)?.groupValues?.get(1)?.trim()?.takeIf { it.split(" ").size <= 3 }
+
         /** With a brain that sees the screen, longer jobs (a web page with many steps) are worth trying. */
         const val MAX_STEPS_SEEING = 40
         /** With fewer things than this in the list, the screen is mostly pictures: it's looked at. */

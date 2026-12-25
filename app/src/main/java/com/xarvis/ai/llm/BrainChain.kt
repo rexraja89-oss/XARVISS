@@ -182,6 +182,8 @@ class BrainChain(context: Context) {
         private const val PATIENCE_MS = 75_000L
         /** A brain that hasn't answered by now gets company: the next free one is asked too, and the first answer counts. */
         private const val HEDGE_MS = 8_000L
+        /** The same for one step of a phone job, asked again and again. */
+        private const val QUICK_HEDGE_MS = 3_000L
         private fun now() = System.nanoTime() / 1_000_000
 
         /** Asked last from now on: 3 minutes, then 6, 12… up to an hour while it keeps failing. */
@@ -278,7 +280,7 @@ class BrainChain(context: Context) {
         ): Answer {
             if (brains.isEmpty()) throw IllegalStateException("no cloud brain")
             val big = maxTokens > 2_000 // a whole file: the best brain gets its time, a quicker weak one doesn't win
-            val (text, b) = race(brains, "chat", if (big) 90_000L else HEDGE_MS, if (big) 240_000L else PATIENCE_MS, starting = { i, b -> onStage(if (i == 0) "Thinking…" else "Asking ${b.label}…") }) { it.chat(systemPrompt, message, maxTokens) }
+            val (text, b) = race(brains, "chat", if (big) 90_000L else if (maxTokens <= 500) QUICK_HEDGE_MS else HEDGE_MS, if (big) 240_000L else PATIENCE_MS, starting = { i, b -> onStage(if (i == 0) "Thinking…" else "Asking ${b.label}…") }) { it.chat(systemPrompt, message, maxTokens) }
             return Answer(text, b.label)
         }
 
