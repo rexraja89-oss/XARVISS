@@ -92,6 +92,10 @@ object PageWork {
             "var g=null;try{g=c.getContext('2d')}catch(q){}if(!g)return false;try{var s=null;for(var i=0;i<24;i++)for(var j=0;j<24;j++){" +
             "var p=g.getImageData(Math.floor((i+.5)*c.width/24),Math.floor((j+.5)*c.height/24),1,1).data.join();if(s===null)s=p;else if(s!==p)return false}return true}catch(q){return false}}).length;" +
             "o.small=[].slice.call(d.querySelectorAll('button')).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.width<30||r.height<30)}).length;" +
+            "var big=null;[].slice.call(d.querySelectorAll('canvas')).forEach(function(c){var r=c.getBoundingClientRect();if(r.width<120||r.height<60||!c.width||!c.height)return;" +
+            "if(!big||r.width*r.height>big.a)big={a:r.width*r.height,w:Math.round(r.width),h:Math.round(r.height),cw:c.width,ch:c.height,fit:getComputedStyle(c).objectFit,t:(function(){try{var m=c.getContext('2d').getTransform();return Math.hypot(m.a,m.b)/Math.hypot(m.c,m.d)}catch(q){return 1}})()}});" +
+            "if(big){if(big.fit==='fill'){var q=(big.w/big.h)/(big.cw/big.ch)*big.t;if(q>1.12||q<0.89)o.squashed=Math.round(100*q)}" +
+            "if(o.text<500)o.fills=Math.round(100*big.a/(window.innerWidth*window.innerHeight))}" +
             "return JSON.stringify(o)})()"
 
     /** The problems in [LOOK]'s answer, in words a brain can fix; null means the page never answered. */
@@ -105,8 +109,25 @@ object PageWork {
         if (o.optInt("blank") > 0) out += "when I ran it, the canvas stayed one plain colour: nothing is drawn"
         if (o.optInt("wide") > 8) out += "the page is ${o.optInt("wide")} px wider than a phone's screen: it must fit without scrolling sideways"
         if (o.optInt("small") > 0) out += "${o.optInt("small")} button(s) are smaller than 30 px: too small for a finger"
+        o.optString("squashed").takeIf { it.isNotBlank() }?.let {
+            out += "the picture is stretched (its width is $it % of what it should be against its height, so circles look like ovals): use ONE scale for both directions, set canvas.width/height from its getBoundingClientRect() times devicePixelRatio on load and on resize, and lay everything out from that size"
+        }
+        val fills = o.optInt("fills", 100)
+        if (fills < 40) out += "the game's canvas fills only $fills % of the phone's screen and the rest is empty: let it fill the space between the top bar and the buttons (a tall playfield, held upright)"
         return out
     }
+
+    /** What the seeing brain is asked about a picture of the page. */
+    const val LOOK_AT =
+        "You check a web app or game on a phone before it is published. You get what was asked for and a screenshot taken after its buttons were pressed by a robot " +
+            "(so a menu, a pause or a game-over screen is normal). List only faults a person would clearly SEE in the picture: things squashed, cut off, overlapping, unreadable, " +
+            "empty where something should be, or most of the screen unused. At most 3, one per line, each starting with \"- \" and saying what and where. " +
+            "Don't guess about things you can't see and don't suggest new ideas. If nothing is clearly wrong, answer exactly: OK"
+
+    /** The faults in the seeing brain's answer; empty for OK or anything that isn't a list. */
+    fun seen(answer: String): List<String> =
+        if (Regex("(?i)^\\W*ok\\b").containsMatchIn(answer)) emptyList()
+        else answer.lines().map { it.trim() }.filter { it.startsWith("- ") || it.startsWith("* ") }.map { "in a screenshot of it: " + it.drop(2).trim().take(220) }.take(3)
 
     /** Lines in a [watched] page are the page's own lines (the listener sits on one line), so error lines fit. */
     fun line(html: String, problem: String): String {

@@ -38,6 +38,10 @@ class PageWorkTest {
         assertEquals(5, all.size)
         assertEquals("when I ran it: JavaScript error: x is not defined (line 5): `function a(){ return 1 }`", PageWork.line(page, all[0]))
         assertTrue(PageWork.problems("""{"errors":[],"text":20,"shown":2,"wide":0,"blank":0,"small":0}""").isEmpty())
+        val odd = PageWork.problems("""{"errors":[],"text":20,"shown":2,"wide":0,"blank":0,"small":0,"squashed":192,"fills":21}""")
+        assertTrue(odd[0].contains("stretched") && odd[1].contains("21 %"))
+        assertEquals(emptyList<String>(), PageWork.seen("OK"))
+        assertEquals(listOf("in a screenshot of it: the score is cut off at the top"), PageWork.seen("Here:\n- the score is cut off at the top"))
         assertTrue(PageWork.problems(null).single().contains("hangs"))
     }
 }

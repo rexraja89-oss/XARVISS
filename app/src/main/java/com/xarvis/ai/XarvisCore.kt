@@ -1181,7 +1181,22 @@ class XarvisCore(context: Context) {
     /** XARVIS Code needs a cloud brain to write code (Gemma on-device is too small for this). */
     fun cloudReady(): Boolean = cloudLlm.anyFreeKey() && cloudLlm.online()
     /** Ask the cloud brain chain to write code for a project (a whole file needs a big output budget). */
-    suspend fun generateCode(system: String, user: String): String = cloudLlm.chat(system, user, maxTokens = 8192, freeOnly = true) {}.text
+    suspend fun generateCode(system: String, user: String): String {
+        // The free brains are often full for a minute (26 Dec 2026: a change was given up for that). Code can wait.
+        var tries = 0
+        while (true) {
+            try {
+                return cloudLlm.chat(system, user, maxTokens = 8192, freeOnly = true) {}.text
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException || ++tries >= CODE_TRIES || !cloudLlm.online()) throw e
+                val wait = cloudLlm.freeAgainIn().coerceIn(15_000L, 100_000L)
+                onBrainWait?.invoke("The free brains are busy (${(e.message ?: "no answer").take(80)}). Trying again in ${wait / 1000} s (${tries + 1}/$CODE_TRIES)…")
+                kotlinx.coroutines.delay(wait)
+            }
+        }
+    }
+    /** XARVIS Code's screen shows here that a brain is being waited for. */
+    @Volatile var onBrainWait: ((String) -> Unit)? = null
     /** Whether some cloud brain that can see pictures is ready (Gemini, or a backup that sees; 25 Dec 2026). */
     fun visionReady(): Boolean = cloudLlm.canSee(freeOnly = true) && cloudLlm.online()
     /** The brain chain itself: which brain comes first, Rex's own brain (☰ → BRAIN). */
@@ -1357,6 +1372,8 @@ class XarvisCore(context: Context) {
     }
 
     private companion object {
+        /** How often XARVIS Code asks the free brains before it gives up. */
+        const val CODE_TRIES = 5
         /** Brain and search keys one phone hands to the other (not GitHub: missions_cfg does that; not email). */
         val SHARED_KEYS = listOf("gemini", "groq", "deepseek", "mistral", "together", "openrouter", "openai", "brave", "tavily", "jooble")
 

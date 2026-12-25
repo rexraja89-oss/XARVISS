@@ -99,7 +99,7 @@ class CloudLlm(context: Context) : Brain {
     private fun runModels(models: List<String>, key: String, systemPrompt: String, message: String, maxTokens: Int = 1536, remember: Boolean): String {
         var lastError: Exception? = null
         var quota: QuotaReached? = null
-        val until = System.currentTimeMillis() + BRAIN_MS
+        val until = System.currentTimeMillis() + if (maxTokens > 2_000) 4 * BRAIN_MS else BRAIN_MS
         for (model in models.take(MAX_MODELS)) {
             if (System.currentTimeMillis() > until) break
             try {

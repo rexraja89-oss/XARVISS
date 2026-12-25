@@ -59,7 +59,7 @@ class OpenAiCompat(
         if (discover && (listed.isEmpty() || System.currentTimeMillis() - listedAt > DAY_MS)) list(key)
         var lastError: Exception? = null
         var quota: QuotaReached? = null
-        val until = System.currentTimeMillis() + BRAIN_MS
+        val until = System.currentTimeMillis() + if (maxTokens > 2_000) 4 * BRAIN_MS else BRAIN_MS
         val now = System.currentTimeMillis()
         val all = order(seeing)
         val awake = all.filter { (resting[it] ?: 0L) <= now }

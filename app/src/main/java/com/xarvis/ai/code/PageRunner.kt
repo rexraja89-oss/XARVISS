@@ -20,10 +20,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * buttons, and says what went wrong ([PageWork.problems]). The page gets no files, no phone functions, and can't leave.
  */
 object PageRunner {
+    suspend fun check(activity: Activity, html: String): List<String> = run(activity, html).problems
+
+    /** [picture]: how the page looked after its buttons were pressed (JPEG), null when it couldn't be drawn. */
+    class Seen(val problems: List<String>, val picture: ByteArray?)
+
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun check(activity: Activity, html: String): List<String> = withContext(Dispatchers.Main) {
-        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return@withContext emptyList()
-        val web = runCatching { WebView(activity) }.getOrNull() ?: return@withContext emptyList()
+    suspend fun run(activity: Activity, html: String): Seen = withContext(Dispatchers.Main) {
+        val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return@withContext Seen(emptyList(), null)
+        val web = runCatching { WebView(activity) }.getOrNull() ?: return@withContext Seen(emptyList(), null)
         try {
             val loaded = CompletableDeferred<Unit>()
             web.settings.javaScriptEnabled = true
@@ -51,11 +56,23 @@ object PageRunner {
             ask(web, PageWork.TRY)
             delay(3_200)
             val look = ask(web, PageWork.LOOK)
-            PageWork.problems(look).map { PageWork.line(html, it) }
+            Seen(PageWork.problems(look).map { PageWork.line(html, it) }, if (look == null) null else picture(web))
         } finally {
             runCatching { root.removeView(web); web.stopLoading(); web.destroy() }
         }
     }
+
+    private fun picture(web: WebView): ByteArray? = runCatching {
+        if (web.width <= 0 || web.height <= 0) return null
+        val scale = minOf(1f, 540f / web.width)
+        val shot = android.graphics.Bitmap.createBitmap((web.width * scale).toInt(), (web.height * scale).toInt(), android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(shot)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        canvas.scale(scale, scale)
+        canvas.translate(-web.scrollX.toFloat(), -web.scrollY.toFloat())
+        web.draw(canvas)
+        java.io.ByteArrayOutputStream().also { shot.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it); shot.recycle() }.toByteArray()
+    }.getOrNull()
 
     /** Runs [js] in the page; its text answer, or null when the page doesn't answer within 6 s. */
     private suspend fun ask(web: WebView, js: String): String? {

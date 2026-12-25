@@ -410,6 +410,9 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         if (root == null) return out.put("app", "").put("els", org.json.JSONArray()).toString()
         class E(val r: Rect, val label: String, val tap: Boolean, val edit: Boolean, val pw: Boolean, val id: String, val hint: String = "", val value: String = "")
         val found = ArrayList<E>()
+        val keyboard = runCatching { windows }.getOrNull()
+            ?.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.let { w -> Rect().also { w.getBoundsInScreen(it) } }
         fun tappable(n: AccessibilityNodeInfo): Boolean {
             var c: AccessibilityNodeInfo? = n
             var d = 0
@@ -433,7 +436,8 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                 }
                 if (label.isNotEmpty() || n.isEditable) {
                     val r = Rect().also { n.getBoundsInScreen(it) }
-                    if (r.width() > 0 && r.height() > 0) {
+                    // Behind the open keyboard it can't be tapped: the tap would type a letter (26 Dec 2026).
+                    if (r.width() > 0 && r.height() > 0 && keyboard?.contains(r.centerX(), r.centerY()) != true) {
                         val value = if (n.isEditable && !n.isShowingHintText && !n.isPassword) text.take(80) else ""
                         found += E(r, label.replace('\n', ' ').take(80), tappable(n), n.isEditable, n.isPassword, n.viewIdResourceName?.substringAfter(":id/").orEmpty(), hint.take(80), value)
                     }

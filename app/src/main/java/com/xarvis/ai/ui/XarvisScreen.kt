@@ -220,6 +220,11 @@ fun XarvisScreen(viewModel: XarvisViewModel = viewModel()) {
     // Left (☰): settings. Right (💬 or a swipe from the right edge): chats.
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val chatsDrawer = rememberDrawerState(DrawerValue.Closed)
+    // The keyboard would cover half of the menu (26 Dec 2026).
+    val typing = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(drawer.targetValue, chatsDrawer.targetValue) {
+        if (drawer.targetValue == DrawerValue.Open || chatsDrawer.targetValue == DrawerValue.Open) typing.clearFocus()
+    }
     val drawerScope = rememberCoroutineScope()
     LaunchedEffect(chatsDrawer.isOpen) { if (chatsDrawer.isOpen) viewModel.loadChats() }
 

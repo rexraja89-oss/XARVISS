@@ -130,6 +130,9 @@ class BrainChain(context: Context) {
      */
     private fun brains(freeOnly: Boolean): List<Brain> = enabled().filter { !freeOnly || it.free }
 
+    /** In how many ms the first free brain may be asked again (0 = one is awake now). */
+    fun freeAgainIn(): Long = brains(true).minOfOrNull { ((health["${it.id}/chat"]?.until ?: 0L) - now()).coerceAtLeast(0L) } ?: 0L
+
     /** True if any free brain has a key. */
     fun anyFreeKey(): Boolean = brains(true).isNotEmpty()
 

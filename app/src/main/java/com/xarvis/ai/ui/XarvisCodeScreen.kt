@@ -59,6 +59,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -126,7 +128,15 @@ fun XarvisCodeScreen(
     var input by remember { mutableStateOf("") }
     val msgs = remember { mutableStateListOf<Msg>() }
     val lessons = remember { com.xarvis.ai.code.CodeLessons(realCtx) }
-    val tryPage: suspend (String) -> List<String> = { page -> (realCtx as? android.app.Activity)?.let { com.xarvis.ai.code.PageRunner.check(it, page) } ?: emptyList() }
+    val tryPage: suspend (String) -> com.xarvis.ai.code.PageRunner.Seen = { page ->
+        (realCtx as? android.app.Activity)?.let { com.xarvis.ai.code.PageRunner.run(it, page) } ?: com.xarvis.ai.code.PageRunner.Seen(emptyList(), null)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val core = (realCtx.applicationContext as com.xarvis.ai.XarvisApp).core
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        core.onBrainWait = { line -> main.post { msgs.add(Msg(Role.STEP, line)) } }
+        onDispose { core.onBrainWait = null }
+    }
     val listState = rememberLazyListState()
     val repos = remember { mutableStateListOf<XarvisCode.RepoInfo>() }
     var showRepos by remember { mutableStateOf(false) }
@@ -539,7 +549,8 @@ fun XarvisCodeScreen(
                 Box(
                     Modifier.size(56.dp).clip(CircleShape)
                         .background(if (!canSend) XarvisMuted.copy(alpha = 0.45f) else XarvisCyan)
-                        .clickable(enabled = canSend) { send() },
+                        .clickable(enabled = canSend, onClickLabel = "Send") { send() }
+                        .semantics { contentDescription = if (busy) "Working" else "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
                     if (showSpinner) {
@@ -663,7 +674,7 @@ private suspend fun runAgent(
     imageB64: String?, generateWithImage: suspend (String, String, String, String) -> String,
     lessons: com.xarvis.ai.code.CodeLessons, earlier: List<String>,
     /** Runs the page and says what went wrong ([com.xarvis.ai.code.PageRunner]). */
-    tryIt: suspend (String) -> List<String>,
+    tryIt: suspend (String) -> com.xarvis.ai.code.PageRunner.Seen,
     add: (Role, String, String?) -> Unit,
 ): String? {
     if (token.isBlank()) { add(Role.AGENT, "No GitHub token saved.", null); return null }
@@ -719,9 +730,25 @@ private suspend fun runAgent(
 
     add(Role.STEP, "Wrote index.html (${html.length} chars). Checking it…", null)
     // First by reading it, then by really running it (26 Dec 2026).
+    // Then a brain that sees looks at a picture of it, twice at most: its opinion must not keep a working page back.
+    var looks = 0
     suspend fun look(page: String): List<String> = XarvisCode.issuesIn(page).ifEmpty {
         add(Role.STEP, "Running it to see if it works…", null)
-        runCatching { tryIt(page) }.getOrDefault(emptyList())
+        val ran = runCatching { tryIt(page) }.getOrNull()
+        ran?.problems.orEmpty().ifEmpty {
+            val jpeg = ran?.picture
+            if (jpeg == null || looks >= 2) return@ifEmpty emptyList()
+            looks++
+            add(Role.STEP, "It runs. Looking at a picture of it…", null)
+            val said = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(60_000) {
+                    withContext(Dispatchers.IO) {
+                        generateWithImage(com.xarvis.ai.code.PageWork.LOOK_AT, "Asked for: ${userText.take(1200)}", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP), "image/jpeg")
+                    }
+                }
+            }.getOrNull().orEmpty()
+            com.xarvis.ai.code.PageWork.seen(said)
+        }
     }
     var issues = look(html)
     var best: Pair<String, Int> = html to issues.size
