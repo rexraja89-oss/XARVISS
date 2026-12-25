@@ -1205,6 +1205,10 @@ class XarvisCore(context: Context) {
     suspend fun generateCodeWithImage(system: String, user: String, imageB64: String, mime: String): String =
         cloudLlm.see(system, user, imageB64, mime, maxTokens = 8192, freeOnly = true).text
 
+    /** A quick look at a picture of a page XARVIS Code made: a few lines back, so a short answer from the first brain that sees. */
+    suspend fun judgePicture(system: String, user: String, imageB64: String): String =
+        cloudLlm.see(system, user, imageB64, "image/jpeg", maxTokens = 400, freeOnly = true).text
+
     // ---- tools XARVIS Code can use (same ones XARVIS main has) ----
     /** Web search for research (Brave if a key is set, else DuckDuckGo). Returns the top results as text. */
     suspend fun codeWebSearch(query: String): String {

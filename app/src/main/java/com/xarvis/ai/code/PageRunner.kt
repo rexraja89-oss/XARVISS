@@ -56,7 +56,7 @@ object PageRunner {
             ask(web, PageWork.TRY)
             delay(3_200)
             val look = ask(web, PageWork.LOOK)
-            Seen(PageWork.problems(look).map { PageWork.line(html, it) }, if (look == null) null else picture(web))
+            Seen(PageWork.problems(look).map { PageWork.line(html, it) }, if (look == null || ask(web, PageWork.FREEZE) != "0") null else { delay(500); picture(web) })
         } finally {
             runCatching { root.removeView(web); web.stopLoading(); web.destroy() }
         }

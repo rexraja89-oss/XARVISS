@@ -452,7 +452,7 @@ fun XarvisCodeScreen(
                                 project = com.xarvis.ai.code.PageWork.nameFor(text, XarvisCode.parseRepos(mine.data.orEmpty()).map { it.name })
                                 msgs.add(Msg(Role.STEP, "New project: $project"))
                             }
-                            val nh = runAgent(task, project.trim(), login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage) { r, t, u -> msgs.add(Msg(r, t, u)) }
+                            val nh = runAgent(task, project.trim(), login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage, (realCtx.applicationContext as com.xarvis.ai.XarvisApp).core::judgePicture) { r, t, u -> msgs.add(Msg(r, t, u)) }
                             if (nh != null) currentHtml = nh
                         }
                     } catch (e: Exception) {
@@ -683,6 +683,7 @@ private suspend fun runAgent(
     lessons: com.xarvis.ai.code.CodeLessons, earlier: List<String>,
     /** Runs the page and says what went wrong ([com.xarvis.ai.code.PageRunner]). */
     tryIt: suspend (String) -> com.xarvis.ai.code.PageRunner.Seen,
+    judge: suspend (String, String, String) -> String,
     add: (Role, String, String?) -> Unit,
 ): String? {
     if (token.isBlank()) { add(Role.AGENT, "No GitHub token saved.", null); return null }
@@ -751,7 +752,7 @@ private suspend fun runAgent(
             val said = runCatching {
                 kotlinx.coroutines.withTimeoutOrNull(60_000) {
                     withContext(Dispatchers.IO) {
-                        generateWithImage(com.xarvis.ai.code.PageWork.LOOK_AT, "Asked for: ${userText.take(1200)}", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP), "image/jpeg")
+                        judge(com.xarvis.ai.code.PageWork.LOOK_AT, "Asked for: ${userText.take(1200)}", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))
                     }
                 }
             }.getOrNull().orEmpty()

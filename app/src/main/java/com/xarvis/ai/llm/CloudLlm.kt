@@ -217,6 +217,8 @@ class CloudLlm(context: Context) : Brain {
     private fun call(model: String, key: String, systemPrompt: String, message: String, maxTokens: Int, imageB64: String? = null, mime: String? = null): String {
         val url = URL("$BASE/models/$model:generateContent?key=$key")
         val gen = JSONObject().put("maxOutputTokens", maxTokens).put("temperature", 0.7)
+        // A whole page in one go: joining two halves is where code breaks (Gemini can write 65,000 tokens at once).
+        if (maxTokens > 2_000 && (model.contains("latest") || versionAtLeast(model, 2, 5))) gen.put("maxOutputTokens", LONG_ANSWER)
         // 2.5+ flash "thinks" first, and thinking counts against maxOutputTokens: unbounded, it once used the whole
         // budget and left no text. So it gets a fixed thinking budget and that much more room on top (Rex, 14 Nov 2026:
         // "make it strong in logic" — with thinking off, answers were quick but shallow).
@@ -224,7 +226,7 @@ class CloudLlm(context: Context) : Brain {
             // One step of a phone job needs a quick answer, not a deep one.
             val think = if (maxTokens <= 500) THINKING_BUDGET / 2 else THINKING_BUDGET
             gen.put("thinkingConfig", JSONObject().put("thinkingBudget", think))
-            gen.put("maxOutputTokens", maxTokens + think)
+            gen.put("maxOutputTokens", if (maxTokens > 2_000) LONG_ANSWER else maxTokens + think)
         }
         val userParts = JSONArray().put(JSONObject().put("text", message))
         if (imageB64 != null) {
@@ -272,8 +274,10 @@ class CloudLlm(context: Context) : Brain {
         /** Tokens Gemini may think with before answering (a few seconds; enough for a real check of its reasoning). */
         private const val THINKING_BUDGET = 1024
 
+        private const val LONG_ANSWER = 32_000
+
         /** A whole file of code takes a brain far longer to write than a sentence. */
-        internal fun readTimeout(maxTokens: Int) = if (maxTokens > 2_000) 150_000 else 45_000
+        internal fun readTimeout(maxTokens: Int) = if (maxTokens > 2_000) 200_000 else 45_000
 
         /** A key lists dozens of models: after this many, or this long, the next brain gets its turn (resting ones go last). */
         private const val MAX_MODELS = 6

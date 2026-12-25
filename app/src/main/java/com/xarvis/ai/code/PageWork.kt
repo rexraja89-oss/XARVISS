@@ -118,6 +118,17 @@ object PageWork {
             "if(o.text<500)o.fills=Math.round(100*big.a/(window.innerWidth*window.innerHeight))}" +
             "return JSON.stringify(o)})()"
 
+    /**
+     * Puts a still picture in place of each canvas: a hidden browser leaves canvases out when it's drawn into a bitmap,
+     * and the seeing brain then called a good game "completely empty" (26 Dec 2026). Answers how many couldn't be
+     * copied (3D ones): then no picture is taken.
+     */
+    const val FREEZE =
+        "(function(){var bad=0;[].slice.call(document.querySelectorAll('canvas')).forEach(function(c){var r=c.getBoundingClientRect();if(r.width<40||r.height<40||!c.width||!c.height)return;" +
+            "var g=null;try{g=c.getContext('2d')}catch(q){}if(!g){bad++;return}try{var s=getComputedStyle(c),i=new Image();i.id=c.id;i.className=c.className;i.src=c.toDataURL();" +
+            "['position','left','top','right','bottom','margin','display','zIndex','borderRadius','opacity','objectFit','flex'].forEach(function(k){i.style[k]=s[k]});" +
+            "i.style.boxSizing='border-box';i.style.width=r.width+'px';i.style.height=r.height+'px';c.replaceWith(i)}catch(q){bad++}});return bad})()"
+
     /** The problems in [LOOK]'s answer, in words a brain can fix; null means the page never answered. */
     fun problems(json: String?): List<String> {
         if (json == null) return listOf("the page hangs: it never answered after loading (an endless loop?)")
