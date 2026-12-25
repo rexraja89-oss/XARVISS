@@ -5,6 +5,28 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GitHubAgentTest {
+    private fun kinds(reply: String) = GitHubAgent.parseAll(reply).map { it.kind.name }
+
+    @Test fun aPlanDoesNotSwallowTheWork() {
+        val reply = "PLAN: Move the code out.\nWRITE README is next.\nMOVE index.html 300-800 game.js\n```html\n<script src=\"game.js\"></script>\n```\nWRITE README.md\n```markdown\n# Play\n```bash\nrun it\n```\nDONE is not an action here\n```\nDONE All moved."
+        val all = GitHubAgent.parseAll(reply)
+        assertEquals("PLAN MOVE WRITE DONE", all.joinToString(" ") { it.kind.name })
+        assertEquals("index.html 300-800 game.js", all.first { it.kind == GitHubAgent.Kind.MOVE }.path)
+        assertEquals("<script src=\"game.js\"></script>", all.first { it.kind == GitHubAgent.Kind.MOVE }.content)
+        assertEquals("# Play\n```bash\nrun it\n```\nDONE is not an action here", all.last { it.kind == GitHubAgent.Kind.WRITE }.content)
+        assertEquals(listOf("PLAN", "READ"), kinds("PLAN: Read index.html to extract CSS.READ index.html"))
+        assertEquals(listOf("PLAN"), kinds("PLAN: 1. Read it. 2. Write style.css"))
+        assertEquals(listOf("ANSWER"), kinds("ANSWER Done, I think.\nRead the notes for more."))
+        assertEquals(listOf("UNKNOWN"), kinds("hello"))
+    }
+
+    @Test fun actionsThatNeedAResultWait() {
+        fun run(vararg lines: String) = GitHubAgent.runnable(GitHubAgent.parseAll(lines.joinToString("\n"))).let { it.first.size to it.second }
+        assertEquals(2 to 1, run("PLAN look", "READ a.html", "DONE ok"))
+        assertEquals(3 to 0, run("MOVE a.html 50-90 b.js", "MOVE a.html 5-20 c.css", "DONE ok"))
+        assertEquals(1 to 2, run("MOVE a.html 5-20 c.css", "MOVE a.html 50-90 b.js", "DONE ok"))
+    }
+
 
     @Test fun parsesList() {
         assertEquals(GitHubAgent.Kind.LIST, GitHubAgent.parse("LIST").kind)

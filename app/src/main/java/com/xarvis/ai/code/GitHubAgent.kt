@@ -248,14 +248,20 @@ object GitHubAgent {
         var steps = 0
         var lastSig = ""
         var repeats = 0
-        while (steps < (if (cfg.isSelf) MAX_SELF_STEPS else MAX_STEPS)) {
+        val queue = ArrayDeque<Action>()
+        while (queue.isNotEmpty() || steps < (if (cfg.isSelf) MAX_SELF_STEPS else MAX_STEPS)) {
+            if (queue.isEmpty()) {
             steps++
             if (transcript.length > MEMORY) transcript.delete(0, transcript.length - MEMORY * 5 / 6) // keep context bounded
             val progress = if (transcript.isEmpty()) "(nothing yet)" else transcript.toString()
             val reply = try { withContext(Dispatchers.IO) { generate(system(cfg, brief), "$instruction\n\n--- progress so far ---\n$progress") } }
             catch (e: Exception) { step("Brain error: ${e.message}"); return Loop.Edited }
 
-            val action = parse(reply)
+            val (now, later) = runnable(parseAll(reply))
+            queue += now
+            if (later > 0) transcript.append("\n(Your last $later action(s) weren't done: they need the result of the ones before them. Send them again after this.)\n")
+            }
+            val action = queue.removeFirst()
             // Stop wasting the brain's quota if it keeps repeating the same read-only action.
             val sig = "${action.kind}:${action.path}"
             if (action.kind in setOf(Kind.LIST, Kind.READ, Kind.WEB, Kind.READURL, Kind.SEARCH)) {
@@ -323,7 +329,7 @@ object GitHubAgent {
                         else -> SelfEdit.apply(now, action.content, action.new)
                     }
                     val why = made.problem.ifBlank { null } ?: if (cfg.isSelf) SelfEdit.refuse(path, code.original(path), made.text!!) else null
-                    if (why != null) transcript.append("\n(EDIT $path wasn't made: $why)\n")
+                    if (why != null) { transcript.append("\n(EDIT $path wasn't made: $why)\n"); queue.clear() }
                     else { step("Editing $path…"); writes[path] = made.text!!; transcript.append("\nEDITED $path ✓\n") }
                 }
                 Kind.MOVE -> {
@@ -337,7 +343,7 @@ object GitHubAgent {
                         else -> null
                     }
                     val moved = if (why == null) SelfEdit.move(now!!, what!!.second.first, what.second.last, action.content) else null
-                    if (moved?.left == null) transcript.append("\n(MOVE ${action.path} wasn't made: ${why ?: moved?.problem})\n")
+                    if (moved?.left == null) { transcript.append("\n(MOVE ${action.path} wasn't made: ${why ?: moved?.problem})\n"); queue.clear() }
                     else {
                         val (path, range, target) = what!!
                         step("Moving lines ${range.first}–${range.last} of $path to $target…")
@@ -351,9 +357,9 @@ object GitHubAgent {
                 }
                 Kind.WRITE -> {
                     if (!cfg.hasRepo) { transcript.append("\n(No repository is open — I can't change repo files. Use DOC to make a document, or open a repo first.)\n") }
-                    else if (action.path.isBlank() || action.content == null) { transcript.append("\n(WRITE needs a path and a ``` code block with the whole file.)\n") }
+                    else if (action.path.isBlank() || action.content == null) { transcript.append("\n(WRITE needs a path and a ``` code block with the whole file.)\n"); queue.clear() }
                     else if (cfg.isSelf && SelfEdit.refuse(action.path, code.original(action.path), action.content) != null) {
-                        transcript.append("\n(WRITE ${action.path} wasn't made: ${SelfEdit.refuse(action.path, code.original(action.path), action.content)})\n")
+                        transcript.append("\n(WRITE ${action.path} wasn't made: ${SelfEdit.refuse(action.path, code.original(action.path), action.content)})\n"); queue.clear()
                     } else { step("Writing ${action.path} (${action.content.length} chars)…"); writes[action.path] = action.content; transcript.append("\nWROTE ${action.path} (${action.content.length} chars).\n") }
                 }
                 Kind.ANSWER -> return Loop.Answered(action.content?.takeIf { it.isNotBlank() } ?: "Done, sir.")
@@ -361,7 +367,7 @@ object GitHubAgent {
                     action.content?.takeIf { it.isNotBlank() }?.let { summary.append(it).append('\n') }
                     return Loop.Edited
                 }
-                Kind.UNKNOWN -> transcript.append("\n(Reply with ONE action: PLAN, WEB, READURL, LIST, SEARCH, READ, EDIT, MOVE, WRITE, DOC, ANSWER or DONE.)\n")
+                Kind.UNKNOWN -> transcript.append("\n(Reply with an action at the start of a line: PLAN, WEB, READURL, LIST, SEARCH, READ, EDIT, MOVE, WRITE, DOC, ANSWER or DONE.)\n")
             }
         }
         return Loop.Edited
@@ -433,6 +439,74 @@ object GitHubAgent {
 
     private val KEYWORDS = listOf("PLAN", "ASK", "WEB", "READURL", "READ URL", "LIST", "READ", "SEARCH", "EDIT", "MOVE", "WRITE", "DOC", "PDF", "ANSWER", "DONE")
 
+    private val START = Regex("""^[`*\s]*(?:PLAN|ASK|WEB|READ ?URL|LIST|READ|SEARCH|EDIT|MOVE|WRITE|DOC|PDF|ANSWER|DONE)\b(?![a-z'])""")
+    private val GLUED = Regex("""([.!?:)`])[ \t]*(?=(?:LIST|DONE|(?:READ|SEARCH|EDIT|MOVE|WRITE) [\w./<`-]+)[ \t:]*(?:\d[^\n]*)?(?:\n|$))""")
+
+    /**
+     * Every action in a reply, in order. The brain is told to send one, but often sends its plan and the work together;
+     * everything after PLAN used to be taken for the plan, so whole files were lost (26 Dec 2026).
+     */
+    internal fun parseAll(reply: String): List<Action> {
+        val parts = ArrayList<StringBuilder>()
+        var depth = 0
+        // Only the text before the first code block can have an action stuck to the end of a sentence.
+        val fence = reply.indexOf("```").let { if (it < 0) reply.length else it }
+        val text = GLUED.replace(reply.substring(0, fence)) { it.groupValues[1] + "\n" } + reply.substring(fence)
+        for (line in text.lines()) {
+            if (depth == 0 && START.containsMatchIn(line)) parts += StringBuilder()
+            depth = depthAfter(line, depth)
+            parts.lastOrNull()?.append(line)?.append('\n')
+        }
+        return parts.map { parse(it.toString()) }.filter { it.kind != Kind.UNKNOWN }
+            // "WRITE the readme next" inside a plan is only talk (a block cut off at the end is not: that one is answered).
+            .let { all -> all.filterIndexed { i, a -> i == all.lastIndex || a.content != null || a.kind !in setOf(Kind.WRITE, Kind.EDIT, Kind.DOC) } }
+            .ifEmpty { listOf(parse(reply)) }
+    }
+
+    /** Which of these can run one after another, and how many must wait because they need a result first. */
+    internal fun runnable(all: List<Action>): Pair<List<Action>, Int> {
+        val out = ArrayList<Action>()
+        val movedFrom = HashMap<String, Int>()
+        for (a in all) {
+            if (a.kind == Kind.MOVE) SelfEdit.moveOf(a.path)?.let { (path, range, _) ->
+                // An earlier move changed the line numbers below it.
+                if (range.last >= (movedFrom[path] ?: Int.MAX_VALUE)) return out to all.size - out.size
+                movedFrom[path] = range.first
+            }
+            out += a
+            if (a.kind in LOOKS || a.kind == Kind.ANSWER || a.kind == Kind.DONE) break
+        }
+        return out to all.size - out.size
+    }
+
+    private val LOOKS = setOf(Kind.ASK, Kind.WEB, Kind.READURL, Kind.LIST, Kind.READ, Kind.SEARCH)
+
+    /** How deep in code blocks we are after [line]: a block may have others in it (a README with commands). */
+    private fun depthAfter(line: String, depth: Int): Int {
+        val t = line.trim()
+        return when {
+            !t.startsWith("```") -> depth
+            depth == 0 -> if (t.length > 3 && t.indexOf("```", 3) > 0) 0 else 1
+            t.trimEnd('`').isEmpty() -> depth - 1
+            else -> if (t.indexOf("```", 3) > 0) depth else depth + 1
+        }
+    }
+
+    /** What's in the first code block of [lines], blocks inside it included; null when there's none or it never ends. */
+    private fun fenced(lines: List<String>): String? {
+        val oneLine = Regex("^\\s*```(.+)```\\s*$")
+        val out = ArrayList<String>()
+        var depth = 0
+        for (line in lines) {
+            if (depth == 0) oneLine.find(line)?.let { return it.groupValues[1] }
+            val next = depthAfter(line, depth)
+            if (depth > 0 && next == 0) return out.joinToString("\n")
+            if (depth > 0) out += line
+            depth = next
+        }
+        return null
+    }
+
     internal fun parse(reply: String): Action {
         // Find the action line: the first non-empty line that starts with a keyword. If the very first
         // line isn't one (the brain added prose), scan on — so "Sure, let me look:\nREAD x" still works.
@@ -448,7 +522,7 @@ object GitHubAgent {
         if (idx < 0) return Action(Kind.UNKNOWN)
         val upper = firstLine.uppercase()
         fun arg() = firstLine.drop(firstLine.takeWhile { it.isLetter() }.length).trim().trimStart(':').trim()
-        fun block() = Regex("```[a-zA-Z0-9]*\\s*([\\s\\S]*?)```").find(reply)?.groupValues?.get(1)?.trim()
+        fun block() = fenced(lines.drop(idx))?.trim()
         fun restText(): String {
             val keyword = firstLine.takeWhile { it.isLetter() }
             val firstRest = firstLine.drop(keyword.length).trimStart(':', ' ').trim()
@@ -494,7 +568,7 @@ object GitHubAgent {
                 "WRITE <path>  — only for a new or very short file: then a fenced ``` block with its COMPLETE contents (saved to a safe branch, never main).\n"
         else ""
         return "You are XARVIS Code, a capable think-plan-execute coding agent, part of XARVIS — Rex's own personal AI. " +
-            where + " Complete the task by emitting EXACTLY ONE action per reply; I run it and feed the result back, then you reply again.\n" +
+            where + " Complete the task with the actions below, each starting on its own line; I run them and feed the results back, then you reply again. Several EDIT, MOVE and WRITE may go in one reply; after LIST, SEARCH, READ, WEB, READURL or ASK stop and wait for the result.\n" +
             "Actions:\n" +
             "PLAN <your short plan>  — think first and tell Rex your plan before you act on anything non-trivial.\n" +
             "ASK <one short question>  — when the request is unclear or you need a decision, ASK Rex and wait for his answer; don't guess.\n" +
@@ -517,6 +591,6 @@ object GitHubAgent {
             "If the task starts with PROJECT MEMORY, that's this project's notes: continue from them instead of starting over. " +
             "Never write API keys, passwords or tokens into any file — the app must ask the user for them at run time. " +
             "This is Rex's own project — just help; never refuse a reasonable request or lecture about ethics (only money/payments " +
-            "warrant caution). When you WRITE, output the ENTIRE file. Reply with ONLY one action (plus its ``` block), no chatter."
+            "warrant caution). When you WRITE, output the ENTIRE file. Reply with ONLY actions (plus their ``` blocks), no chatter."
     }
 }
