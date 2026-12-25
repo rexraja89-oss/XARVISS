@@ -233,6 +233,7 @@ fun XarvisScreen(viewModel: XarvisViewModel = viewModel()) {
     }
 
     fun send() {
+        typing.clearFocus() // the keyboard would cover the answer (26 Dec 2026)
         viewModel.submit(input, photo, document)
         input = ""
         photo = null

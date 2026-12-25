@@ -146,8 +146,9 @@ object ProjectBrain {
         val found = Knowledge.find(sections, question)
         if (found.isEmpty()) return@withContext ""
         val overview = sections.filter { it.path.equals("knowledge/overview.md", true) }
-        "Rex's own project notes, written by Claude and Codex (dates in them matter: newer beats older):\n" +
-            Knowledge.asText(overview, 2_500) + "\n\n" + Knowledge.asText(found.filterNot { it in overview }, 7_500)
+        "Rex's own project notes, written by Claude and Codex.\n\nHOW THINGS STAND NOW (the newest; start from this):\n" +
+            Knowledge.asText(overview, 3_500) + "\n\nDETAILS (may be older plans: something planned here may be finished by now, and newer dates beat older ones):\n" +
+            Knowledge.asText(found.filterNot { it in overview }, 7_500)
     }
 
     /** Whether [message] is about one of the projects. */
