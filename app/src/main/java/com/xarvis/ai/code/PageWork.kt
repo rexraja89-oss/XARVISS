@@ -120,9 +120,14 @@ object PageWork {
             "var c=console.error;console.error=function(){n('console error: '+Array.prototype.join.call(arguments,' '));c.apply(console,arguments)};" +
             "(function f(){x.f++;requestAnimationFrame(f)})();})();"
 
-    /** Presses what can be pressed, like a person trying the page out. */
+    /** Fills in what can be filled in and presses what can be pressed, like a person trying the page out. */
     const val TRY =
-        "(function(){var b=[].slice.call(document.querySelectorAll('button,[onclick],[role=button],input[type=button],input[type=submit],a[href^=\"#\"]')).filter(function(e){" +
+        "(function(){[].slice.call(document.querySelectorAll('input,textarea,select')).slice(0,12).forEach(function(e){try{var r=e.getBoundingClientRect();if(!r.width||e.disabled||e.readOnly)return;" +
+            "var k=(e.type||'').toLowerCase();if(e.tagName=='SELECT'){if(!e.value&&e.options.length>1)e.selectedIndex=1}" +
+            "else if(!e.value&&['number','tel'].indexOf(k)>=0)e.value='12';else if(!e.value&&['text','search','textarea',''].indexOf(k)>=0)e.value=e.inputMode=='decimal'||e.inputMode=='numeric'?'12':'Test';" +
+            "else if(!e.value&&k=='date')e.value=new Date().toISOString().slice(0,10);else return;" +
+            "['input','change'].forEach(function(t){e.dispatchEvent(new Event(t,{bubbles:true}))})}catch(q){}});" +
+            "var b=[].slice.call(document.querySelectorAll('button,[onclick],[role=button],input[type=button],input[type=submit],a[href^=\"#\"]')).filter(function(e){" +
             "var r=e.getBoundingClientRect();return r.width>0&&r.height>0}).slice(0,14);" +
             "function p(e,x,y){['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){try{e.dispatchEvent(new (t.indexOf('pointer')==0?PointerEvent:MouseEvent)(t," +
             "{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:1,view:window}))}catch(q){}})}" +
@@ -136,13 +141,15 @@ object PageWork {
             "o.text=b?(b.innerText||'').trim().length:0;o.shown=b?b.querySelectorAll('canvas,svg,img,video,button,input').length:0;" +
             "o.wide=Math.round(d.documentElement.scrollWidth-window.innerWidth);" +
             "o.blank=[].slice.call(d.querySelectorAll('canvas')).filter(function(c){var r=c.getBoundingClientRect();if(r.width<120||r.height<120||!c.width)return false;" +
+            // A small chart without data yet may be empty; a game's canvas may not.
+            "if(r.width*r.height<.35*window.innerWidth*window.innerHeight&&o.text>40)return false;" +
             "var g=null;try{g=c.getContext('2d')}catch(q){}if(!g)return false;try{var s=null;for(var i=0;i<24;i++)for(var j=0;j<24;j++){" +
             "var p=g.getImageData(Math.floor((i+.5)*c.width/24),Math.floor((j+.5)*c.height/24),1,1).data.join();if(s===null)s=p;else if(s!==p)return false}return true}catch(q){return false}}).length;" +
             "o.small=[].slice.call(d.querySelectorAll('button')).filter(function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.width<30||r.height<30)}).length;" +
             "var big=null;[].slice.call(d.querySelectorAll('canvas')).forEach(function(c){var r=c.getBoundingClientRect();if(r.width<120||r.height<60||!c.width||!c.height)return;" +
             "if(!big||r.width*r.height>big.a)big={a:r.width*r.height,w:Math.round(r.width),h:Math.round(r.height),cw:c.width,ch:c.height,fit:getComputedStyle(c).objectFit,t:(function(){try{var m=c.getContext('2d').getTransform();return Math.hypot(m.a,m.b)/Math.hypot(m.c,m.d)}catch(q){return 1}})()}});" +
             "if(big){if(big.fit==='fill'){var q=(big.w/big.h)/(big.cw/big.ch)*big.t;if(q>1.12||q<0.89)o.squashed=Math.round(100*q)}" +
-            "if(o.text<500)o.fills=Math.round(100*big.a/(window.innerWidth*window.innerHeight))}" +
+            "if(o.text<500&&!d.querySelector('input[type=number],input[type=text],input:not([type]),select,textarea'))o.fills=Math.round(100*big.a/(window.innerWidth*window.innerHeight))}" +
             "return JSON.stringify(o)})()"
 
     /**

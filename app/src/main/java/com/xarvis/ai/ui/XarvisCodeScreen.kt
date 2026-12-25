@@ -453,7 +453,7 @@ fun XarvisCodeScreen(
                                 project = com.xarvis.ai.code.PageWork.nameFor(text, XarvisCode.parseRepos(mine.data.orEmpty()).map { it.name })
                                 msgs.add(Msg(Role.STEP, "New project: $project"))
                             }
-                            val nh = runAgent(task, project.trim(), login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, tryPage, (realCtx.applicationContext as com.xarvis.ai.XarvisApp).core::judgePicture) { r, t, u -> msgs.add(Msg(r, t, u)) }
+                            val nh = runAgent(task, project.trim(), login!!, token() ?: "", currentHtml, cloudReady, generate, b64, generateWithImage, lessons, earlier, phoneMoney(realCtx), tryPage, (realCtx.applicationContext as com.xarvis.ai.XarvisApp).core::judgePicture) { r, t, u -> msgs.add(Msg(r, t, u)) }
                             if (nh != null) currentHtml = nh
                         }
                     } catch (e: Exception) {
@@ -681,7 +681,7 @@ private suspend fun runAgent(
     userText: String, project: String, owner: String, token: String, startHtml: String?,
     cloudReady: () -> Boolean, generate: suspend (String, String) -> String,
     imageB64: String?, generateWithImage: suspend (String, String, String, String) -> String,
-    lessons: com.xarvis.ai.code.CodeLessons, earlier: List<String>,
+    lessons: com.xarvis.ai.code.CodeLessons, earlier: List<String>, money: String,
     /** Runs the page and says what went wrong ([com.xarvis.ai.code.PageRunner]). */
     tryIt: suspend (String) -> com.xarvis.ai.code.PageRunner.Seen,
     judge: suspend (String, String, String) -> String,
@@ -715,7 +715,7 @@ private suspend fun runAgent(
         "collaborator. If they ask how you work with their GitHub, tell them you're already connected as $owner and " +
         "they just need to say what to build. The current project (repository) is named \"$project\"."
     val img = if (imageB64 != null) "\n\nThe user attached a screenshot — use it as the reference for what to build." else ""
-    val sys = XCODE_SYSTEM + STAGES + "\n\n" + knowledge + (if (memory.isNotBlank()) "\n\n$memory" else "") + connected + img +
+    val sys = XCODE_SYSTEM + STAGES + (if (money.isBlank()) "" else "\n\nMoney is in $money unless the user says otherwise.") + "\n\n" + knowledge + (if (memory.isNotBlank()) "\n\n$memory" else "") + connected + img +
         if (currentHtml != null) "\n\n${com.xarvis.ai.code.PageWork.EDIT_FORMAT}\n\nThe current index.html is:\n$currentHtml" else "\n\nThere is no file yet; create one from scratch."
     add(Role.STEP, if (imageB64 != null) "Looking at your screenshot…" else "Thinking…", null)
     val reply = try {
@@ -839,6 +839,13 @@ private fun LocalContextCompat(): (Intent) -> Unit {
 private val DOC_RESEARCH = Regex("\\b(pdf|docx|document|report|research|paper|essay|article|white[\\s-]?paper|dissertation|thesis)\\b", RegexOption.IGNORE_CASE)
 private fun wantsDocOrResearch(text: String): Boolean = DOC_RESEARCH.containsMatchIn(text)
 
+/** The money of the country the phone's SIM is from ("AED"), for apps with prices in them. */
+private fun phoneMoney(ctx: android.content.Context): String {
+    val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+    val country = listOfNotNull(tm?.simCountryIso, tm?.networkCountryIso, java.util.Locale.getDefault().country).firstOrNull { it.length == 2 } ?: return ""
+    return runCatching { java.util.Currency.getInstance(java.util.Locale("", country.uppercase())).currencyCode }.getOrNull().orEmpty()
+}
+
 private const val XCODE_SYSTEM =
     "You are XARVIS Code, the coding side of XARVIS — Rex's own personal AI, created by Rex. " +
         "Your personality is XARVIS: calm, clever and loyal with dry British wit, but humble — never arrogant. " +
@@ -860,7 +867,8 @@ private const val XCODE_SYSTEM =
         "ones. The file must be mobile-friendly with large on-screen TOUCH controls (buttons and/or swipe) since " +
         "there is no keyboard, plus keyboard support; not show a blank screen or crash on the first frame; have " +
         "every function a button calls defined; use readable, contrasting colours; be polished and complete; and END " +
-        "with </script></html> (or </body></html>). If you are changing an existing file, return the WHOLE updated file, not a snippet. " +
+        "with </script></html> (or </body></html>). An app that isn't a game scrolls as one page (no fixed 100vh with a squeezed list inside), and " +
+        "escapes what the user typed before showing it (textContent, not innerHTML). If you are changing an existing file, return the WHOLE updated file, not a snippet. " +
         "OTHERWISE (a greeting, a question, or discussion) reply with a short normal sentence or two — never code. " +
         "You may use light markdown in conversational replies (**bold** and - bullet points); it is rendered nicely."
 
