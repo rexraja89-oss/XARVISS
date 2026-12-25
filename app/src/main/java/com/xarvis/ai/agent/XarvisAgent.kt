@@ -1092,13 +1092,17 @@ class XarvisAgent(
         // The same request as before: repeat what worked then (seconds, no brain); the brain only looks at the end.
         val book = com.xarvis.ai.task.TaskManager.learned(appContext)
         val name = learnedName(task)
-        val known = book.exact(name)
+        // A route that starts by hunting for the icon on the home screen is learned again, from the app itself (26 Dec 2026).
+        val known = book.exact(name)?.takeIf { k ->
+            (PhoneAgent.appIn(task.goal) == null || k.steps.firstOrNull() is com.xarvis.ai.task.SkillStep.Open).also { if (!it) book.delete(k.name) }
+        }
+        var broke = false
         val result = try {
-            val replayed = known?.let { replayLearned(target, it, onPartial) }.orEmpty()
+            val replayed = known?.let { replayLearned(target, it, onPartial) { broke = true } }.orEmpty()
             val said = try { agent.run(task.goal, replayed) } finally { com.xarvis.ai.mission.CrashLog.job(appContext, agent.diary()) }
             when {
                 known == null -> if (agent.finished) agent.trail.skill(name, System.currentTimeMillis())?.let { book.learn(it, com.xarvis.ai.task.Trail.KEEP) }
-                !agent.finished -> book.delete(known.name) // it doesn't lead there any more: learned again next time
+                broke || !agent.finished -> book.delete(known.name) // it doesn't lead there any more: learned again next time
                 else -> book.recordRun(known.name, true, true, said, System.currentTimeMillis())
             }
             said
@@ -1113,13 +1117,18 @@ class XarvisAgent(
     private fun learnedName(task: PhoneTask.Task) = task.goal + if (task.onOtherPhone) " (other phone)" else ""
 
     /** Repeats a job XARVIS did before; what it did, for the brain that finishes or checks it. */
-    private suspend fun replayLearned(target: PhoneAgent.Target, skill: com.xarvis.ai.task.Skill, onPartial: (String) -> Unit): List<String> {
+    private suspend fun replayLearned(target: PhoneAgent.Target, skill: com.xarvis.ai.task.Skill, onPartial: (String) -> Unit, broken: () -> Unit): List<String> {
         onPartial("⚡ I've done this before — repeating it…")
         target.begin()
         val r = com.xarvis.ai.task.SkillRunner(
             com.xarvis.ai.task.TargetEnv(target, onPartial) { ms -> kotlinx.coroutines.delay(ms) },
             com.xarvis.ai.task.TaskManager.lessons(appContext), brainHelp = false,
         ).run(skill)
+        if (!r.ok) {
+            broken()
+            // Nothing was tapped or typed yet: start over the normal way instead of from the middle of nowhere.
+            if (skill.steps.take(r.stepsDone).all { it is com.xarvis.ai.task.SkillStep.Open || it is com.xarvis.ai.task.SkillStep.Do }) return emptyList()
+        }
         return skill.steps.take(r.stepsDone).map { it.describe() + " (already done just now by repeating last time's steps)" } +
             if (r.ok) "(all of last time's steps are repeated: if the screen shows the goal is reached, reply DONE with the result; never do a step twice)"
             else "(repeating stopped: ${r.summary.take(160)} — go on from here, and don't do the steps above again)"
