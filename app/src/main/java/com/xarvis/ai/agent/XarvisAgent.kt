@@ -1080,6 +1080,7 @@ class XarvisAgent(
         }
         onPartial("🤖 On it, sir — working on ${target.name}. The red banner's STOP stops me.")
         var diary: () -> String = { "" }
+        val page = com.xarvis.ai.know.ProjectBrain.job(appContext, task.goal)
         val agent = PhoneAgent(
             target = target,
             think = { prompt -> agentThink(prompt, onPartial) },
@@ -1090,8 +1091,11 @@ class XarvisAgent(
             careful = true,
             tips = { app -> com.xarvis.ai.task.TaskManager.lessons(appContext).forApp(app) },
             learn = { app, tip -> com.xarvis.ai.task.TaskManager.lessons(appContext).add(app, tip) },
+            book = page,
         )
-        diary = { "(still working) " + agent.diary() }
+        // Which page helped, so the diary shows whether the job book was used.
+        val opened = page.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }?.let { "(job book: $it)\n" }.orEmpty()
+        diary = { "(still working) " + opened + agent.diary() }
         // The same request as before: repeat what worked then (seconds, no brain); the brain only looks at the end.
         val book = com.xarvis.ai.task.TaskManager.learned(appContext)
         val name = learnedName(task)
@@ -1102,7 +1106,7 @@ class XarvisAgent(
         var broke = false
         val result = try {
             val replayed = known?.let { replayLearned(target, it, onPartial) { broke = true } }.orEmpty()
-            val said = try { agent.run(task.goal, replayed) } finally { com.xarvis.ai.mission.CrashLog.job(appContext, agent.diary()) }
+            val said = try { agent.run(task.goal, replayed) } finally { com.xarvis.ai.mission.CrashLog.job(appContext, opened + agent.diary()) }
             when {
                 known == null -> if (agent.finished) agent.trail.skill(name, System.currentTimeMillis())?.let { book.learn(it, com.xarvis.ai.task.Trail.KEEP) }
                 broke || !agent.finished -> book.delete(known.name) // it doesn't lead there any more: learned again next time

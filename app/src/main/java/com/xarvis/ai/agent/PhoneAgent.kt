@@ -32,6 +32,8 @@ class PhoneAgent(
     private val tips: (app: String) -> List<String> = { emptyList() },
     /** Something worth knowing about an app the next time. */
     private val learn: (app: String, tip: String) -> Unit = { _, _ -> },
+    /** The job book's page for this job ("" = none): how Rex's jobs are done, written down by Claude. */
+    private val book: String = "",
     /** What was done, so the same job can be repeated without a brain. */
     val trail: com.xarvis.ai.task.Trail = com.xarvis.ai.task.Trail(),
 ) {
@@ -155,7 +157,7 @@ class PhoneAgent(
             }
             if (careful && already.isEmpty() && goal.trim().split(Regex("""\s+""")).size > PLAN_WORDS) {
                 progress("🧠 Making a short plan…")
-                plan = think("$PLAN_ASK\nGOAL: $goal")?.lines()?.map { it.trim() }?.filter { Regex("""^\d+[.)]\s*\S.*""").matches(it) }
+                plan = think("$PLAN_ASK\nGOAL: $goal" + if (book.isBlank()) "" else "\nHOW THIS JOB IS DONE (use it):\n$book")?.lines()?.map { it.trim() }?.filter { Regex("""^\d+[.)]\s*\S.*""").matches(it) }
                     ?.take(7)?.joinToString("\n") { it.take(140) }.orEmpty()
             }
             var confused = 0
@@ -190,7 +192,7 @@ class PhoneAgent(
                 acted = false
                 before = now
                 progress("🤖 Step $step on ${target.name}: ${if (seeing && (lookNow || still > 0 || confused > 0)) "looking" else "thinking"}… (${screen.app})")
-                val text = prompt(goal, did, screen, plan, notes, tips(screen.app))
+                val text = prompt(goal, did, screen, plan, notes, tips(screen.app), book)
                 var raw: String? = null
                 if (seeing && (lookNow || still > 0 || confused > 0 || screen.elements.size < FEW_LABELS)) {
                     lookNow = !careful
@@ -466,9 +468,10 @@ class PhoneAgent(
 
         fun prompt(
             goal: String, did: List<String>, screen: Screen,
-            plan: String = "", notes: List<String> = emptyList(), tips: List<String> = emptyList(),
+            plan: String = "", notes: List<String> = emptyList(), tips: List<String> = emptyList(), book: String = "",
         ): String = buildString {
             append("GOAL: ").append(goal).append('\n')
+            if (book.isNotBlank()) append("HOW THIS JOB IS DONE (from Rex's job book; follow it where it fits the GOAL, the GOAL comes first):\n").append(book).append('\n')
             if (plan.isNotBlank()) append("PLAN (change it when the screen says otherwise):\n").append(plan).append('\n')
             if (tips.isNotEmpty()) append("LEARNED BEFORE:\n").append(tips.take(6).joinToString("\n") { "- ${it.take(200)}" }).append('\n')
             if (notes.isNotEmpty()) append("REMEMBERED:\n").append(notes.takeLast(10).joinToString("\n") { "- $it" }).append('\n')

@@ -151,6 +151,10 @@ object ProjectBrain {
             Knowledge.asText(found.filterNot { it in overview }, 7_500)
     }
 
+    /** The job book's page for [goal], from what this phone has kept ("" when there's none; never waits for the internet). */
+    suspend fun job(c: Context, goal: String): String =
+        withContext(Dispatchers.IO) { runCatching { Knowledge.jobPage(all(c).second, goal) }.getOrDefault("") }
+
     /** Whether [message] is about one of the projects. */
     suspend fun about(c: Context, message: String): Boolean =
         withContext(Dispatchers.IO) { runCatching { Knowledge.about(message, sourcesHere(c).flatMap { it.topics }) }.getOrDefault(false) }

@@ -128,5 +128,29 @@ object Knowledge {
         t.isNotBlank() && Regex("(?i)(?<![\\p{L}\\p{N}])" + Regex.escape(t.trim()) + "(?![\\p{L}\\p{N}])").containsMatchIn(message)
     }
 
+    /**
+     * The page of the job book that tells how [goal] is done, or "" (Rex, 26 Dec 2026: "keep record so xarvis can access
+     * and get help from there when I throw a job"). Pages are `knowledge/job-*.md`, one heading a job, with a line
+     * "Say: …; …" of what Rex asks; the page counts when most words of one of those are in the goal.
+     */
+    fun jobPage(all: List<Section>, goal: String, max: Int = 2_000): String {
+        val want = Related.words(goal).map(::stem).toSet()
+        if (want.isEmpty()) return ""
+        val best = all.filter { JOB_FILE.containsMatchIn(it.path) }.mapNotNull { s ->
+            val says = SAY.find(s.text)?.groupValues?.get(1) ?: return@mapNotNull null
+            val score = says.split(';').maxOf { say ->
+                val words = Related.words(say).map(::stem).toSet()
+                val hits = words.count { it in want }
+                if (words.isEmpty() || hits < minOf(2, words.size) || hits < words.size * 0.66) 0.0 else hits + hits.toDouble() / words.size
+            }
+            (s to score).takeIf { score > 0 }
+        }.maxByOrNull { it.second }?.first ?: return ""
+        val text = all.filter { it.path == best.path && it.title == best.title }.joinToString("\n") { it.text }
+        return (best.title.substringAfterLast("› ") + "\n" + text.lineSequence().filterNot { SAY.containsMatchIn(it) || it.startsWith("Tried:") }.joinToString("\n")).trim().take(max)
+    }
+
+    private val JOB_FILE = Regex("""(?i)(?:^|/)job-[^/]*\.md$""")
+    private val SAY = Regex("""(?im)^Say:\s*(.+)$""")
+
     private const val PART = 1_400
 }

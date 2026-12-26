@@ -38,4 +38,15 @@ class KnowledgeTest {
         val n = Knowledge.news(mapOf("a.md" to "old line\nsame"), mapOf("a.md" to "old line\nsame\nbrand new", "b.md" to "hello there"))
         assertEquals("== a.md\nbrand new\n== b.md (new)\nhello there", n)
     }
+
+    @Test fun theJobBookOpensAtTheRightPage() {
+        val md = "# Job book\n\n## Send an email\nSay: send an email; reply to this mail\nTried: yes\n1. Ask which address.\n\n" +
+            "## Route and distance\nSay: how far is; drive from to; route from to\n1. Open the route.\n\n## Update XARVIS\nSay: update my S22; update both phones\n1. Open XARVIS Updater."
+        val all = Knowledge.sections("Overview", "knowledge/job-1.md", md) + Knowledge.sections("Desk", "BOARD.md", "## Email\nSay: send an email\nnot a job page")
+        assertEquals("Send an email\n1. Ask which address.", Knowledge.jobPage(all, "send an email to the clinic about my report"))
+        assertTrue(Knowledge.jobPage(all, "open Google Maps, look up the drive from Dubai to Abu Dhabi").startsWith("Route"))
+        assertTrue(Knowledge.jobPage(all, "please update both my phones").startsWith("Update"))
+        assertEquals("", Knowledge.jobPage(all, "open the calculator and add two numbers"))
+        assertEquals("", Knowledge.jobPage(all, "send the picture to the printer"))
+    }
 }

@@ -48,3 +48,8 @@ What made the difference: every action in a reply is carried out (`GitHubAgent.p
 **Maps exam (failed, then fixed):** "look up the drive from Dubai to Abu Dhabi" wandered for minutes: a suggested place was tapped, then nine waits and ten identical taps. Now `PhoneAgent.shortcut` opens a route or a YouTube search by its address at once (the brain also knows these addresses), the same step four times in a row counts as stuck, a picture is waited for 15 s at most, a phone job stops honestly after 6 minutes, and the diary is written while it works.
 
 **After a repair, look at the real screen.** A build that passes only proves that nothing broke. When it still looks wrong, tell Repair XARVIS exactly what you see now: the second try has more to go on.
+
+## The job book (Rex, 26 Dec 2026: "collect all the data of my everyday job… keep record so xarvis can access and get help from there when I throw a job")
+- Pages: `knowledge/job-*.md` in the private bridge repo: one `## heading` a job, `Say:` (what Rex asks, separated by ;), `Tried:`, numbered steps, `Watch out:`. The phones fetch changes every 4 hours like the other notes ("check the share desk" = now), so a new job needs no release. No names, numbers or IDs in it: the page goes to the brain.
+- `Knowledge.jobPage` picks the page (two thirds of the words of one `Say:` phrase, at least two); `ProjectBrain.job` → `PhoneAgent(book = …)` shows it in the plan and at every step. The job diary says "(job book: …)" when a page was used.
+- **After doing a new kind of job for Rex, add or correct its page.** XARVIS's own learned routes (`learned.json`) stay separate: exact taps on one phone.
