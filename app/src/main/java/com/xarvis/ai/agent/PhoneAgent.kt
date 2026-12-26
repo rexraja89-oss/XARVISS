@@ -137,7 +137,7 @@ class PhoneAgent(
                 return true
             }
             // A link in the goal is opened directly — far more reliable than typing it into an address bar.
-            (linkIn(goal) ?: shortcut(goal).takeIf { careful })?.takeIf { already.isEmpty() }?.let { url ->
+            (linkIn(goal) ?: shortcut(goal).takeIf { careful } ?: startOf(book)?.takeIf { it.startsWith("http") && appIn(goal) == null })?.takeIf { already.isEmpty() }?.let { url ->
                 progress("🤖 Opening $url…")
                 if (runCatching { target.openUrl(url) }.getOrDefault(false)) {
                     did += "OPENED THE LINK $url"
@@ -146,7 +146,7 @@ class PhoneAgent(
                 }
             }
             // An app named in the goal is opened at once: weaker brains went looking for its icon (26 Dec 2026).
-            appIn(goal)?.takeIf { careful && already.isEmpty() && did.isEmpty() && !Safety.moneyApp(it) }?.let { app ->
+            (appIn(goal) ?: startOf(book)?.takeIf { !it.startsWith("http") })?.takeIf { careful && already.isEmpty() && did.isEmpty() && !Safety.moneyApp(it) }?.let { app ->
                 progress("🤖 Opening $app…")
                 val said = runCatching { target.open(app) }.getOrDefault("")
                 if (said.startsWith("opened", true)) {
@@ -154,6 +154,12 @@ class PhoneAgent(
                     did += "OPEN $app → $said"
                     pause(1_500)
                 }
+            }
+            // Nothing opened yet and XARVIS itself in front: its own menu isn't the phone's (it was tapped first, 26 Dec 2026).
+            if (careful && already.isEmpty() && did.isEmpty() && target.screen().app.equals("XARVIS", true)) {
+                target.key("home")
+                trail.line("home")
+                pause(800)
             }
             if (careful && already.isEmpty() && goal.trim().split(Regex("""\s+""")).size > PLAN_WORDS) {
                 progress("🧠 Making a short plan…")
@@ -399,6 +405,9 @@ class PhoneAgent(
         private const val PLAN_ASK = "PLAN. Before touching the phone, list the steps for this goal: 2 to 6 short numbered lines " +
             "(which app, what to open, what to do there, how to see it worked). Only the numbered lines."
         private const val LINK_SETTLE_MS = 4_000L
+
+        /** Where a job book page says to begin: an app's name or a web address ("Start: https://fast.com"). */
+        fun startOf(book: String): String? = Regex("""(?im)^Start:\s*(\S.*)$""").find(book)?.groupValues?.get(1)?.trim()
 
         /** The first web address in [goal] ("colab.research.google.com/…" gets https:// added). */
         fun linkIn(goal: String): String? {

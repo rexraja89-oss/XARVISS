@@ -229,4 +229,10 @@ class PhoneAgentSeeingTest {
         assertEquals(null, PhoneAgent.appIn("find the opening hours of the pharmacy"))
         assertEquals(null, PhoneAgent.appIn("turn on dark mode"))
     }
+
+    @Test fun theJobBookSaysWhereToStart() {
+        assertEquals("https://fast.com", PhoneAgent.startOf("Why is my internet slow\nStart: https://fast.com\n1. Wait."))
+        assertEquals("Ninja VPN", PhoneAgent.startOf("Connect the VPN\nStart: Ninja VPN"))
+        assertEquals(null, PhoneAgent.startOf("Leave\n1. Start: here"))
+    }
 }

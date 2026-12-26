@@ -1101,7 +1101,9 @@ class XarvisAgent(
         val name = learnedName(task)
         // A route that starts by hunting for the icon on the home screen is learned again, from the app itself (26 Dec 2026).
         val known = book.exact(name)?.takeIf { k ->
-            (PhoneAgent.appIn(task.goal) == null || k.steps.firstOrNull() is com.xarvis.ai.task.SkillStep.Open).also { if (!it) book.delete(k.name) }
+            val first = k.steps.firstOrNull()
+            ((PhoneAgent.appIn(task.goal) == null && PhoneAgent.startOf(page) == null) || first is com.xarvis.ai.task.SkillStep.Open ||
+                (first is com.xarvis.ai.task.SkillStep.Do && first.line.startsWith("url "))).also { if (!it) book.delete(k.name) }
         }
         var broke = false
         val result = try {
@@ -1474,7 +1476,7 @@ class XarvisAgent(
             "If he wants facts you're unsure of, add a TOOL: lookup line with good words.)\n\n"
 
         private const val FOUND_PREFIX = "(Here is what XARVIS found. Use it to answer Rex's last question " +
-            "in a few sentences, in your own words. Don't use another lookup or recall.)\n\n"
+            "in a few sentences, in your own words (one line when he asks for one line); never copy it out. Don't use another lookup or recall.)\n\n"
 
         /** The detailed, structured answer Rex wants for a product (like ChatGPT's spec sheet). */
         private const val PRODUCT_PREFIX = "(Here is live web information Rex's assistant found. Give him a " +

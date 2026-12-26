@@ -32,7 +32,7 @@ object ProjectBrain {
     @Volatile private var loaded: Pair<List<Knowledge.Source>, List<Knowledge.Section>>? = null
 
     private fun dir(c: Context) = File(c.filesDir, "know").apply { mkdirs() }
-    private fun file(c: Context, s: Knowledge.Source) = File(dir(c), "${s.owner}-${s.repo}.json")
+    private fun file(c: Context, s: Knowledge.Source) = File(dir(c), "${s.owner}-${s.repo}-${s.name.filter { it.isLetterOrDigit() }}.json") // two sources may share a repo: with one file for both, the second wiped the first (26 Dec 2026)
     private fun prefs(c: Context) = c.getSharedPreferences("know", Context.MODE_PRIVATE)
 
     /** Runs for as long as XARVIS does. */
