@@ -38,7 +38,7 @@ Timed on 1.0.507: the About-page job took 41 s (before: minutes), each step 2–
 | XARVIS Code: brick breaker, then repair + trail + power-up | stretched, oval ball; second task lost | fixed and extended by itself |
 | XARVIS Code: expense tracker | — | 2 min, 8/10 |
 | XARVIS Code: split an 870-line page into three files + README | failed twice | no line lost, 9/10 |
-| Phone: route Dubai to Abu Dhabi in Maps | lost for 6 minutes | 32 s, answered |
+| Phone: route Dubai to Abu Dhabi in Maps | lost for 6 minutes | 32 s, then 17 s and 2 steps once links opened on the G-Tab (1.0.524) |
 | Phone: a job done before (learned route) | — | 12 s |
 | Repair XARVIS, 1st try: a cut-off title, told in plain words | — | right file, built, tested, released; but it counted letters, so the dots didn't show on a narrow screen |
 | Repair XARVIS, 2nd try: told what was still wrong | — | removed its own first attempt and used `TextOverflow.Ellipsis`: the right fix |
