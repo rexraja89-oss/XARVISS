@@ -271,7 +271,7 @@ object GitHubAgent {
                 if (repeats >= 4) { step("I'm going in circles — moving on."); return Loop.Edited }
             } else { repeats = 0; lastSig = "" }
             when (action.kind) {
-                Kind.PLAN -> { if (action.content != null) { say("📋 Plan: ${action.content}"); transcript.append("\nPLAN: ${action.content}\n") } }
+                Kind.PLAN -> { if (action.content != null) { say("📋 Plan: ${action.content}"); transcript.append("\nPLAN: ${action.content}\n"); if (queue.isEmpty()) transcript.append("(That is only the plan; nothing was done yet. Now send its first action on a line of its own, for example: SEARCH some words)\n") } }
                 Kind.ASK -> {
                     val q = action.content ?: "Could you clarify, sir?"
                     val answer = ask(q)
@@ -280,12 +280,12 @@ object GitHubAgent {
                 Kind.WEB -> {
                     step("Searching the web: ${action.path}…")
                     val res = withContext(Dispatchers.IO) { web(action.path) }
-                    transcript.append("\nWEB \"${action.path}\" ->\n").append(res.take(4000)).append("\n")
+                    transcript.append("\nRESULT OF WEB \"${action.path}\":\n").append(res.take(4000)).append("\n")
                 }
                 Kind.READURL -> {
                     step("Reading ${action.path}…")
                     val res = withContext(Dispatchers.IO) { readUrl(action.path) }
-                    transcript.append("\nREADURL ${action.path} ->\n").append(res.take(6000)).append("\n")
+                    transcript.append("\nRESULT OF READURL ${action.path}:\n").append(res.take(6000)).append("\n")
                 }
                 Kind.DOC -> {
                     if (action.path.isBlank() || action.content == null) {
@@ -304,7 +304,7 @@ object GitHubAgent {
                         step("Listing files…")
                         val t = withContext(Dispatchers.IO) { XarvisCode.listTree(cfg.token, cfg.owner, cfg.repo, readBranch ?: cfg.base) }
                         val paths = if (t.ok && t.data != null) XarvisCode.parseTreePaths(t.data!!) else emptyList()
-                        transcript.append("\nLIST ->\n").append(paths.joinToString("\n").take(4000)).append("\n")
+                        transcript.append("\nRESULT OF LIST:\n").append(paths.joinToString("\n").take(4000)).append("\n")
                     }
                 }
                 Kind.READ -> {
@@ -313,13 +313,13 @@ object GitHubAgent {
                         step("Reading ${action.path}…")
                         val (path, from) = SelfEdit.pathAndLine(action.path)
                         val text = code.text(path, readBranch)
-                        transcript.append("\nREAD $path ->\n").append(if (text != null) SelfEdit.page(path, text, from, FILE_CHARS) else "(there's no such file; SEARCH or LIST to find it)").append("\n")
+                        transcript.append("\nRESULT OF READ $path:\n").append(if (text != null) SelfEdit.page(path, text, from, FILE_CHARS) else "(there's no such file; SEARCH or LIST to find it)").append("\n")
                     }
                 }
                 Kind.SEARCH -> {
                     step("Searching the code: ${action.path.take(60)}…")
                     val found = if (!cfg.hasRepo) "(no repository is open)" else runCatching { code.search(action.path) }.getOrElse { "(couldn't search: ${it.message})" }
-                    transcript.append("\nSEARCH ${action.path} ->\n").append(found).append("\n")
+                    transcript.append("\nRESULT OF SEARCH ${action.path}:\n").append(found).append("\n")
                 }
                 Kind.EDIT -> {
                     val path = SelfEdit.pathAndLine(action.path).first
@@ -441,7 +441,8 @@ object GitHubAgent {
     private val KEYWORDS = listOf("PLAN", "ASK", "WEB", "READURL", "READ URL", "LIST", "READ", "SEARCH", "EDIT", "MOVE", "WRITE", "DOC", "PDF", "ANSWER", "DONE")
 
     private val START = Regex("""^[`*\s]*(?:PLAN|ASK|WEB|READ ?URL|LIST|READ|SEARCH|EDIT|MOVE|WRITE|DOC|PDF|ANSWER|DONE)\b(?![a-z'])""")
-    private val GLUED = Regex("""([.!?:)`])[ \t]*(?=(?:LIST|DONE|(?:READ|SEARCH|EDIT|MOVE|WRITE) [\w./<`-]+)[ \t:]*(?:\d[^\n]*)?(?:\n|$))""")
+/** An action stuck to the end of a sentence: "….SEARCH CodeSession ->" (nothing between, so the rest of the line is its own) or "…. READ a.kt 40". */
+    private val GLUED = Regex("""([.!?:)`])(?:(?=(?:LIST|DONE|ANSWER|READ|SEARCH|EDIT|MOVE|WRITE)\b)|[ \t]+(?=(?:LIST|DONE|(?:READ|SEARCH|EDIT|MOVE|WRITE) [\w./<`-]+)[ \t:]*(?:\d[^\n]*)?(?:->)?[ \t]*(?:\n|$)))""")
 
     /**
      * Every action in a reply, in order. The brain is told to send one, but often sends its plan and the work together;
@@ -522,7 +523,8 @@ object GitHubAgent {
         }
         if (idx < 0) return Action(Kind.UNKNOWN)
         val upper = firstLine.uppercase()
-        fun arg() = firstLine.drop(firstLine.takeWhile { it.isLetter() }.length).trim().trimStart(':').trim()
+        // Brains copy an arrow from somewhere ("SEARCH CodeSession ->"): it isn't part of what they want.
+        fun arg() = firstLine.drop(firstLine.takeWhile { it.isLetter() }.length).trim().trimStart(':').trim().replace(Regex("""\s*(?:->|→)\s*$"""), "")
         fun block() = fenced(lines.drop(idx))?.trim()
         fun restText(): String {
             val keyword = firstLine.takeWhile { it.isLetter() }

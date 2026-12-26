@@ -38,8 +38,13 @@ Timed on 1.0.507: the About-page job took 41 s (before: minutes), each step 2–
 | XARVIS Code: brick breaker, then repair + trail + power-up | stretched, oval ball; second task lost | fixed and extended by itself |
 | XARVIS Code: expense tracker | — | 2 min, 8/10 |
 | XARVIS Code: split an 870-line page into three files + README | failed twice | no line lost, 9/10 |
-| Repair XARVIS: a cut-off title, told in plain words | — | right file, small edit in under a minute, built and tested by GitHub |
+| Phone: route Dubai to Abu Dhabi in Maps | lost for 6 minutes | 32 s, answered |
+| Phone: a job done before (learned route) | — | 12 s |
+| Repair XARVIS, 1st try: a cut-off title, told in plain words | — | right file, built, tested, released; but it counted letters, so the dots didn't show on a narrow screen |
+| Repair XARVIS, 2nd try: told what was still wrong | — | removed its own first attempt and used `TextOverflow.Ellipsis`: the right fix |
 
 What made the difference: every action in a reply is carried out (`GitHubAgent.parseAll`), `MOVE`, a longer memory, honest checks that run the page, and learned routes that are dropped when they break.
 
 **Maps exam (failed, then fixed):** "look up the drive from Dubai to Abu Dhabi" wandered for minutes: a suggested place was tapped, then nine waits and ten identical taps. Now `PhoneAgent.shortcut` opens a route or a YouTube search by its address at once (the brain also knows these addresses), the same step four times in a row counts as stuck, a picture is waited for 15 s at most, a phone job stops honestly after 6 minutes, and the diary is written while it works.
+
+**After a repair, look at the real screen.** A build that passes only proves that nothing broke. When it still looks wrong, tell Repair XARVIS exactly what you see now: the second try has more to go on.

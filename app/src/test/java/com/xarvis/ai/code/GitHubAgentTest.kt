@@ -16,6 +16,10 @@ class GitHubAgentTest {
         assertEquals("# Play\n```bash\nrun it\n```\nDONE is not an action here", all.last { it.kind == GitHubAgent.Kind.WRITE }.content)
         assertEquals(listOf("PLAN", "READ"), kinds("PLAN: Read index.html to extract CSS.READ index.html"))
         assertEquals(listOf("PLAN"), kinds("PLAN: 1. Read it. 2. Write style.css"))
+        val glued = GitHubAgent.parseAll("PLAN: Search for the list and its implementation.SEARCH CodeSession ->")
+        assertEquals("CodeSession", glued.last { it.kind == GitHubAgent.Kind.SEARCH }.path)
+        assertEquals("fun SessionRow", GitHubAgent.parse("SEARCH fun SessionRow →").path)
+        assertEquals(listOf("PLAN"), kinds("PLAN: 1. SEARCH for the list. 2. READ it to understand it. 3. EDIT the title"))
         assertEquals(listOf("ANSWER"), kinds("ANSWER Done, I think.\nRead the notes for more."))
         assertEquals(listOf("UNKNOWN"), kinds("hello"))
     }
