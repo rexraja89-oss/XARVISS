@@ -434,7 +434,7 @@ object TaskManager {
             if (hands().openApp(found.packageName)) "opened ${found.label}" else "couldn't open ${found.label}"
         }
 
-        override suspend fun openUrl(url: String): String = withContext(Dispatchers.Main) {
+        override suspend fun openUrl(url: String): String = withContext(Dispatchers.IO) {
             if (hands().openUrl(url)) "opened in the browser" else "couldn't open it"
         }
 

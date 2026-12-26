@@ -125,6 +125,25 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
         ask("open", 3_000) { putExtra("pkg", packageName) }?.getBooleanExtra("ok", false) ?: false
 
     // Calls go to the Hands app the usual way (WorkflowEngine.externalAppCall); not through here.
+    /**
+     * The Hands app can't open addresses, so until 26 Dec 2026 no link ever opened on the G-Tab. XARVIS opens them
+     * itself; Android only allows that to the app in front, so XARVIS comes to the front first. Not on the main thread.
+     */
+    override fun openUrl(url: String): Boolean {
+        if (!inFront()) {
+            openApp(context.packageName)
+            val until = System.currentTimeMillis() + 2_500
+            while (!inFront() && System.currentTimeMillis() < until) Thread.sleep(100)
+            Thread.sleep(200)
+        }
+        return Links.open(context, url)
+    }
+
+    private fun inFront(): Boolean {
+        val me = android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }
+        return me.importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
     override fun startCallInApp(app: String, contact: String, video: Boolean) {}
     override fun cancelTask() {}
 
