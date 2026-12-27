@@ -512,6 +512,7 @@ object MissionBridge {
         return listOf(
             "phone: ${phoneName(c)} (${BuildConfig.FLAVOR} build) · XARVIS ${BuildConfig.VERSION_NAME}",
             "screen: ${if (power?.isInteractive == true) "on" else "off"}, ${if (locked) "locked" else "unlocked"} · in front: $app",
+            if (locked) "lock screen: ${lockScreen(c)}" else "",
             "battery: ${if (pct >= 0) "$pct %" else "unknown"}${if (charging) ", charging" else ", not charging"} · heat: $heat",
             "network: ${network(c)}",
             "XARVIS Hands: $hands",
@@ -519,8 +520,14 @@ object MissionBridge {
             "automatic brightness: ${BrightnessWatch.report(c)}",
             "driving: ${drive.who(now)}$paused",
             "asked by: $who (command $id)",
-        ).joinToString("\n")
+        ).filter { it.isNotEmpty() }.joinToString("\n")
     }
+
+    /** Whether the pattern's dots can be read for Rex's other phone (never what he draws). */
+    private fun lockScreen(c: Context): String = runCatching {
+        val (w, h) = com.xarvis.ai.hands.ScreenVideo.realSize(c)
+        (HandsBridge.service ?: com.xarvis.ai.hands.ExternalHands.get(c))?.lockParts(w, h)
+    }.getOrNull() ?: "not read"
 
     /** "online over Wi-Fi" / "online over mobile data" / "offline", from Android's active network. */
     internal fun dashboard(c: Context): AssistantDashboard {
@@ -557,6 +564,9 @@ object MissionBridge {
                 .apply { setReferenceCounted(false) }
                 .also { liveLock = it }
             lock.acquire(LIVE_AWAKE_MS)
+        }.onFailure {
+            // The benco build may not (no WAKE_LOCK), so the G-Tab kept locking itself during work: its Hands app does it.
+            runCatching { com.xarvis.ai.hands.ExternalHands.get(c)?.wake(LIVE_AWAKE_MS) }
         }
     }
 

@@ -27,6 +27,7 @@ object UpdateEngine {
                 "phone whose XARVIS can't use the microphone itself (the benco). The S22's XARVIS listens by itself " +
                 "(☰ → Say \"Xarvis\") and doesn't need it.",
         ),
+        App("XARVIS Hands", "com.xarvis.hands"), // the G-Tab's; the S22 has its Hands inside XARVIS
         App("XARVIS Updater", "com.xarvis.updater"),
     )
 
@@ -34,6 +35,7 @@ object UpdateEngine {
     fun fileOf(pkg: String): String = when (pkg) {
         "com.xarvis.remote" -> "XARVIS-Remote.apk"
         "com.xarvis.ears" -> "XARVIS-Ears.apk"
+        "com.xarvis.hands" -> "XARVIS-Hands.apk"
         "com.xarvis.updater" -> "XARVIS-Updater.apk"
         else -> "XARVIS.apk"
     }
@@ -43,7 +45,7 @@ object UpdateEngine {
      * (installing it ends this app, so nothing after it would run).
      */
     fun order(pkg: String): Int = when (pkg) {
-        "com.xarvis.remote" -> 0
+        "com.xarvis.remote", "com.xarvis.hands" -> 0
         "com.xarvis.ai" -> 1
         "com.xarvis.updater" -> 3
         else -> 2

@@ -15,6 +15,7 @@
         <package android:name="com.xarvis.ai" />
         <package android:name="com.xarvis.remote" />
         <package android:name="com.xarvis.ears" />
+        <package android:name="com.xarvis.hands" />
     </queries>
 
     <application

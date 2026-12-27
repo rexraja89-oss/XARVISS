@@ -61,7 +61,8 @@ object LockPad {
     private fun isPattern(n: Node): Boolean {
         val c = n.cls.lowercase()
         val id = n.id.lowercase()
-        return "patternview" in c || "lockpattern" in id || "lock_pattern" in id || "pattern_view" in id
+        return "patternview" in c || "lockpattern" in id || "lock_pattern" in id || "pattern_view" in id ||
+            AREA.matches(n.text.trim())
     }
 
     /** The dots: the view's own 9 (Accessibility shows them as children), else its 3×3 grid of equal squares. */
@@ -98,6 +99,35 @@ object LockPad {
         return find(top, w, h)?.let { toJson(it) }
     }
 
+    /** What the separate Hands app read ("tree": [{"c","i","s","b":[l,t,r,b],"k":[…]}]), as one [Node]. */
+    fun tree(json: String, w: Int, h: Int): Node {
+        fun node(o: JSONObject, depth: Int): Node {
+            val b = o.optJSONArray("b")
+            val kids = o.optJSONArray("k")
+            return Node(
+                o.optString("c"), o.optString("i"), o.optString("s"),
+                b?.optInt(0) ?: 0, b?.optInt(1) ?: 0, b?.optInt(2) ?: 0, b?.optInt(3) ?: 0,
+                if (kids == null || depth >= MAX_DEPTH) emptyList() else (0 until kids.length()).map { node(kids.getJSONObject(it), depth + 1) },
+            )
+        }
+        val a = JSONArray(json)
+        return Node("", "", "", 0, 0, w, h, (0 until a.length()).map { node(a.getJSONObject(it), 0) })
+    }
+
+    /** For `state`: what the lock screen offers, or the names of its parts when nothing was recognised (no texts). */
+    fun describe(root: Node, w: Int, h: Int): String {
+        val pad = find(root, w, h)
+        if (pad != null) return if (pad.cells.isNotEmpty()) "pattern dots found" else "keys found (${pad.keys.size})"
+        val names = LinkedHashSet<String>()
+        fun walk(n: Node) {
+            val name = n.id.substringAfterLast('/').ifEmpty { n.cls.substringAfterLast('.') }
+            if (PART.containsMatchIn(name)) names += name
+            n.children.forEach { walk(it) }
+        }
+        walk(root)
+        return "no pattern or PIN on screen" + if (names.isEmpty()) "" else " (parts: ${names.take(12).joinToString(", ")})"
+    }
+
     private fun node(n: AccessibilityNodeInfo, depth: Int, budget: IntArray): Node {
         val r = Rect()
         n.getBoundsInScreen(r)
@@ -114,6 +144,8 @@ object LockPad {
 
     private const val MAX_NODES = 1500
     private const val MAX_DEPTH = 40
+    private val AREA = Regex("(?i)pattern area\\.?")
+    private val PART = Regex("(?i)pattern|pin|password|keyguard|security|bouncer|lock")
     private val WORDS = Regex("(?i)^(ok|enter|done|continue|cancel|delete|confirm|next|use pattern|use pin|use password)$")
     private val SWITCH = Regex("(?i)^use (pattern|pin|password)$")
 }

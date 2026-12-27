@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- To turn the screen on when Rex's other phone unlocks this one (27 Dec 2026). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Only another app signed with the same key (the main XARVIS app) may send Hands a command.
          signature-level means the permission is granted automatically to same-signer apps and to
          nobody else. -->
@@ -35,6 +38,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.Light">
+
+        <!-- What this build is made from (see sourceFingerprint in build.gradle.kts): unchanged = no update needed. -->
+        <meta-data
+            android:name="xarvis.src"
+            android:value="${xarvisSrc}" />
 
         <activity
             android:name=".MainActivity"

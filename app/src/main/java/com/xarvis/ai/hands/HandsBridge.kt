@@ -78,6 +78,10 @@ object HandsBridge {
          * screens from pictures, not from Accessibility, so the viewer can draw them for Rex. Positions only.
          */
         fun lockPad(w: Int, h: Int): String? = null
+        /** What the lock screen shows, for `state` (LockPad.describe); null where this Hands can't say. */
+        fun lockParts(w: Int, h: Int): String? = null
+        /** Turns the screen on for [ms] where XARVIS itself may not (the benco build); 0 lets go. */
+        fun wake(ms: Long) {}
         /** Opens the app [packageName] (Hands may start apps from the background; XARVIS itself may not). */
         /**
          * Taps the first button whose label is one of [labels] (whole words, any case) in ANY window on screen —

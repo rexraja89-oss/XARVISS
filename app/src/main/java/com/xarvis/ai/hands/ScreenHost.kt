@@ -33,6 +33,7 @@ object ScreenHost {
     private const val IDLE_END_MS = 15_000L
     private const val STOP_BLOCK_MS = 60_000L
     private const val WAKE_MAX_MS = 30 * 60_000L
+    private const val WAKE_BY_HANDS_MS = 2 * 60_000L
 
     class Frame(val jpeg: ByteArray, val width: Int, val height: Int)
 
@@ -459,12 +460,13 @@ object ScreenHost {
             runCatching { wake?.release() }
             wake = null
         }
-        // The benco build has no WAKE_LOCK permission (its banner keeps the screen on instead).
+        // The benco build has no WAKE_LOCK permission: its Hands app wakes the screen (its banner then keeps it on).
         wake = runCatching {
             power.newWakeLock(
                 PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:remote-control",
             ).apply { acquire(WAKE_MAX_MS) }
         }.getOrNull()
+        if (wake == null) runCatching { hands(context).wake(WAKE_BY_HANDS_MS) }
     }
 
     private suspend fun capture(hands: HandsBridge.Hands): Bitmap? = kotlinx.coroutines.withTimeoutOrNull(5_000) {

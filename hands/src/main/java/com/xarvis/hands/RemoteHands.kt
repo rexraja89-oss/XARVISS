@@ -55,6 +55,12 @@ object RemoteHands {
         when (op) {
             "shot" -> shot(s, id, intent.getIntExtra("max", 1000))
             "gesture" -> gesture(s, intent.getStringExtra("kind") ?: "tap", f("x"), f("y"), f("x2"), f("y2"), intent.getLongExtra("ms", 300))
+            // A whole finger path as one unbroken gesture (a lock pattern counts only like that): "pts" = x,y,x,y… in px.
+            "stroke" -> stroke(s, intent.getFloatArrayExtra("pts") ?: floatArrayOf(), intent.getLongExtra("ms", 300))
+            // Screen on for "ms" (0: let it go off again by itself).
+            "wake" -> wake(s, intent.getLongExtra("ms", 0))
+            // What's on the lock screen, for XARVIS to find the pattern's dots (LockPad): places and names only.
+            "tree" -> reply(s, id) { putExtra("text", runCatching { tree(s) }.getOrDefault("")) }
             "key" -> globalAction(s, intent.getStringExtra("name").orEmpty())
             "text" -> reply(s, id) { putExtra("ok", typeText(s, intent.getStringExtra("text").orEmpty(), intent.getBooleanExtra("enter", false))) }
             "down" -> finger.down(s, f("x"), f("y"))
@@ -121,6 +127,83 @@ object RemoteHands {
             else -> ms.coerceIn(80L, 3000L)
         }
         s.dispatchGesture(GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, duration)).build(), null, null)
+    }
+
+    private fun stroke(s: HandsService, pts: FloatArray, ms: Long) {
+        if (pts.size < 2) return
+        val moved = (2 until pts.size - 1 step 2).any { kotlin.math.hypot(pts[it] - pts[0], pts[it + 1] - pts[1]) > 20f }
+        if (!moved) {
+            gesture(s, if (ms > 600) "long" else "tap", pts[0], pts[1], 0f, 0f, ms)
+            return
+        }
+        val path = Path().apply {
+            moveTo(pts[0], pts[1])
+            for (i in 2 until pts.size - 1 step 2) lineTo(pts[i], pts[i + 1])
+        }
+        s.dispatchGesture(
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms.coerceIn(80L, 10_000L))).build(), null, null,
+        )
+    }
+
+    // ---- waking the screen (27 Dec 2026: "Unlock" from the S22 left the G-Tab dark) ----
+
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wakeView: View? = null
+
+    @Suppress("DEPRECATION") // SCREEN_BRIGHT + ACQUIRE_CAUSES_WAKEUP are how an app without a screen wakes the phone
+    private fun wake(s: HandsService, ms: Long) {
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
+        wakeLock = null
+        if (ms <= 0) return
+        val power = s.getSystemService(android.os.PowerManager::class.java) ?: return
+        val dark = !power.isInteractive
+        wakeLock = runCatching {
+            power.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:hands",
+            ).apply { setReferenceCounted(false); acquire(ms.coerceAtMost(10 * 60_000L)) }
+        }.onFailure { HandsService.log("Couldn't wake the screen: ${it.message}") }.getOrNull()
+        if (!dark) return
+        // Android 14+ may ignore that request from an ordinary app; a window that turns the screen on works too.
+        val wm = s.getSystemService(WindowManager::class.java) ?: return
+        wakeView?.let { runCatching { wm.removeView(it) } }
+        val dot = View(s)
+        val params = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        runCatching { wm.addView(dot, params); wakeView = dot }
+        main.postDelayed({
+            runCatching { wm.removeView(dot) }
+            if (wakeView === dot) wakeView = null
+        }, 3_000)
+    }
+
+    /**
+     * The windows' elements as JSON {"c":class,"i":id,"s":text,"b":[l,t,r,b],"k":[children]}, only while the lock
+     * screen shows (nothing else needs it).
+     */
+    private fun tree(s: HandsService): String {
+        if (s.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != true) return ""
+        var left = 1500
+        fun node(n: AccessibilityNodeInfo, depth: Int): org.json.JSONObject {
+            val r = Rect().also { n.getBoundsInScreen(it) }
+            val o = org.json.JSONObject().put("c", n.className?.toString().orEmpty()).put("i", n.viewIdResourceName.orEmpty())
+                .put("s", (n.text?.toString()?.takeIf { it.isNotBlank() } ?: n.contentDescription?.toString().orEmpty()).take(40))
+                .put("b", org.json.JSONArray().put(r.left).put(r.top).put(r.right).put(r.bottom))
+            val kids = org.json.JSONArray()
+            if (depth < 40) for (i in 0 until n.childCount) {
+                if (--left <= 0) break
+                n.getChild(i)?.let { kids.put(node(it, depth + 1)) }
+            }
+            return if (kids.length() > 0) o.put("k", kids) else o
+        }
+        val out = org.json.JSONArray()
+        val windows = runCatching { s.windows }.getOrNull().orEmpty()
+            .filter { it.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }.mapNotNull { it.root }
+        (windows.ifEmpty { listOfNotNull(s.rootInActiveWindow) }).forEach { out.put(node(it, 0)) }
+        return out.toString()
     }
 
     private fun globalAction(s: HandsService, name: String) {

@@ -72,6 +72,31 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
         return true
     }
 
+    /** The whole path: as a straight swipe (the default) a pattern drawn on the S22 could never be right here. */
+    override fun stroke(points: List<Triple<Float, Float, Long>>): Boolean {
+        send("stroke") {
+            putExtra("pts", FloatArray(points.size * 2) { i -> points[i / 2].let { if (i % 2 == 0) it.first else it.second } })
+            putExtra("ms", points.last().third.coerceIn(60L, 10_000L))
+        }
+        return true
+    }
+
+    override fun wake(ms: Long) = send("wake") { putExtra("ms", ms) }
+
+    /** Hands apps before 27 Dec 2026 don't answer "tree": then not again for a minute. */
+    @Volatile private var noTreeUntil = 0L
+
+    private fun tree(w: Int, h: Int): LockPad.Node? {
+        if (System.currentTimeMillis() < noTreeUntil) return null
+        val answer = ask("tree", 2_000)
+        if (answer == null) { noTreeUntil = System.currentTimeMillis() + 60_000L; return null }
+        return answer.getStringExtra("text")?.takeIf { it.isNotEmpty() }?.let { runCatching { LockPad.tree(it, w, h) }.getOrNull() }
+    }
+
+    override fun lockPad(w: Int, h: Int): String? = tree(w, h)?.let { LockPad.find(it, w, h) }?.let { LockPad.toJson(it).toString() }
+
+    override fun lockParts(w: Int, h: Int): String? = tree(w, h)?.let { LockPad.describe(it, w, h) }
+
     override fun globalAction(name: String): Boolean {
         send("key") { putExtra("name", name) }
         return true

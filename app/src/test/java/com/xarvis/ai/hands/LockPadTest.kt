@@ -40,6 +40,23 @@ class LockPadTest {
         assertEquals(1950.0 / h, pad.cells[8].second, 1e-9)
     }
 
+    @Test fun patternReadByTheSeparateHandsApp() {
+        // The G-Tab: Android's plain lock screen names the view only by its description.
+        val json = """[{"c":"android.widget.FrameLayout","i":"","s":"","b":[0,0,1080,2316],"k":[
+            {"c":"android.view.View","i":"","s":"Pattern area","b":[90,1200,990,2100]},
+            {"c":"android.widget.Button","i":"x:id/emergency","s":"Emergency call","b":[300,2150,780,2250]}]}]"""
+        val pad = LockPad.find(LockPad.tree(json, w, h), w, h)!!
+        assertEquals(9, pad.cells.size)
+        assertEquals(540.0 / w, pad.cells[4].first, 1e-9)
+        assertEquals(1650.0 / h, pad.cells[4].second, 1e-9)
+        assertEquals("pattern dots found", LockPad.describe(LockPad.tree(json, w, h), w, h))
+    }
+
+    @Test fun theClockScreenIsDescribedWithoutItsTexts() {
+        val json = """[{"c":"android.widget.FrameLayout","i":"s:id/keyguard_root","s":"Message from someone","b":[0,0,1080,2316]}]"""
+        assertEquals("no pattern or PIN on screen (parts: keyguard_root)", LockPad.describe(LockPad.tree(json, w, h), w, h))
+    }
+
     @Test fun pinKeysAndTheFingerprintScreensButtons() {
         val keys = (0..9).map { d -> Node("android.widget.Button", "", "$d", 100 * d, 1500, 100 * d + 90, 1590) } +
             Node("android.widget.Button", "", "OK", 800, 1700, 1000, 1790)
