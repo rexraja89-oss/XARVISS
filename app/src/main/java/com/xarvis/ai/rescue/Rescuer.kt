@@ -262,7 +262,7 @@ object Rescuer {
     }
 
     @Suppress("DEPRECATION") // SCREEN_BRIGHT + ACQUIRE_CAUSES_WAKEUP still wake the screen on Android 13
-    private fun wakeScreen(context: Context) = synchronized(this) {
+    internal fun wakeScreen(context: Context) = synchronized(this) {
         val power = context.getSystemService(PowerManager::class.java) ?: return@synchronized
         if (wake?.isHeld == true && power.isInteractive) return@synchronized
         runCatching { wake?.takeIf { it.isHeld }?.release() }
@@ -273,7 +273,7 @@ object Rescuer {
         }.getOrNull()
     }
 
-    private fun release() = synchronized(this) {
+    internal fun release() = synchronized(this) {
         runCatching { wake?.takeIf { it.isHeld }?.release() }
         wake = null
     }
@@ -331,7 +331,7 @@ object Rescuer {
 
     // ---- "call for help": said out loud on the alarm volume, 3 times ----
 
-    private fun callForHelp(context: Context) {
+    internal fun callForHelp(context: Context, line: String = HELP_LINE) {
         var tts: TextToSpeech? = null
         tts = TextToSpeech(context, { status ->
             val t = tts ?: return@TextToSpeech
@@ -347,7 +347,7 @@ object Rescuer {
                 override fun onError(id: String?) { t.shutdown() }
             })
             repeat(3) { i ->
-                t.speak(HELP_LINE, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "help$i")
+                t.speak(line, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "help$i")
                 if (i < 2) t.playSilentUtterance(1_500, TextToSpeech.QUEUE_ADD, "gap$i")
             }
         }, "com.google.android.tts")

@@ -52,6 +52,9 @@ object ScreenHost {
     @Volatile private var live: DeviceLink.Channel? = null
     @Volatile private var controller: String? = null
     @Volatile private var lastUse = 0L
+    /** The last touch or key from another phone, for rescue/OnlineKeeper (0 = none yet). */
+    @Volatile var remoteTouchAt = 0L
+        private set
     @Volatile private var stoppedUntil = 0L
     @Volatile private var screenW = 0
     @Volatile private var screenH = 0
@@ -94,6 +97,7 @@ object ScreenHost {
     fun input(context: Context, from: String, cmd: JSONObject): Boolean {
         val hands = hands(context)
         touch(context, from, hands)
+        remoteTouchAt = System.currentTimeMillis()
         return command(context, hands, cmd)
     }
 
@@ -205,7 +209,7 @@ object ScreenHost {
                         while (true) {
                             val (type, payload) = ch.receive()
                             lastUse = System.currentTimeMillis()
-                            if (type == StreamMsg.TOUCH || type == StreamMsg.INPUT) touchedAt.set(lastUse)
+                            if (type == StreamMsg.TOUCH || type == StreamMsg.INPUT) { touchedAt.set(lastUse); remoteTouchAt = lastUse }
                             when (type) {
                                 StreamMsg.TOUCH -> finger(context, hands, JSONObject(String(payload)))
                                 StreamMsg.INPUT -> {

@@ -100,11 +100,18 @@ class Board(
             })
         }
         HandsBridge.notification = { pkg, title, text ->
+            runCatching { com.xarvis.ai.rescue.OnlineKeeper.onNotification(pkg, text) }
             runCatching { com.xarvis.ai.shield.Shield.onNotification(pkg, label(pkg), title, text) }
             noteNotification(pkg, title, text)
         }
         // XARVIS Shield: scam messages, new apps, SIM swap. Its alarms come through here (chat + notification).
         com.xarvis.ai.shield.Shield.start(app, scope, { shieldAlert(it) }) { text ->
+            val peers = link.pairedPeers()
+            scope.launch(kotlinx.coroutines.Dispatchers.IO) { peers.forEach { p -> runCatching { link.sendTaskNews(p, text) } } }
+        }
+        // Cut off with Wi-Fi switched off: XARVIS switches it on again by itself.
+        com.xarvis.ai.rescue.OnlineKeeper.start(app, scope, { if (link.pairedPeers().isEmpty()) null else link.relay.connected }) { text ->
+            shieldAlert(text)
             val peers = link.pairedPeers()
             scope.launch(kotlinx.coroutines.Dispatchers.IO) { peers.forEach { p -> runCatching { link.sendTaskNews(p, text) } } }
         }
