@@ -68,7 +68,7 @@ object ScreenHost {
     }
 
     /** A picture of this screen for [from], at most [maxSide] pixels on its long side. */
-    suspend fun frame(context: Context, from: String, maxSide: Int, quality: Int = JPEG_QUALITY): Frame {
+    suspend fun frame(context: Context, from: String, maxSide: Int, quality: Int = JPEG_QUALITY, webp: Boolean = false): Frame {
         val hands = hands(context)
         touch(context, from, hands)
         val shot = capture(hands, maxSide) ?: run { delay(400); capture(hands, maxSide) }
@@ -85,7 +85,14 @@ object ScreenHost {
                 shot
             }
             val out = ByteArrayOutputStream()
-            small.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            // WebP carries a full-size sharp picture in about the bytes of a shrunk JPEG; every viewer already reads it.
+            @Suppress("DEPRECATION")
+            val format = when {
+                !webp -> Bitmap.CompressFormat.JPEG
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP_LOSSY
+                else -> Bitmap.CompressFormat.WEBP
+            }
+            small.compress(format, quality, out)
             Frame(out.toByteArray(), realW, realH, look(small))
         }
     }
@@ -311,7 +318,7 @@ object ScreenHost {
                                 if (next != StillPicture.Next.NOTHING) {
                                     val big = next == StillPicture.Next.SHARP
                                     val jpeg = if (!big) shot.jpeg else {
-                                        frame(context, from, if (window.tripMs > 1_500) SHARP_SIDE_SLOW else SHARP_SIDE, SHARP_QUALITY).jpeg
+                                        frame(context, from, if (window.tripMs > 1_500) SHARP_SIDE_SLOW else SHARP_SIDE, SHARP_QUALITY, webp = true).jpeg
                                     }
                                     ch.send(StreamMsg.JPEG, jpeg)
                                     window.sent(System.currentTimeMillis(), big)
@@ -503,7 +510,8 @@ object ScreenHost {
     private const val RELAY_PICTURE_GAP_MS = 300L
     /** A moving screen's pictures on Wi-Fi; a still screen's one sharp picture (smaller when the line is slow). */
     private const val QUICK_SIDE = 1000
-    private const val SHARP_SIDE = 1600
-    private const val SHARP_SIDE_SLOW = 1100
-    private const val SHARP_QUALITY = 72
+    /** The whole screen, not shrunk: at 1600 the viewer stretched it again and letters went soft (Rex: "Not very sharp"). */
+    private const val SHARP_SIDE = 2400
+    private const val SHARP_SIDE_SLOW = 1600
+    private const val SHARP_QUALITY = 80
 }
