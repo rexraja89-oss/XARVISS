@@ -31,7 +31,7 @@ from bsdiff4.format import unpack_control_block
 
 MAGIC = b"XVPATCH1"
 # Which APKs get patches, and from how many earlier releases (the benco is often left a few releases behind).
-PATCHED = {"XARVIS.apk": 4, "XARVIS-benco.apk": 6}
+PATCHED = {"XARVIS.apk": 8, "XARVIS-benco.apk": 6}
 # Every APK the Updater can install gets its size and SHA-256 listed (a full download is checked too).
 LISTED = ["XARVIS.apk", "XARVIS-benco.apk", "XARVIS-Remote.apk", "XARVIS-Updater.apk", "XARVIS-Ears.apk",
           "XARVIS-Hands.apk"]

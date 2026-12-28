@@ -21,3 +21,4 @@ still start it through `workflow_run` (so never two runs). Not yet seen on a Cod
 After any release, check patches.json is there before updating the phones. The S22 update then went through its own XARVIS Updater (0.22 MB) and the G-Tab's through "update my
 G-Tab" typed in the S22's XARVIS chat (0.17 MB); its "finish the rest" step hit a DNS blip, harmless when
 Remote/Updater/Ears are unchanged (same `src` in patches.json).
+- **How far back small updates go (28 Dec 2026):** the S22 was offline for five releases and was offered the full 109 MB; patches for `XARVIS.apk` now start from the last 8 releases (was 4). For an older phone, run "Make update patches" by hand with the release tag.
