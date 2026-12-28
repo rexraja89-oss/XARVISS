@@ -179,9 +179,11 @@ object RemoteHands {
 
     @Suppress("DEPRECATION") // SCREEN_BRIGHT + ACQUIRE_CAUSES_WAKEUP are how an app without a screen wakes the phone
     private fun wake(s: HandsService, ms: Long) {
-        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
-        wakeLock = null
-        if (ms <= 0) return
+        // The new hold starts before the old one ends: with a gap Android dims the screen each time (nobody touched it
+        // for its whole timeout), which Rex saw on the G-Tab, 28 Dec 2026.
+        val before = wakeLock
+        fun letGo() = runCatching { before?.takeIf { it.isHeld }?.release() }
+        if (ms <= 0) { wakeLock = null; letGo(); return }
         val power = s.getSystemService(android.os.PowerManager::class.java) ?: return
         val dark = !power.isInteractive
         wakeLock = runCatching {
@@ -189,6 +191,7 @@ object RemoteHands {
                 android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:hands",
             ).apply { setReferenceCounted(false); acquire(ms.coerceAtMost(10 * 60_000L)) }
         }.onFailure { HandsService.log("Couldn't wake the screen: ${it.message}") }.getOrNull()
+        letGo()
         if (!dark) return
         // Android 14+ may ignore that request from an ordinary app; a window that turns the screen on works too.
         val wm = s.getSystemService(WindowManager::class.java) ?: return
