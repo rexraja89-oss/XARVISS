@@ -124,8 +124,13 @@ object HandsBridge {
     /** XARVIS's awareness (aware/Board): each notification this phone shows — app package, title, text. */
     @Volatile var notification: ((String, String, String) -> Unit)? = null
 
-    /** A notification that may be a command by text message (sms/TextRoad); true = it was one, keep it to yourself. */
-    @Volatile var textMessage: ((String, String, String, android.app.Notification) -> Boolean)? = null
+    /** A notification that may be a command by text message (sms/TextRoad); true = it was one, keep it to yourself.
+     *  Package, sender, text and the notification's Reply button. */
+    @Volatile var textMessage: ((String, String, String, android.app.Notification.Action?) -> Boolean)? = null
+
+    /** The Reply button of a message's notification, if it has one. */
+    fun replyButton(n: android.app.Notification): android.app.Notification.Action? =
+        n.actions.orEmpty().firstOrNull { a -> a.remoteInputs.orEmpty().any { it.allowFreeFormInput } }
 
     /** The app that last came to the front, and when (for the status card). */
     @Volatile var front: String? = null

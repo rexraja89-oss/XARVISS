@@ -88,7 +88,7 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
                 val title = ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty()
                 val text = (ex.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(android.app.Notification.EXTRA_TEXT))
                     ?.toString().orEmpty()
-                if (runCatching { HandsBridge.textMessage?.invoke(pkg, title, text, n) }.getOrNull() == true) return
+                if (runCatching { HandsBridge.textMessage?.invoke(pkg, title, text, HandsBridge.replyButton(n)) }.getOrNull() == true) return
                 cb(pkg, title, text)
             }
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {

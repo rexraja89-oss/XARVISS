@@ -3,6 +3,7 @@ package com.xarvis.ai.sms
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.RemoteInput
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -15,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.xarvis.ai.agent.RemindCommands
 import com.xarvis.ai.hands.HandsBridge
 import com.xarvis.ai.remind.Reminders
@@ -32,7 +34,7 @@ import java.util.Locale
 /**
  * The road that needs no internet: Rex texts this phone, XARVIS Hands sees the message's notification, [TextCommands]
  * checks number and secret word, the job runs here, and the answer goes out through that notification's own Reply button
- * (so XARVIS needs no permission to read or send messages). S22 build only: the G-Tab's Hands app sees no notifications.
+ * (so XARVIS needs no permission to read or send messages). On the G-Tab the separate Hands app passes such messages on.
  */
 object TextRoad {
     private const val RING_MS = 60_000L
@@ -62,10 +64,21 @@ object TextRoad {
         this.scope = scope
         this.say = say
         HandsBridge.textMessage = ::onMessage
+        if (!HandsBridge.builtIn) {
+            // The G-Tab: its separate Hands app passes on the text messages that start with "XARVIS".
+            ContextCompat.registerReceiver(context.applicationContext, object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    val text = i.getStringExtra("sms") ?: return
+                    @Suppress("DEPRECATION")
+                    val answer = i.getParcelableExtra<Notification.Action>("answer")
+                    onMessage(i.getStringExtra("pkg").orEmpty(), i.getStringExtra("from").orEmpty(), text, answer)
+                }
+            }, IntentFilter("com.xarvis.ai.action.HANDS_RESULT"), "com.xarvis.ai.permission.EYES", null, ContextCompat.RECEIVER_EXPORTED)
+        }
     }
 
     /** True when the notification was a command: then nothing else may note it down or show it (the secret word is in it). */
-    private fun onMessage(pkg: String, title: String, text: String, n: Notification): Boolean {
+    private fun onMessage(pkg: String, title: String, text: String, n: Notification.Action?): Boolean {
         val c = app ?: return false
         if (OnlineKeeper.onNotification(pkg, text)) return true
         if (!isOn(c)) return false
@@ -94,7 +107,7 @@ object TextRoad {
         return true
     }
 
-    private suspend fun handle(c: Context, read: TextCommands.Read, n: Notification) {
+    private suspend fun handle(c: Context, read: TextCommands.Read, n: Notification.Action?) {
         val count = count(c)
         if (count.blocked) return
         when (read) {
@@ -179,10 +192,10 @@ object TextRoad {
     }
 
     /** Presses the message notification's own Reply; false when there is none, the day's limit is reached or Android refused. */
-    private fun reply(c: Context, n: Notification, text: String): Boolean {
+    private fun reply(c: Context, action: Notification.Action?, text: String): Boolean {
         val count = count(c)
         if (!count.mayReply) return false
-        val action = n.actions.orEmpty().firstOrNull { a -> a.remoteInputs.orEmpty().any { it.allowFreeFormInput } } ?: return false
+        if (action == null) return false
         if (Build.VERSION.SDK_INT >= 31 && action.isAuthenticationRequired && locked(c)) return false
         val box = action.remoteInputs.first { it.allowFreeFormInput }
         return runCatching {

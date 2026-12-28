@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.provider.Settings
+import com.xarvis.ai.hands.ExternalHands
 import com.xarvis.ai.hands.HandsBridge
 import com.xarvis.ai.hands.ScreenHost
 import kotlinx.coroutines.CancellationException
@@ -80,10 +81,11 @@ object OnlineKeeper {
     /** Presses the Wi-Fi switch and checks that it took; what happened, in words. */
     suspend fun wifiOnByHands(c: Context): String {
         if (wifiOn(c)) return "Wi-Fi is already on."
-        val hands = HandsBridge.service ?: return "Wi-Fi is off and XARVIS Hands is off here, so I can't press the switch."
+        val hands = HandsBridge.service ?: ExternalHands.get(c) ?: return "Wi-Fi is off and XARVIS Hands is off here, so I can't press the switch."
         val power = c.getSystemService(PowerManager::class.java)
         val wasOff = power?.isInteractive == false
         Rescuer.wakeScreen(c)
+        hands.wake(30_000) // the G-Tab, where only the Hands app may wake the screen
         delay(1_200)
         var seen = ""
         try {

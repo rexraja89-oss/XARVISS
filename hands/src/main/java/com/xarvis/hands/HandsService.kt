@@ -50,6 +50,7 @@ class HandsService : AccessibilityService() {
         lastEventType = AccessibilityEvent.eventTypeToString(event.eventType)
         lastEventPackage = event.packageName?.toString() ?: "?"
         lastEventTime = System.currentTimeMillis()
+        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) runCatching { RemoteHands.textMessage(this, event) }
     }
 
     override fun onInterrupt() {}

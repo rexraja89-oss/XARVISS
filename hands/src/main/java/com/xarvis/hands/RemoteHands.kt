@@ -88,6 +88,29 @@ object RemoteHands {
         context.sendBroadcast(Intent(RESULT_ACTION).setPackage(XARVIS).putExtra("id", id).apply(fill), RESULT_PERMISSION)
     }
 
+    private val SMS_APPS = setOf("com.samsung.android.messaging", "com.google.android.apps.messaging", "com.android.mms")
+
+    /**
+     * Rex's commands by text message (XARVIS's sms/TextRoad, 28 Dec 2026). Only a text message that starts with "XARVIS"
+     * is passed on, with its Reply button; every other notification stays unread here.
+     */
+    fun textMessage(context: Context, event: android.view.accessibility.AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg !in SMS_APPS) return
+        val n = event.parcelableData as? android.app.Notification ?: return
+        val ex = n.extras
+        val text = (ex.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(android.app.Notification.EXTRA_TEXT))
+            ?.toString()?.trim().orEmpty()
+        if (!text.startsWith("xarvis", ignoreCase = true)) return
+        val answer = n.actions.orEmpty().firstOrNull { a -> a.remoteInputs.orEmpty().any { it.allowFreeFormInput } }
+        reply(context, 0) {
+            putExtra("sms", text.take(500))
+            putExtra("pkg", pkg)
+            putExtra("from", ex.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty())
+            putExtra("answer", answer)
+        }
+    }
+
     // ---- the screen ----
 
     private fun shot(s: HandsService, id: Long, maxSide: Int, quality: Int) {
