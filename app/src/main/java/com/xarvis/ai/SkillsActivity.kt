@@ -161,7 +161,7 @@ class SkillsActivity : Activity() {
             val save = {
                 TaskManager.skills(this).save(Skill(n, steps, System.currentTimeMillis()))
                 Teacher.draft = null
-                toast("Saved. Say \"do my $n\" — here or from the benco.")
+                toast("Saved. Say \"do my $n\" — here or from the G-Tab.")
                 render()
             }
             if (existing) {
@@ -262,7 +262,7 @@ class SkillsActivity : Activity() {
         body.addView(
             label(
                 "Jobs XARVIS does at night while you're at the plant: a skill (\"do my VPN\") or any task. The report goes to your " +
-                    "other phone. Leave this phone on the charger and Wi-Fi; if it's locked at that time, XARVIS tells your benco " +
+                    "other phone. Leave this phone on the charger and Wi-Fi; if it's locked at that time, XARVIS tells your G-Tab " +
                     "and waits for you to unlock it (XARVIS Remote) — it never enters your pattern.",
             ),
         )

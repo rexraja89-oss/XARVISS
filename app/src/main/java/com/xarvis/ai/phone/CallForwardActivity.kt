@@ -50,7 +50,7 @@ class CallForwardActivity : Activity() {
                 col.addView(text("This phone's XARVIS can't place calls, so it can't switch forwarding. Set it up on the S22.", 16f, Color.WHITE).pad(16))
             }
         }
-        col.addView(text("Forward to (your benco number, with the country code)", 13f, cyan).pad(20))
+        col.addView(text("Forward to (your other number, with the country code)", 13f, cyan).pad(20))
         number = EditText(this).apply {
             setText(p.number); hint = "+971 5X XXX XXXX"; inputType = InputType.TYPE_CLASS_PHONE
             setTextColor(Color.WHITE); setHintTextColor(muted)

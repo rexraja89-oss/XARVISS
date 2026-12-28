@@ -9,7 +9,7 @@ import android.net.Uri
  * engine is in src/full.
  */
 object OwnVoice {
-    val status: String = "not in the benco version"
+    val status: String = "not in the G-Tab version"
 
     fun installed(context: Context, hindi: Boolean) = false
 
@@ -20,7 +20,7 @@ object OwnVoice {
     fun use(context: Context, hindi: Boolean) = false
 
     fun install(context: Context, uri: Uri): Boolean =
-        throw IllegalStateException("your own voice works on the S22's XARVIS, not the benco's")
+        throw IllegalStateException("your own voice works on the S22's XARVIS, not the G-Tab's")
 
     fun speak(context: Context, text: String, hindi: Boolean) {}
 

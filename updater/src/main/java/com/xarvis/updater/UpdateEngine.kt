@@ -24,7 +24,7 @@ object UpdateEngine {
         App(
             "XARVIS Ears", "com.xarvis.ears",
             offer = "Optional. Hears \"Xarvis\" with the screen on or off and lets you talk with XARVIS hands-free — for a " +
-                "phone whose XARVIS can't use the microphone itself (the benco). The S22's XARVIS listens by itself " +
+                "phone whose XARVIS can't use the microphone itself (the G-Tab). The S22's XARVIS listens by itself " +
                 "(☰ → Say \"Xarvis\") and doesn't need it.",
         ),
         App("XARVIS Hands", "com.xarvis.hands"), // the G-Tab's; the S22 has its Hands inside XARVIS
@@ -79,7 +79,7 @@ object UpdateEngine {
         val apk = File(info.applicationInfo?.sourceDir ?: return null)
         val (file, build) = when (app.pkg) {
             // The S22's build may place calls; the benco's build leaves that permission out.
-            "com.xarvis.ai" -> if (info.requestedPermissions?.contains("android.permission.CALL_PHONE") == true) "XARVIS.apk" to "S22 build" else "XARVIS-benco.apk" to "benco build"
+            "com.xarvis.ai" -> if (info.requestedPermissions?.contains("android.permission.CALL_PHONE") == true) "XARVIS.apk" to "S22 build" else "XARVIS-benco.apk" to "G-Tab build"
             else -> fileOf(app.pkg) to null
         }
         val src = info.applicationInfo?.metaData?.getString("xarvis.src")?.takeIf { it.isNotBlank() }

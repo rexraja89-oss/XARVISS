@@ -39,7 +39,7 @@ fun HelpScreen(onBack: () -> Unit) {
             "To end it: say nothing, or \"that's all\" / \"thank you\" / \"bas\". Say \"Xarvis\" while I'm talking to interrupt me.",
             "When I ask \"Shall I call Atiq, sir?\", just say yes or no.",
             "S22: ☰ → Say \"Xarvis\" (the switch); Practice and settings shows what I hear and how easily I wake.",
-            "benco: the small XARVIS Ears app listens (install it from XARVIS Updater, open it, Turn on). After a phone restart, open XARVIS once — Android gives the microphone back then.",
+            "G-Tab: the small XARVIS Ears app listens (install it from XARVIS Updater, open it, Turn on). After a phone restart, open XARVIS once — Android gives the microphone back then.",
             "It runs on the phone, offline; nothing is recorded. Anyone who says \"Xarvis\" can talk to me, also on a locked phone, and listening all day uses some battery.",
         ))
         Section("🎙️ Voice", listOf(
@@ -92,28 +92,28 @@ fun HelpScreen(onBack: () -> Unit) {
         Section("🛡 Guard mode (S22)", listOf(
             "\"Guard my phone\" — if anyone else picks it up: their photo, a red warning and a deep voice alarm.",
             "To stop it: your fingerprint (the 👆 button), or say \"It's alright XARVIS\" after the beep, then the fingerprint. \"Guard mode off\" ends guarding.",
-            "Your benco gets an alert with the intruder's photo.",
+            "Your G-Tab gets an alert with the intruder's photo.",
         ))
         Section("🔗 Your other phone", listOf(
-            "Link phones (\"pair with…\"); ask one phone the other's battery or gallery. The benco uses the S22's brain.",
-            "\"Take a photo\" on the benco uses the S22's camera — even with its screen off.",
-            "\"Who is this?\" on the benco — the S22 recognises the faces.",
-            "☰ → 🛡 Guard my other phone: speak or type a warning out loud on the S22, send your voice, stop the alarm (with your benco's lock) or sound it now. Or say \"stop the alarm on my S22\", \"warn the intruder: …\".",
+            "Link phones (\"pair with…\"); ask one phone the other's battery or gallery. The G-Tab uses the S22's brain.",
+            "\"Take a photo\" on the G-Tab uses the S22's camera — even with its screen off.",
+            "\"Who is this?\" on the G-Tab — the S22 recognises the faces.",
+            "☰ → 🛡 Guard my other phone: speak or type a warning out loud on the S22, send your voice, stop the alarm (with your G-Tab's lock) or sound it now. Or say \"stop the alarm on my S22\", \"warn the intruder: …\".",
             "☰ → 🌐 Always connected: reach your other phones anywhere (mobile data, another country) through your own free relay — no VPN, banking apps stay happy. Guard alerts wait there if the other phone is offline.",
             "⚡ XARVIS Direct: away from home, remote control and files go straight between the phones when the networks allow (fast, and no relay data). The remote view shows ⚡ Direct or 🌐 Relay.",
         ))
         Section("🧠 Task mode — jobs done for you, from one message", listOf(
             "\"task: open Ninja VPN and connect, tell me when it's connected\" — or something big: \"task: make a 45-second YouTube Short about Mars with AI pictures and voice, edit in CapCut, upload as private\".",
             "One message is enough: XARVIS plans it and does it on the S22 by itself — opening apps and sites, tapping, typing, waiting out ads and AI generators — for hours if needed. Your task is the permission; it doesn't ask along the way.",
-            "From the benco: \"task on my S22: …\". The S22 does it; its progress, any question and the result come to the benco's chat. Reply \"answer: …\", or \"stop the task\" / \"task status\".",
+            "From the G-Tab: \"task on my S22: …\". The S22 does it; its progress, any question and the result come to the G-Tab's chat. Reply \"answer: …\", or \"stop the task\" / \"task status\".",
             "It comes to you only for what only you can do (a password, a captcha). It never pays, subscribes, types passwords or opens banking apps, and it skips buttons the task didn't ask for (an ad's Install). STOP any time.",
             "🎓 Practice ladder on the Task screen: small jobs first (Ninja VPN, a search, a timer), bigger ones unlock as it passes. It learns tips about each app and uses them next time.",
         ))
         Section("🎓 Skills — show me once · 🌙 Night shift", listOf(
             "Task mode → 🎓 Skills → 🔴 Teach: XARVIS goes Home and watches. Do the job once, your way (open Ninja VPN, Connect, close the ad), then tap ✅ Done in the notification and give it a name.",
-            "\"do my VPN\" (also from the benco) replays it in seconds — no brain, no free-limit waits. It finds the buttons by their names and waits for what you waited for. If a screen looks different, the brain does just that step.",
+            "\"do my VPN\" (also from the G-Tab) replays it in seconds — no brain, no free-limit waits. It finds the buttons by their names and waits for what you waited for. If a screen looks different, the brain does just that step.",
             "A text that changes: tick \"changes each time\" when saving, then \"do my search: dew point tables\". \"my skills\" lists them. Big tasks use your skills as building blocks.",
-            "🌙 \"night shift: do my VPN at 2 am\" (or ➕ on the Skills screen): every night on the S22, with a report to the benco (and in the morning briefing). If the S22 is locked then, the benco is told and it waits for you to unlock it with XARVIS Remote.",
+            "🌙 \"night shift: do my VPN at 2 am\" (or ➕ on the Skills screen): every night on the S22, with a report to the G-Tab (and in the morning briefing). If the S22 is locked then, the G-Tab is told and it waits for you to unlock it with XARVIS Remote.",
             "Never recorded or replayed: passwords (it stops for you to type them), banking and payment apps, and money buttons.",
         ))
         Section("🛰 Situation — XARVIS knows your devices", listOf(
@@ -124,7 +124,7 @@ fun HelpScreen(onBack: () -> Unit) {
         ))
         Section("⬆ Updates — small and all at once", listOf(
             "UPDATE (or \"update everything\") opens XARVIS Updater, which updates XARVIS, XARVIS Remote and itself at once with only what changed — usually under 1 MB. After the first time, Android doesn't ask \"Update?\" for each one.",
-            "From the benco: \"update my S22\" — the S22 updates itself, its progress comes here, and it says when it's back. \"update both phones\" does both.",
+            "From the G-Tab: \"update my S22\" — the S22 updates itself, its progress comes here, and it says when it's back. \"update both phones\" does both.",
             "An app whose code didn't change isn't downloaded again. A full 107 MB download is never started without you saying so on the Updater's screen.",
         ))
         Section("🤝 Help a family phone", listOf(
@@ -134,7 +134,7 @@ fun HelpScreen(onBack: () -> Unit) {
         ))
         Section("🛟 XARVIS Remote — the emergency way in", listOf(
             "A separate small app (XARVIS-Remote.apk) for your own phones: it keeps working when XARVIS on the S22 is down or being updated.",
-            "On the benco: XARVIS Remote → ➕ Link a phone to control → send the invite. On the S22: paste it, then do the short checklist (Accessibility, battery Unrestricted).",
+            "On the G-Tab: XARVIS Remote → ➕ Link a phone to control → send the invite. On the S22: paste it, then do the short checklist (Accessibility, battery Unrestricted).",
             "Then from anywhere: XARVIS Remote → 🖥 Control Galaxy S22 Ultra — the same screen as here, nobody needs to be at the S22. Tap ⚡ for live video, and \"Start now\" on the picture.",
         ))
         Section("🖥 Remote control (from XARVIS)", listOf(
@@ -164,7 +164,7 @@ fun HelpScreen(onBack: () -> Unit) {
             "It never puts an API key into a page or repo — an app that needs one (like an AI assistant) asks you for it in its own settings.",
         ))
         Section("✋ XARVIS Hands (☰ → XARVIS Hands)", listOf(
-            "Built into XARVIS on the S22 (switch it on once); the benco uses the separate Hands app.",
+            "Built into XARVIS on the S22 (switch it on once); the G-Tab uses the separate Hands app.",
             "It lets me tap inside apps — calls, remote control, doing tasks for you. Never payments, OTPs or passwords.",
         ))
         Section("⬆ Updates", listOf(

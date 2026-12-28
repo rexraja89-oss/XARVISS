@@ -59,7 +59,7 @@ class TaskActivity : Activity() {
                     "Give XARVIS a job, from small (\"open Ninja VPN and connect\") to big (a YouTube Short). It plans it and does " +
                         "it on this phone by itself — your task is the permission, so it doesn't ask along the way. It comes to " +
                         "you only for what only you can do (a password, a captcha). It never pays, types passwords or opens " +
-                        "banking apps. STOP any time (here, in the notification, or the ✱ at the top). From the benco: " +
+                        "banking apps. STOP any time (here, in the notification, or the ✱ at the top). From the G-Tab: " +
                         "\"task on my S22: …\".",
                 ),
             )
