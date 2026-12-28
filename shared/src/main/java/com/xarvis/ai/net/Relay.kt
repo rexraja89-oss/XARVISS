@@ -119,9 +119,16 @@ class Relay(context: Context, private val deviceId: String) {
 
     /** Drops the connection so it's made again right away (new settings, or the network changed). */
     fun restart() {
+        hurry = true
         runCatching { mqtt?.close() }
+        runCatching { connecting?.close() }
         kick?.invoke()
     }
+
+    /** The connection being made right now, since when, and whether to skip the next wait. */
+    @Volatile private var connecting: Mqtt? = null
+    @Volatile private var connectingSince = 0L
+    @Volatile private var hurry = false
 
     private suspend fun run() {
         var backoff = 2_000L
@@ -140,12 +147,16 @@ class Relay(context: Context, private val deviceId: String) {
                 will = Triple("$myMailbox/p", "0".toByteArray(), true),
             )
             try {
+                hurry = false
+                connectingSince = System.currentTimeMillis()
+                connecting = m
                 m.connect(object : Mqtt.Listener {
                     override fun onMessage(topic: String, payload: ByteArray) = handle(topic, payload)
                     override fun onClosed(why: String) { closedSignal.complete(why) }
                 })
                 mqtt = m
-                m.subscribe(listOf(myMailbox, liveIn) + peers.map { mailbox(it) + "/p" })
+                connecting = null
+                m.subscribe(listOf(myMailbox, liveIn, "$myMailbox/p") + peers.map { mailbox(it) + "/p" })
                 m.publish("$myMailbox/p", "1".toByteArray(), qos = 1, retain = true)
                 if (pendingResend.isNotEmpty()) { m.resend(pendingResend); pendingResend = emptyList() }
                 _status.value = Status(State.CONNECTED, cfg.host)
@@ -168,6 +179,7 @@ class Relay(context: Context, private val deviceId: String) {
                 count(m)
                 pendingResend = m.unacked.values.toList()
                 if (mqtt === m) mqtt = null
+                connecting = null
                 m.close()
             }
             if (_status.value.state == State.CONNECTED) _status.value = Status(State.CONNECTING, "reconnecting")
@@ -179,6 +191,7 @@ class Relay(context: Context, private val deviceId: String) {
     private suspend fun waitForKick(ms: Long) {
         val woken = kotlinx.coroutines.CompletableDeferred<Unit>()
         kick = { woken.complete(Unit) }
+        if (hurry) { hurry = false; kick = null; return }
         kotlinx.coroutines.withTimeoutOrNull(ms) { woken.await() }
         kick = null
     }
@@ -191,7 +204,9 @@ class Relay(context: Context, private val deviceId: String) {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                if (_status.value.state != State.CONNECTED) kick?.invoke() else restart()
+                // Still trying on the old network (which may never answer)? Start over on the new one.
+                val stuck = connecting != null && System.currentTimeMillis() - connectingSince > 3_000
+                if (_status.value.state == State.CONNECTED || stuck) restart() else kick?.invoke()
             }
         }
         callback = cb
@@ -221,6 +236,11 @@ class Relay(context: Context, private val deviceId: String) {
     }
 
     private fun handle(topic: String, payload: ByteArray) {
+        if (topic == "$myMailbox/p") {
+            // The relay took this phone for gone (the old line's last word came late), but it's here: say so.
+            if (payload.decodeToString() == "0") mqtt?.let { m -> runCatching { m.publish(topic, "1".toByteArray(), qos = 1, retain = true) } }
+            return
+        }
         if (topic.endsWith("/p")) {
             presence[topic.removeSuffix("/p")] = payload.decodeToString() == "1"
             return

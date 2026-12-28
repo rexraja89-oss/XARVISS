@@ -35,7 +35,7 @@ class Mqtt(
 
     class MqttException(message: String) : Exception(message)
 
-    private var socket: Socket? = null
+    @Volatile private var socket: Socket? = null
     private var output: OutputStream? = null
     private val nextId = AtomicInteger(1)
     /** QoS 1 messages the server hasn't acknowledged yet (re-sent by the relay after a reconnect). */
@@ -53,9 +53,14 @@ class Mqtt(
     val bytesIn = java.util.concurrent.atomic.AtomicLong()
 
     /** Connects and starts reading; returns whether the server still had this client's session. */
-    fun connect(listener: Listener, connectTimeoutMs: Int = 10_000): Boolean {
+    fun connect(listener: Listener, connectTimeoutMs: Int = 10_000, answerTimeoutMs: Int = 15_000): Boolean {
         val raw = Socket()
+        socket = raw // so close() ends it from another thread at any moment
+        if (closed) throw MqttException("closed")
         raw.connect(InetSocketAddress(host, port), connectTimeoutMs)
+        // Mobile data that has run out takes the connection and then never answers: without this the handshake
+        // waited forever, and XARVIS stayed offline after Wi-Fi came back (28 Dec 2026).
+        raw.soTimeout = answerTimeoutMs
         val s = if (tls) {
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, port, true) as SSLSocket
             ssl.startHandshake()
@@ -67,7 +72,7 @@ class Mqtt(
         } else {
             raw
         }
-        s.soTimeout = (keepAliveSec * 1_500) // the server answers pings; silence longer than this is a dead line
+        s.soTimeout = answerTimeoutMs
         s.tcpNoDelay = true
         socket = s
         output = s.getOutputStream()
@@ -87,6 +92,7 @@ class Mqtt(
                 },
             )
         }
+        s.soTimeout = (keepAliveSec * 1_500) // the server answers pings; silence longer than this is a dead line
         lastHeard = System.currentTimeMillis()
         val sessionPresent = (body[0].toInt() and 1) == 1
         Thread({ readLoop(input, listener) }, "xarvis-relay-read").apply { isDaemon = true }.start()
