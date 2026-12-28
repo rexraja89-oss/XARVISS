@@ -331,7 +331,7 @@ object Rescuer {
 
     // ---- "call for help": said out loud on the alarm volume, 3 times ----
 
-    internal fun callForHelp(context: Context, line: String = HELP_LINE) {
+    private fun callForHelp(context: Context) {
         var tts: TextToSpeech? = null
         tts = TextToSpeech(context, { status ->
             val t = tts ?: return@TextToSpeech
@@ -347,7 +347,7 @@ object Rescuer {
                 override fun onError(id: String?) { t.shutdown() }
             })
             repeat(3) { i ->
-                t.speak(line, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "help$i")
+                t.speak(HELP_LINE, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "help$i")
                 if (i < 2) t.playSilentUtterance(1_500, TextToSpeech.QUEUE_ADD, "gap$i")
             }
         }, "com.google.android.tts")

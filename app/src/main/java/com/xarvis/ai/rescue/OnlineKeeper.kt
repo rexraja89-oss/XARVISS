@@ -55,7 +55,6 @@ object OnlineKeeper {
                             HandsBridge.log("Offline: $how")
                             if (wifiOn(app)) waitingToTell = "🌐 I was cut off with Wi-Fi switched off, so I switched it back on myself. I'm reachable again."
                         }
-                        OfflineLogic.Do.CALL_OUT -> Rescuer.callForHelp(app, "Excuse me. This is XARVIS, Rex's phone. I have lost the internet. Please swipe down from the top, and tap Wi-Fi. Thank you.")
                         OfflineLogic.Do.NOTHING -> Unit
                     }
                 } catch (e: CancellationException) {

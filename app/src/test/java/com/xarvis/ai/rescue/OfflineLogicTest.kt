@@ -42,12 +42,12 @@ class OfflineLogicTest {
         assertEquals(7, acts.size)
     }
 
-    @Test fun aTextMessageActsAtOnceAndItCallsOutOnceIfStuck() {
+    @Test fun aTextMessageActsAtOnceAndTriesAgainAfterAMinute() {
         val l = OfflineLogic()
         l.asked(t0)
         assertEquals(Do.WIFI_ON, l.next(t0, false, false, false, true, 0))
-        val rest = (1..100).map { l.next(t0 + it * 5_000L, false, false, false, true, 0) }
-        assertEquals(1, rest.count { it == Do.CALL_OUT })
+        assertEquals(Do.NOTHING, l.next(t0 + 30_000, false, false, false, true, 0))
+        assertEquals(Do.WIFI_ON, l.next(t0 + 60_000, false, false, false, true, 0))
     }
 
     @Test fun onlyTheExactTextMessageCounts() {
