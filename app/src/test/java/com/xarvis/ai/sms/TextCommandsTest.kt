@@ -52,6 +52,7 @@ class TextCommandsTest {
         val two = "+971 50 000 1234, +91 98000 05678, Rex S22"
         for (s in listOf("0500001234", "+919800005678", "rex s22")) assertTrue(s, TextCommands.sameSender(s, two))
         for (s in listOf("+971509999999", "", "Rex")) assertFalse(s, TextCommands.sameSender(s, two))
+        assertTrue(TextCommands.sameSender("Raja, Rex  S22", "+971500001234,Raja  Rex S22"))
         assertFalse(TextCommands.sameSender("", " , "))
     }
 

@@ -20,6 +20,7 @@ Rex, far from the S22 and controlling it from the G-Tab, switched its Wi-Fi off 
 - **No SMS permission** (banking apps, install risk): Hands sees the notification (`HandsBridge.textMessage`, before anything notes it down, since the word is in it) and answers through that notification's own Reply (RemoteInput). At most 10 replies a day, one plain message each (no emoji: they'd cost several messages).
 - Counts only from Rex's own other number/contact name AND with the word (only its hash is stored; Rex types it himself, never in chat). Strangers get silence. 5 wrong words → off until tomorrow. **Keep the job list harmless:** sender numbers can be faked, so no money, codes, unlocking, deleting, reading messages.
 - `XARVIS WIFI ON` without the word still works from anyone.
-- Several numbers or names, commas between them (the S22 has two SIMs).
+- Several numbers, commas between them (the S22 has two SIMs). XARVIS looks up the contact name of each number itself: a saved number arrives as its name.
+- **First success 28 Dec 2026:** S22 → G-Tab "battery": seen, answered through the Reply button with the phone unlocked. The reply showed "Not Sent" (the G-Tab's prepaid SIM was low on balance): without balance a phone still obeys, it just can't answer.
 - **The self-rescue worked for real on the G-Tab, 28 Dec 2026** (1.0.533): "I was cut off with Wi-Fi switched off, so I switched it back on myself." Not yet proven on the S22.
 - To check on the S22: Reply from a locked phone, GPS while XARVIS is in the background (no background-location permission → maybe only the last known place), how Samsung Messages shows the sender, Wi-Fi tile while locked.

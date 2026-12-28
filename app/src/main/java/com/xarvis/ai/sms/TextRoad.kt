@@ -77,12 +77,29 @@ object TextRoad {
         }
     }
 
+    /**
+     * Rex's numbers plus the names this phone's contacts give them: a saved number shows as its name in the notification
+     * (28 Dec 2026: the G-Tab had the S22 as "My Etisalat Uae", so his first command was taken for a stranger's).
+     */
+    private fun withNames(c: Context, mine: String): String {
+        val names = mine.split(',', ';').map { it.trim() }.filter { n -> n.count { it.isDigit() } >= 7 && n.none { it.isLetter() } }.flatMap { n ->
+            runCatching {
+                val uri = android.net.Uri.withAppendedPath(android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(n))
+                c.contentResolver.query(uri, arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { q ->
+                    generateSequence { if (q.moveToNext()) q.getString(0).orEmpty() else null }.filter { it.isNotBlank() }.map { it.replace(',', ' ').replace(';', ' ') }.toList()
+                }
+            }.getOrNull().orEmpty()
+        }
+        return (listOf(mine) + names).joinToString(",")
+    }
+
     /** True when the notification was a command: then nothing else may note it down or show it (the secret word is in it). */
     private fun onMessage(pkg: String, title: String, text: String, n: Notification.Action?): Boolean {
         val c = app ?: return false
         if (OnlineKeeper.onNotification(pkg, text)) return true
         if (!isOn(c)) return false
-        val read = TextCommands.read(pkg, title, text, number(c), prefs(c).getString("word", "").orEmpty())
+        if (!text.trim().startsWith("xarvis", ignoreCase = true)) return false
+        val read = TextCommands.read(pkg, title, text, withNames(c, number(c)), prefs(c).getString("word", "").orEmpty())
         if (read == TextCommands.Read.NotForMe) return false
         val now = System.currentTimeMillis()
         synchronized(this) { // Android reports the same message again when its notification changes

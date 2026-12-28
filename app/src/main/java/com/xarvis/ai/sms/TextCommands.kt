@@ -58,7 +58,8 @@ object TextCommands {
         val a = shown.filter { it.isDigit() }
         val b = mine.filter { it.isDigit() }
         if (mine.none { it.isLetter() }) return b.length >= 7 && a.length >= 7 && shown.none { it.isLetter() } && a.takeLast(9) == b.takeLast(9)
-        return shown.trim().equals(mine.trim(), ignoreCase = true)
+        val clean = { s: String -> s.replace(Regex("[,;\\s]+"), " ").trim().lowercase() }
+        return clean(shown) == clean(mine)
     }
 
     /** Why [word] won't do as the secret word, or null when it's fine. */
