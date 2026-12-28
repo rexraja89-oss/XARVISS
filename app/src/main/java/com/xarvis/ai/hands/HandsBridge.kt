@@ -25,6 +25,8 @@ object HandsBridge {
         // ---- remote control by the linked phone (ScreenHost) ----
         /** A picture of the whole screen (null if Android refused, e.g. asked again within a third of a second). */
         fun screenshot(onFrame: (android.graphics.Bitmap?) -> Unit)
+        /** The same, no more than [side] px needed on the long side (the separate Hands app sends it as a JPEG). */
+        fun screenshot(side: Int, onFrame: (android.graphics.Bitmap?) -> Unit) = screenshot(onFrame)
         /** "tap" / "long" at ([x],[y]), or "swipe" to ([x2],[y2]) over [ms]; screen pixels. */
         fun gesture(kind: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean
         /**

@@ -12,19 +12,21 @@ package com.xarvis.ai.hands
  * (Rex, 24 Nov 2026: "0 pictures/s · 1896 ms delay" on 4G with full-size pictures) and full size again when it's fast.
  */
 class PictureWindow(private val max: Int = 2, private val staleMs: Long = 6_000) {
-    private val onTheWay = ArrayDeque<Long>()
+    private val onTheWay = ArrayDeque<Pair<Long, Boolean>>()
     private var answering = false
     /** Smoothed time from sending a picture to the viewer answering, ms; -1 until the first answer. */
     var tripMs = -1L
         private set
 
-    @Synchronized fun sent(now: Long) {
-        onTheWay.addLast(now)
+    /** [big]: a sharp picture; it takes longer by its size, so it says nothing about the line. */
+    @Synchronized fun sent(now: Long, big: Boolean = false) {
+        onTheWay.addLast(now to big)
     }
 
     @Synchronized fun shown(now: Long = System.currentTimeMillis()) {
         answering = true
-        val sentAt = onTheWay.removeFirstOrNull() ?: return
+        val (sentAt, big) = onTheWay.removeFirstOrNull() ?: return
+        if (big) return
         val trip = (now - sentAt).coerceAtLeast(0)
         tripMs = if (tripMs < 0) trip else (tripMs * 7 + trip * 3) / 10
     }
@@ -42,7 +44,7 @@ class PictureWindow(private val max: Int = 2, private val staleMs: Long = 6_000)
     /** May another picture go now? (A picture unanswered for [staleMs] is taken as lost, so nothing stalls.) */
     @Synchronized fun room(now: Long): Boolean {
         if (!answering) return true
-        while (onTheWay.isNotEmpty() && now - onTheWay.first() > staleMs) onTheWay.removeFirst()
+        while (onTheWay.isNotEmpty() && now - onTheWay.first().first > staleMs) onTheWay.removeFirst()
         return onTheWay.size < max
     }
 }

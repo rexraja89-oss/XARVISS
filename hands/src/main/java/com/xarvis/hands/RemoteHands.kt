@@ -41,6 +41,8 @@ object RemoteHands {
     private const val RESULT_PERMISSION = "com.xarvis.ai.permission.EYES"
     private const val XARVIS = "com.xarvis.ai"
 
+    private const val MAX_SHOT_BYTES = 420_000
+
     private val main = Handler(Looper.getMainLooper())
 
     fun handle(intent: Intent) {
@@ -53,7 +55,7 @@ object RemoteHands {
         }
         fun f(key: String) = intent.getFloatExtra(key, 0f)
         when (op) {
-            "shot" -> shot(s, id, intent.getIntExtra("max", 1000))
+            "shot" -> shot(s, id, intent.getIntExtra("max", 1000), intent.getIntExtra("q", 55).coerceIn(30, 95))
             "gesture" -> gesture(s, intent.getStringExtra("kind") ?: "tap", f("x"), f("y"), f("x2"), f("y2"), intent.getLongExtra("ms", 300))
             // A whole finger path as one unbroken gesture (a lock pattern counts only like that): "pts" = x,y,x,y… in px.
             "stroke" -> stroke(s, intent.getFloatArrayExtra("pts") ?: floatArrayOf(), intent.getLongExtra("ms", 300))
@@ -88,16 +90,16 @@ object RemoteHands {
 
     // ---- the screen ----
 
-    private fun shot(s: HandsService, id: Long, maxSide: Int) {
+    private fun shot(s: HandsService, id: Long, maxSide: Int, quality: Int) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             reply(s, id) {}
             return
         }
-        shoot(s, id, maxSide)
+        shoot(s, id, maxSide, quality)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun shoot(s: HandsService, id: Long, maxSide: Int) {
+    private fun shoot(s: HandsService, id: Long, maxSide: Int, quality: Int) {
         s.takeScreenshot(Display.DEFAULT_DISPLAY, s.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
             override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                 val buffer = result.hardwareBuffer
@@ -106,7 +108,9 @@ object RemoteHands {
                         ?: return@runCatching null
                     val scale = minOf(1f, maxSide.toFloat() / maxOf(full.width, full.height))
                     val small = if (scale < 1f) Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true) else full
-                    ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 55, it) }.toByteArray()
+                    fun jpeg(q: Int) = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, q, it) }.toByteArray()
+                    // Android carries about half a megabyte in one broadcast.
+                    jpeg(quality).let { if (it.size > MAX_SHOT_BYTES) jpeg(45) else it }.takeIf { it.size <= MAX_SHOT_BYTES }
                 }.getOrNull()
                 buffer.close()
                 reply(s, id) { jpeg?.let { putExtra("jpg", it) } }

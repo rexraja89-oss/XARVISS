@@ -60,11 +60,13 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
         return answer
     }
 
-    override fun screenshot(onFrame: (Bitmap?) -> Unit) {
+    override fun screenshot(onFrame: (Bitmap?) -> Unit) = screenshot(1000, onFrame)
+
+    override fun screenshot(side: Int, onFrame: (Bitmap?) -> Unit) {
         val id = ids.getAndIncrement()
         waiting[id] = { answer -> onFrame(answer?.getByteArrayExtra("jpg")?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }) }
         handler.postDelayed({ waiting.remove(id)?.invoke(null) }, 5_000)
-        send("shot") { putExtra("id", id); putExtra("max", 1000) }
+        send("shot") { putExtra("id", id); putExtra("max", side); putExtra("q", 85) }
     }
 
     override fun gesture(kind: String, x: Float, y: Float, x2: Float, y2: Float, ms: Long): Boolean {

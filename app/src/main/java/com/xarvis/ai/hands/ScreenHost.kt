@@ -35,7 +35,7 @@ object ScreenHost {
     private const val WAKE_MAX_MS = 30 * 60_000L
     private const val WAKE_BY_HANDS_MS = 2 * 60_000L
 
-    class Frame(val jpeg: ByteArray, val width: Int, val height: Int)
+    class Frame(val jpeg: ByteArray, val width: Int, val height: Int, val look: IntArray)
 
     /** Shown in XARVIS's chat when a session starts (the controller's name) and ends (null). */
     @Volatile var onSession: ((String?) -> Unit)? = null
@@ -65,10 +65,10 @@ object ScreenHost {
     }
 
     /** A picture of this screen for [from], at most [maxSide] pixels on its long side. */
-    suspend fun frame(context: Context, from: String, maxSide: Int): Frame {
+    suspend fun frame(context: Context, from: String, maxSide: Int, quality: Int = JPEG_QUALITY): Frame {
         val hands = hands(context)
         touch(context, from, hands)
-        val shot = capture(hands) ?: run { delay(400); capture(hands) }
+        val shot = capture(hands, maxSide) ?: run { delay(400); capture(hands, maxSide) }
             ?: throw LinkException("I couldn't capture its screen just now (is its screen on?). Try again.")
         // Touches are placed on the real screen; the picture may be smaller (the benco's Hands app sends it scaled).
         val (realW, realH) = ScreenVideo.realSize(context)
@@ -82,8 +82,8 @@ object ScreenHost {
                 shot
             }
             val out = ByteArrayOutputStream()
-            small.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-            Frame(out.toByteArray(), realW, realH)
+            small.compress(Bitmap.CompressFormat.JPEG, quality, out)
+            Frame(out.toByteArray(), realW, realH, look(small))
         }
     }
 
@@ -195,6 +195,7 @@ object ScreenHost {
                 .put("smoothable", com.xarvis.ai.workflow.hasScreen(context, "com.xarvis.ai.hands.ScreenConsentActivity")),
         )
         val window = com.xarvis.ai.hands.PictureWindow() // pictures on their way to the viewer (no backlog on the relay)
+        val touchedAt = java.util.concurrent.atomic.AtomicLong(0) // the viewer's last tap or key
         val pacer = VideoPacer() // live video frames on their way (no backlog either)
         try {
             coroutineScope {
@@ -204,6 +205,7 @@ object ScreenHost {
                         while (true) {
                             val (type, payload) = ch.receive()
                             lastUse = System.currentTimeMillis()
+                            if (type == StreamMsg.TOUCH || type == StreamMsg.INPUT) touchedAt.set(lastUse)
                             when (type) {
                                 StreamMsg.TOUCH -> finger(context, hands, JSONObject(String(payload)))
                                 StreamMsg.INPUT -> {
@@ -280,10 +282,10 @@ object ScreenHost {
                                 lastUse = System.currentTimeMillis()
                             }
                         } else {
-                            // Through the relay a picture is sent only when the screen changed (a still
-                            // screen costs nothing); the viewer's pings keep the line alive meanwhile.
-                            var lastSent: ByteArray? = null
-                            var lastSentAt = 0L
+                            // Quick small pictures while the screen moves, one sharp one when it stands still, then none
+                            // (a still screen costs nothing); the viewer's pings keep the line alive meanwhile.
+                            val still = StillPicture()
+                            var lastQuick: ByteArray? = null
                             while (!ch.closed) {
                                 // Rex allowed screen sharing meanwhile: tell the viewer to reconnect for video.
                                 if (ScreenVideo.ready) {
@@ -297,14 +299,18 @@ object ScreenHost {
                                 }
                                 // Wait until the viewer has the earlier pictures, then send the screen as it is now.
                                 if (!window.room(System.currentTimeMillis())) { delay(40); continue }
-                                val jpeg = frame(context, from, window.side(if (viaRelay) RELAY_PICTURE_SIDE else maxSide)).jpeg
+                                val shot = frame(context, from, window.side(if (viaRelay) RELAY_PICTURE_SIDE else minOf(maxSide, QUICK_SIDE)))
                                 val now = System.currentTimeMillis()
-                                val same = viaRelay && lastSent?.contentEquals(jpeg) == true && now - lastSentAt < RELAY_SAME_PICTURE_MS
-                                if (!same) {
+                                val same = lastQuick?.contentEquals(shot.jpeg) == true
+                                lastQuick = shot.jpeg
+                                val next = still.next(shot.look, same, now, now - touchedAt.get() < 3_000, !keyguardShowing(context))
+                                if (next != StillPicture.Next.NOTHING) {
+                                    val big = next == StillPicture.Next.SHARP
+                                    val jpeg = if (!big) shot.jpeg else {
+                                        frame(context, from, if (window.tripMs > 1_500) SHARP_SIDE_SLOW else SHARP_SIDE, SHARP_QUALITY).jpeg
+                                    }
                                     ch.send(StreamMsg.JPEG, jpeg)
-                                    window.sent(System.currentTimeMillis())
-                                    lastSent = jpeg
-                                    lastSentAt = now
+                                    window.sent(System.currentTimeMillis(), big)
                                 }
                                 if (viaRelay) delay(RELAY_PICTURE_GAP_MS)
                             }
@@ -469,8 +475,16 @@ object ScreenHost {
         if (wake == null) runCatching { hands(context).wake(WAKE_BY_HANDS_MS) }
     }
 
-    private suspend fun capture(hands: HandsBridge.Hands): Bitmap? = kotlinx.coroutines.withTimeoutOrNull(5_000) {
-        suspendCancellableCoroutine { cont -> hands.screenshot { bitmap -> if (cont.isActive) cont.resume(bitmap) } }
+    /** The picture's brightness on a 32×64 grid, to tell whether the screen changed ([StillPicture]). */
+    private fun look(b: Bitmap): IntArray {
+        val tiny = Bitmap.createScaledBitmap(b, 32, 64, true)
+        val px = IntArray(32 * 64)
+        tiny.getPixels(px, 0, 32, 0, 0, 32, 64)
+        return IntArray(px.size) { val c = px[it]; ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10 }
+    }
+
+    private suspend fun capture(hands: HandsBridge.Hands, side: Int): Bitmap? = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+        suspendCancellableCoroutine { cont -> hands.screenshot(side) { bitmap -> if (cont.isActive) cont.resume(bitmap) } }
     }
 
     private const val JPEG_QUALITY = 60
@@ -483,6 +497,9 @@ object ScreenHost {
     private const val RELAY_KBPS = 500
     private const val RELAY_PICTURE_SIDE = 640
     private const val RELAY_PICTURE_GAP_MS = 300L
-    /** A still screen through the relay is re-sent this often anyway (a picture lost on the way heals). */
-    private const val RELAY_SAME_PICTURE_MS = 5_000L
+    /** A moving screen's pictures on Wi-Fi; a still screen's one sharp picture (smaller when the line is slow). */
+    private const val QUICK_SIDE = 1000
+    private const val SHARP_SIDE = 1600
+    private const val SHARP_SIDE_SLOW = 1100
+    private const val SHARP_QUALITY = 72
 }
