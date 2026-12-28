@@ -49,6 +49,10 @@ class TextCommandsTest {
         assertFalse(TextCommands.sameSender("1234", "1234"))
         assertTrue(TextCommands.sameSender("Rex G-Tab", "rex g-tab"))
         assertFalse(TextCommands.sameSender("Bank 500001234", mine))
+        val two = "+971 50 000 1234, +91 98000 05678, Rex S22"
+        for (s in listOf("0500001234", "+919800005678", "rex s22")) assertTrue(s, TextCommands.sameSender(s, two))
+        for (s in listOf("+971509999999", "", "Rex")) assertFalse(s, TextCommands.sameSender(s, two))
+        assertFalse(TextCommands.sameSender("", " , "))
     }
 
     @Test fun repliesAreOnePlainMessageAndNeverACommand() {

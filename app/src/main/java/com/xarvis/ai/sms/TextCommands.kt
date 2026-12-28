@@ -51,8 +51,10 @@ object TextCommands {
         }
     }
 
-    /** The sender as the messaging app shows it (a number or a contact's name) against what Rex set. */
-    fun sameSender(shown: String, mine: String): Boolean {
+    /** The sender as the messaging app shows it (a number or a contact's name) against what Rex set, commas between them. */
+    fun sameSender(shown: String, mine: String): Boolean = mine.split(',', ';', '\n').any { it.isNotBlank() && sameOne(shown, it) }
+
+    private fun sameOne(shown: String, mine: String): Boolean {
         val a = shown.filter { it.isDigit() }
         val b = mine.filter { it.isDigit() }
         if (mine.none { it.isLetter() }) return b.length >= 7 && a.length >= 7 && shown.none { it.isLetter() } && a.takeLast(9) == b.takeLast(9)

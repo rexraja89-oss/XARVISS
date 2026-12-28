@@ -23,7 +23,7 @@ class TextRoadActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(24), dp(20), dp(32)) }
         col.addView(text("✉ Text commands", 24f, cyan))
         col.addView(text("Text this phone from your other number and XARVIS does the job, even without internet. It needs only a phone signal.", 14f, muted))
-        col.addView(text("Your other number, with the country code (or its name, if it's saved in this phone's contacts)", 13f, cyan).pad(20))
+        col.addView(text("Your other number, with the country code (or its name, if it's saved in this phone's contacts). Two SIMs? Put a comma between the numbers.", 13f, cyan).pad(20))
         val mine = box(TextRoad.number(this), "+971 5X XXX XXXX", InputType.TYPE_CLASS_TEXT)
         col.addView(mine)
         col.addView(text("Secret word (at least 5 letters or numbers)", 13f, cyan).pad(20))
