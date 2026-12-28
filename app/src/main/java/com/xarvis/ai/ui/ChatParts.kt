@@ -253,6 +253,9 @@ fun SettingsMenu(
                 Go("📞 Call forwarding ›", "Calls to this phone ring on your other number during the hours you choose.") {
                     context.startActivity(android.content.Intent(context, com.xarvis.ai.phone.CallForwardActivity::class.java))
                 }
+                Go("✉ Text commands ›", "Text this phone when it has no internet: Wi-Fi on, where are you, battery, ring, reminders.") {
+                    context.startActivity(android.content.Intent(context, com.xarvis.ai.sms.TextRoadActivity::class.java))
+                }
                 Go("🛠 Claude & Codex ›", "See who is driving, check both connections and manage Claude's missions.") {
                     context.startActivity(android.content.Intent(context, com.xarvis.ai.mission.MissionActivity::class.java))
                 }

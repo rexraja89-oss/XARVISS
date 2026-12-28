@@ -49,20 +49,27 @@ class LocationTool(context: Context) {
         else "Current location: street address unknown ($coords)"
     }
 
+    /** The position alone, waiting up to [waitMs] for GPS; null without permission or a fix. Never asks for anything. */
+    suspend fun position(waitMs: Long): Location? {
+        val fine = PermissionGate.has(appContext, FINE)
+        if (!fine && !PermissionGate.has(appContext, COARSE)) return null
+        return currentLocation(fine, waitMs)
+    }
+
     // ---- Position ----
 
     /** Google's fused provider first; the plain Android provider on phones without Play services. */
     @SuppressLint("MissingPermission") // checked in read()
-    private suspend fun currentLocation(fine: Boolean): Location? {
+    private suspend fun currentLocation(fine: Boolean, waitMs: Long = FIX_TIMEOUT_MS): Location? {
         val fused = runCatching {
             val client = LocationServices.getFusedLocationProviderClient(appContext)
             val request = CurrentLocationRequest.Builder()
                 .setPriority(if (fine) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY)
                 .setMaxUpdateAgeMillis(MAX_AGE_MS)
-                .setDurationMillis(FIX_TIMEOUT_MS)
+                .setDurationMillis(waitMs)
                 .build()
             val cancel = CancellationTokenSource()
-            withTimeoutOrNull(FIX_TIMEOUT_MS + 2_000) {
+            withTimeoutOrNull(waitMs + 2_000) {
                 try {
                     client.getCurrentLocation(request, cancel.token).await()
                 } finally {

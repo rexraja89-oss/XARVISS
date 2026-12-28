@@ -341,6 +341,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Commands by text message; no SMS permission: XARVIS Hands sees the notification and presses its Reply. -->
+        <activity
+            android:name=".sms.TextRoadActivity"
+            android:exported="false"
+            android:label="Text commands" />
+
         <!-- Call forwarding on a schedule: XARVIS switches it at the start and end of the time frame. -->
         <activity
             android:name=".phone.CallForwardActivity"

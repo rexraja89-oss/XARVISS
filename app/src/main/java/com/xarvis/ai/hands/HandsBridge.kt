@@ -124,6 +124,9 @@ object HandsBridge {
     /** XARVIS's awareness (aware/Board): each notification this phone shows — app package, title, text. */
     @Volatile var notification: ((String, String, String) -> Unit)? = null
 
+    /** A notification that may be a command by text message (sms/TextRoad); true = it was one, keep it to yourself. */
+    @Volatile var textMessage: ((String, String, String, android.app.Notification) -> Boolean)? = null
+
     /** The app that last came to the front, and when (for the status card). */
     @Volatile var front: String? = null
     @Volatile var frontAt: Long = 0

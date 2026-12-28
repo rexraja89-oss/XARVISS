@@ -67,13 +67,14 @@ object OnlineKeeper {
     }
 
     /** Every notification passes here; the text message "XARVIS WIFI ON" is the road that needs no internet. */
-    fun onNotification(pkg: String, text: String) {
-        if (!OfflineLogic.isAsk(pkg, text)) return
+    fun onNotification(pkg: String, text: String): Boolean {
+        if (!OfflineLogic.isAsk(pkg, text)) return false
         logic.asked(System.currentTimeMillis())
         poke = true
+        return true
     }
 
-    private fun wifiOn(c: Context): Boolean =
+    fun wifiOn(c: Context): Boolean =
         runCatching { c.getSystemService(WifiManager::class.java)?.isWifiEnabled }.getOrNull() ?: true
 
     /** Presses the Wi-Fi switch and checks that it took; what happened, in words. */
