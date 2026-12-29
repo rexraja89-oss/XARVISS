@@ -80,6 +80,16 @@ sealed interface Step {
     data class Flashlight(val on: Boolean) : Step
     data class Alarm(val hour: Int, val minute: Int, val label: String?) : Step
     data class Timer(val seconds: Int) : Step
+    /** The music and video volume: up, down or to [percent]. */
+    data class Volume(val how: How, val percent: Int = 0) : Step { enum class How { UP, DOWN, SET } }
+    /** A media button, for whatever music app played last. */
+    data class Music(val key: Key) : Step { enum class Key { PLAY, PAUSE, NEXT, PREVIOUS } }
+    /** "home", "recents" or "notifications". */
+    data class Show(val what: String) : Step
+    /** A page of Android's Settings, by its name in EverydayCommands.PAGES. */
+    data class SettingsPage(val name: String) : Step
+    /** Free space on this phone. */
+    data object Storage : Step
     data class Search(val query: String) : Step
     data class ShowMap(val place: String?) : Step
     /** Read Wikipedia about [query] and give the facts back to Gemma (handled by the agent). */
@@ -176,6 +186,7 @@ class WorkflowEngine(
     private val HANDS_PKG = "com.xarvis.hands"
     private val HANDS_ACTION = "com.xarvis.hands.action.CALL_IN_APP"
     private val phone = PhoneActions(appContext)
+    private val everyday = EverydayActions(appContext)
     private val location = LocationTool(appContext)
     private val battery = BatteryTool(appContext)
     private val bluetoothInfo = BluetoothTool(appContext)
@@ -496,6 +507,11 @@ class WorkflowEngine(
         is Step.Flashlight -> phone.flashlight(step.on)
         is Step.Alarm -> phone.alarm(step.hour, step.minute, step.label)
         is Step.Timer -> phone.timer(step.seconds)
+        is Step.Volume -> everyday.volume(step)
+        is Step.Music -> everyday.music(step.key)
+        is Step.Show -> everyday.show(step.what, hands())
+        is Step.SettingsPage -> checked("the ${step.name} page", listOf("com.android.settings", "com.samsung.android.lool", "com.samsung.android.app.telephonyui")) { everyday.open(everyday.settingsIntent(step.name), "${step.name} settings are open.") }
+        Step.Storage -> everyday.storage()
         is Step.Search -> checked("the browser", emptyList()) { try {
             appContext.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(step.query)}"))

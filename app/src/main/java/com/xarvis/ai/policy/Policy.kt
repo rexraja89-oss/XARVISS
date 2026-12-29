@@ -16,7 +16,7 @@ enum class Category(val title: String, val description: String, val alwaysManual
     FILES("Files", "Saving PDF/Word/Excel files XARVIS writes, converting and finding them."),
     MEMORY("Memory", "Remembering facts you tell XARVIS and listing them."),
     EMAIL_DRAFTING("Email drafts", "Writing email drafts for you to check and send yourself."),
-    DEVICE_SETTINGS("Phone settings", "Wi-Fi, Bluetooth, flashlight, alarms and timers."),
+    DEVICE_SETTINGS("Phone settings", "Wi-Fi, Bluetooth, flashlight, volume, music, alarms and timers."),
 }
 
 /** How much XARVIS may do in a category. */
@@ -69,12 +69,12 @@ object PolicyRules {
     fun categoryOf(step: Step): Category? = when (step) {
         is Step.Call, is Step.AppCall -> Category.PHONE_CALL
         is Step.WhatsApp, is Step.Sms -> Category.MESSAGING
-        is Step.LaunchApp, is Step.FindInApp, is Step.AskApp, is Step.ShowMap, is Step.Search, is Step.TakePhoto -> Category.OPEN_APP
+        is Step.LaunchApp, is Step.FindInApp, is Step.AskApp, is Step.ShowMap, is Step.Search, is Step.TakePhoto, is Step.SettingsPage, is Step.Show -> Category.OPEN_APP
         is Step.Jobs, is Step.JobHunt -> Category.JOB_SEARCH
         is Step.JobSend -> Category.EMAIL_DRAFTING
         is Step.MakeFile, is Step.ShowFiles, is Step.ConvertFile, is Step.SearchPhone, is Step.RemoteGallery -> Category.FILES
         is Step.Remember, Step.ListMemories, is Step.ForgetFact, is Step.CorrectFact -> Category.MEMORY
-        is Step.Wifi, is Step.Bluetooth, is Step.Flashlight, is Step.Alarm, is Step.Timer -> Category.DEVICE_SETTINGS
+        is Step.Wifi, is Step.Bluetooth, is Step.Flashlight, is Step.Alarm, is Step.Timer, is Step.Volume, is Step.Music -> Category.DEVICE_SETTINGS
         else -> null
     }
 
@@ -105,6 +105,14 @@ object PolicyRules {
         is Step.Flashlight -> "Turn the flashlight ${onOff(step.on)}"
         is Step.Alarm -> "Set an alarm for %02d:%02d".format(step.hour, step.minute)
         is Step.Timer -> "Set a timer for ${step.seconds / 60} min ${step.seconds % 60} s"
+        is Step.Volume -> when (step.how) {
+            Step.Volume.How.UP -> "Turn the music volume up"
+            Step.Volume.How.DOWN -> "Turn the music volume down"
+            Step.Volume.How.SET -> "Set the music volume to ${step.percent}%"
+        }
+        is Step.Music -> "Press ${step.key.name.lowercase()} for the music"
+        is Step.Show -> "Show the ${if (step.what == "recents") "recent apps" else if (step.what == "home") "home screen" else step.what}"
+        is Step.SettingsPage -> "Open ${step.name} settings"
         else -> step::class.simpleName.orEmpty()
     }
 
@@ -129,6 +137,8 @@ object PolicyRules {
         is Step.Bluetooth -> "Bluetooth"
         is Step.Flashlight -> "Flashlight"
         is Step.Alarm, is Step.Timer -> "Clock"
+        is Step.Volume, is Step.Music -> "Sound"
+        is Step.Show, is Step.SettingsPage -> "This phone"
         else -> "XARVIS"
     }
 

@@ -201,6 +201,10 @@ class XarvisAgent(
     private var adWatch: kotlinx.coroutines.Job? = null
     private val controlScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
+    /** Whether [name] is in this phone's contacts: only then is "call [name]" plain enough to do without a brain. */
+    private suspend fun known(name: String): Boolean =
+        runCatching { com.xarvis.ai.tools.ContactFinder(appContext).find(name)?.isNotEmpty() == true }.getOrDefault(false)
+
     private suspend fun phoneControl(cmd: PhoneControl.Cmd): Reply {
         val hands = com.xarvis.ai.hands.HandsBridge.service
             ?: return Reply("I need XARVIS Hands for that, sir — ☰ → XARVIS Hands → switch it on." +
@@ -391,6 +395,9 @@ class XarvisAgent(
                 // "open <two words>" for a video's title ("open ATLAS Bench").
                 ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
                 ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
+                ?: EverydayCommands.parse(message)?.let { run(listOf(it)) }
+                ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
+                ?: EverydayCommands.numberOf(message)?.takeIf { known(it) }?.let { run(listOf(Step.FindContact(it))) }
                 ?: PhoneControl.parse(message)?.let { phoneControl(it) }
                 ?: com.xarvis.ai.shield.ShieldCommands.parse(message)?.let { shieldCommand(it) }
                 ?: com.xarvis.ai.aware.AwareCommands.parse(message)?.let { awareCommand(it, onPartial) }

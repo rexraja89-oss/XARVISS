@@ -54,3 +54,12 @@ What made the difference: every action in a reply is carried out (`GitHubAgent.p
 - `Knowledge.jobPage` picks the page (two thirds of the words of one `Say:` phrase, at least two); `ProjectBrain.job` → `PhoneAgent(book = …)` shows it in the plan and at every step. The job diary says "(job book: …)" when a page was used.
 - **After doing a new kind of job for Rex, add or correct its page.** XARVIS's own learned routes (`learned.json`) stay separate: exact taps on one phone.
 - 26 Dec 2026: two sources in one repo (Overview, Open world game) were kept in the same file on the phone, so the second wiped the first: neither the overview nor the job book was ever found. Files are now named by source too. When a page seems ignored, look for "(job book: …)" in the job diary (`crashes`).
+
+## Everyday commands without a brain (29 Dec 2026, roadmap item 13)
+`agent/EverydayCommands.kt` reads the plain sentence, `workflow/EverydayActions.kt` does it and looks at the result. No brain and no internet are involved; a longer or unclear sentence still goes to a brain. The agreed list:
+
+1. open an app (`OpenCommand`) · 2. flashlight (`TorchCommand`) · 3. time · 4. date · 5. battery · 6. free space · 7. alarm · 8. timer · 9. reminder: set, list, cancel (`RemindCommands`) · 10. remember a fact · 11. what do you remember · 12. correct or forget a fact (`MemoryCommands`) · 13. volume: up, down, a percentage, mute · 14. music: play, pause · 15. next or previous song · 16. home, recent apps, notifications · 17. a Settings page · 18. sums and percentages · 19. unit changes (`QuickMath`) · 20. call a contact, or their number · 21. Bluetooth status.
+
+- "call X" is taken only when X is in the contacts; app calls and anything longer go on as before. Never test it on a real person.
+- An alarm for "tomorrow" or "every day" is left to a brain: Android's alarm request has no date.
+- The current music volume is read back; next/previous can't be seen, so it says so.
