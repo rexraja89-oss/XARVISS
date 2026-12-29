@@ -34,6 +34,7 @@ class PolicyLayer(context: Context) {
                         (c to l).takeIf { PolicyRules.canSet(c.alwaysManual, l) }
                     }.toMap()
                 _levels.value = Category.entries.associateWith { saved[it] ?: PolicyRules.defaultLevel(it) }
+                runCatching { dao.dropFacts(); dao.dropWords() }
                 loaded = true
             }
         }
@@ -65,7 +66,7 @@ class PolicyLayer(context: Context) {
                     category = category.name,
                     level = level,
                     result = result,
-                    failure = failure?.let(PolicyRules::scrub)?.take(300),
+                    failure = if (category == Category.MEMORY && failure != null) "Nothing was changed." else failure?.let(PolicyRules::scrub)?.take(300),
                 ),
             )
             dao.trimAudit(2000)

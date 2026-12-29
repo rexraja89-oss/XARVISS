@@ -39,6 +39,13 @@ interface PolicyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setPermission(row: PermissionRow)
 
+    /** Rows from before 29 Dec 2026 still hold the words of remembered facts. */
+    @Query("UPDATE audit SET action = 'Remember a fact' WHERE action LIKE 'Remember: %'")
+    suspend fun dropFacts()
+
+    @Query("UPDATE audit SET failure = 'Nothing saved like that, so nothing was changed.' WHERE failure LIKE 'I have nothing saved like %' OR failure LIKE 'Which one? I changed nothing yet:%'")
+    suspend fun dropWords()
+
     @Insert
     suspend fun addAudit(row: AuditRow)
 

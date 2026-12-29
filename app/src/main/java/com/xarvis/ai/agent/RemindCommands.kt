@@ -20,6 +20,10 @@ object RemindCommands {
     private val LIST = Regex("""(?i)^(?:what(?:'s| is| are)\s+)?(?:please\s+)?(?:do i have any\s+|show\s+|list\s+|see\s+|my\s+)*reminders?\??$""")
     private val CANCEL = Regex("""(?i)^(?:cancel|clear|delete|remove|stop|forget)\s+(?:all\s+)?(?:my\s+|the\s+)?reminders?\b\s*(.*)$""")
 
+    /** "cancel the medicine reminder" (29 Dec 2026: it went to a brain, which did nothing). */
+    private val CANCEL_NAMED = Regex("""(?i)^(?:please\s+)?(?:cancel|clear|delete|remove|stop|forget)\s+(?:my\s+|the\s+|that\s+)?(.{2,60}?)\s+reminders?[.! ]*$""")
+    private val ABOUT = Regex("""^(?:(?:about|to|for|that|of)\s+)?(?:the\s+|my\s+)?""")
+
     private val LEAD = Regex("""(?i)^(?:for me\s+)?(?:to|that|about)\s+""")
     private val START_AT = Regex("""(?i)^at\s+(\d[^\s]*(?:\s*[ap]\.?m\.?)?)\s+(?:to\s+|about\s+|that\s+)?(.+)$""")
     private val START_IN = Regex("""(?i)^in\s+(.+?)\s+(?:to|about|that)\s+(.+)$""")
@@ -31,7 +35,8 @@ object RemindCommands {
         val lower = raw.lowercase()
 
         if (LIST.matches(lower)) return Step.ListReminders
-        CANCEL.find(lower)?.let { return Step.CancelReminders(it.groupValues[1].trim()) }
+        CANCEL.find(lower)?.let { return Step.CancelReminders(it.groupValues[1].trim().replaceFirst(ABOUT, "")) }
+        CANCEL_NAMED.matchEntire(lower)?.let { return Step.CancelReminders(it.groupValues[1].trim()) }
         if (!STARTS.containsMatchIn(raw)) return null
 
         var body = raw.replaceFirst(STARTS, "").trim()

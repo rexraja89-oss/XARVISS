@@ -41,8 +41,7 @@ class MemorySync(
     suspend fun facts(): List<String> = entries().map { it.content }
 
     /** The same with their dates; a fact's number for Rex is its place in this list, from 1. */
-    suspend fun entries(): List<MemoryEntry> = memory.allFacts().sortedWith(compareBy({ it.timestamp }, { it.id }))
-        .filterNot { Regex("""\d{6}""").matches(it.content.trim()) } // pairing codes once saved by mistake
+    suspend fun entries(): List<MemoryEntry> = memory.allFacts().sortedWith(compareBy({ it.timestamp }, { it.id })) // all of them, also a pairing code once saved by mistake: he can forget it
 
     /**
      * Forgets one fact: here now, and on linked phones when they next compare memories (within about 5 minutes when both

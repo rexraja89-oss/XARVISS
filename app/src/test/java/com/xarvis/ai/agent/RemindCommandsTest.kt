@@ -67,6 +67,10 @@ class RemindCommandsTest {
         assertTrue(RemindCommands.parse("show reminders", now) is Step.ListReminders)
         assertEquals("", (RemindCommands.parse("cancel all reminders", now) as Step.CancelReminders).query)
         assertEquals("water", (RemindCommands.parse("cancel reminder water", now) as Step.CancelReminders).query)
+        assertEquals("kite", (RemindCommands.parse("cancel the kite reminder", now) as Step.CancelReminders).query)
+        assertEquals("kite", (RemindCommands.parse("delete reminder about the kite", now) as Step.CancelReminders).query)
+        assertEquals("", (RemindCommands.parse("cancel all my reminders", now) as Step.CancelReminders).query)
+        assertEquals("call mom", (RemindCommands.parse("cancel the reminder to call mom", now) as Step.CancelReminders).query)
     }
 
     @Test fun noTimeAsksWhen() {

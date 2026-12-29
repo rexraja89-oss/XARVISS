@@ -96,7 +96,7 @@ object PolicyRules {
         is Step.SearchPhone -> "Search your folders for \"${step.query}\""
         is Step.RemoteGallery -> "Get recent photos from ${step.device}"
         is Step.TakePhoto -> if (step.selfie) "Open the front camera to take a selfie" else "Open the camera to take a photo"
-        is Step.Remember -> "Remember: ${step.fact}"
+        is Step.Remember -> "Remember a fact" // never its words: a forgotten fact would live on in the log
         Step.ListMemories -> "List what I remember"
         is Step.ForgetFact -> "Forget one memory"
         is Step.CorrectFact -> "Correct one memory"

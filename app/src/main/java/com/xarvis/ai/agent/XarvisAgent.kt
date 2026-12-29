@@ -487,6 +487,9 @@ class XarvisAgent(
         forceLocalThisTurn = false
         productThisTurn = false
         engine.progress = onPartial
+        val began = android.os.SystemClock.elapsedRealtime()
+        // Answers that need no brain and no other phone; the time for Rex's own OK isn't XARVIS's.
+        suspend fun quick(work: suspend () -> Reply): Reply = work().also { Speed.add(android.os.SystemClock.elapsedRealtime() - began) }
         val afterLesson = lessons.listening
         lessons.listening = false
         val answerable = lessons.current()?.question?.isNotBlank() == true && !com.xarvis.ai.task.TaskManager.waitingForAnswer()
@@ -494,10 +497,10 @@ class XarvisAgent(
         healthContextThisTurn = if (HEALTH_Q.containsMatchIn(message)) runCatching { healthRecord() }.getOrDefault("") else ""
         val response =
             Emergency.detect(message, countryIso())?.let { run(listOf(it)) }
-                ?: RemindCommands.parse(message)?.let { run(listOf(it)) }
+                ?: RemindCommands.parse(message)?.let { quick { run(listOf(it)) } }
                 ?: HealthCommands.parse(message)?.let { run(listOf(it)) }
-                ?: com.xarvis.ai.memory.Profile.parse(message, java.time.LocalDate.now().toString())?.let { profileCommand(it) }
-                ?: com.xarvis.ai.memory.MemoryCommands.parse(message)?.let { memoryCommand(it) }
+                ?: com.xarvis.ai.memory.Profile.parse(message, java.time.LocalDate.now().toString())?.let { quick { profileCommand(it) } }
+                ?: com.xarvis.ai.memory.MemoryCommands.parse(message)?.let { quick { memoryCommand(it) } }
                 ?: Emotion.correction(message)?.let { Reply(mood.correct(it)) }
                 ?: com.xarvis.ai.remind.Routine.parse(message)?.let { suggestCommand(it) }
                 ?: com.xarvis.ai.learn.Tutor.parse(message, answerable)?.let { lessonCommand(it, onPartial) }
@@ -535,9 +538,9 @@ class XarvisAgent(
                 // "open <two words>" for a video's title ("open ATLAS Bench").
                 ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
                 ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
-                ?: com.xarvis.ai.policy.DayReport.parse(message)?.let { dayReport(it) }
+                ?: com.xarvis.ai.policy.DayReport.parse(message)?.let { quick { dayReport(it) } }
                 ?: com.xarvis.ai.llm.Panel.question(message)?.let { askCouncil(it, onPartial) }
-                ?: EverydayCommands.parse(message)?.let { run(listOf(it)) }
+                ?: EverydayCommands.parse(message)?.let { quick { run(listOf(it)) } }
                 ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
                 ?: EverydayCommands.numberOf(message)?.takeIf { known(it) }?.let { run(listOf(Step.FindContact(it))) }
                 ?: PhoneControl.parse(message)?.let { phoneControl(it) }
