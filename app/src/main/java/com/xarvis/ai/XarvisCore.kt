@@ -488,6 +488,9 @@ class XarvisCore(context: Context) {
         }
     })
 
+    /** What XARVIS remembers, for ☰ → 🧠 Brain → What I remember. */
+    val memoryBook: MemorySync get() = memorySync
+
     private val memorySync: MemorySync = MemorySync(memory, link) {
         agent.refreshPrompt()
         _state.update { it.copy(memoryCount = memory.factCount()) }

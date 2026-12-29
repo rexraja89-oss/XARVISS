@@ -197,6 +197,11 @@
             android:theme="@android:style/Theme.DeviceDefault.Light" />
         <!-- Task mode → Skills ("show me once") and the night shift; also opened from Teach mode's notification. -->
         <activity
+            android:name=".MemoryActivity"
+            android:exported="false"
+            android:label="What I remember"
+            android:theme="@android:style/Theme.DeviceDefault.Light" />
+        <activity
             android:name=".SkillsActivity"
             android:exported="false"
             android:label="Skills"

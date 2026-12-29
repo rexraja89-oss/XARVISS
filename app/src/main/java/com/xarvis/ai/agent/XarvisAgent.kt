@@ -23,7 +23,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** What XARVIS says, and the files it made or found (shown with OPEN and SHARE). */
-data class Reply(val text: String, val files: List<SavedFile> = emptyList(), val via: String? = null)
+data class Reply(val text: String, val files: List<SavedFile> = emptyList(), val via: String? = null,
+    /** What the chat log keeps instead of Rex's message and [text]: a forgotten fact mustn't live on in there. */
+    val logged: Pair<String, String>? = null,
+)
 
 /**
  * Sends every message to Gemma, which either answers or picks one of XARVIS's tools
@@ -323,6 +326,19 @@ class XarvisAgent(
         }
     }
 
+    /** Remember, list, forget and correct, without a brain. */
+    private suspend fun memoryCommand(cmd: com.xarvis.ai.memory.MemoryCommands.Cmd): Reply = when (cmd) {
+        is com.xarvis.ai.memory.MemoryCommands.Cmd.Remember -> run(listOf(Step.Remember(toSecondPerson(cmd.fact))))
+        com.xarvis.ai.memory.MemoryCommands.Cmd.List ->
+            run(listOf(Step.ListMemories)).copy(logged = "What do you remember?" to "I listed what I remember.")
+        is com.xarvis.ai.memory.MemoryCommands.Cmd.Forget ->
+            run(listOf(Step.ForgetFact(cmd.words, cmd.number))).copy(logged = "(Rex asked me to forget something)" to "I answered about forgetting it.")
+        is com.xarvis.ai.memory.MemoryCommands.Cmd.Correct ->
+            run(listOf(Step.CorrectFact(cmd.words, cmd.number, toSecondPerson(cmd.fact)))).copy(logged = "(Rex corrected something I remember)" to "I answered about correcting it.")
+        com.xarvis.ai.memory.MemoryCommands.Cmd.ForgetAll ->
+            Reply("I haven't deleted anything, sir. To delete everything I remember, use ☰ → 🧠 Brain → What I remember → Forget everything: it asks you once more there.")
+    }
+
     /** Starts a fresh conversation, e.g. after memories change. */
     suspend fun refreshPrompt() {
         loadHistory()
@@ -340,6 +356,7 @@ class XarvisAgent(
             Emergency.detect(message, countryIso())?.let { run(listOf(it)) }
                 ?: RemindCommands.parse(message)?.let { run(listOf(it)) }
                 ?: HealthCommands.parse(message)?.let { run(listOf(it)) }
+                ?: com.xarvis.ai.memory.MemoryCommands.parse(message)?.let { memoryCommand(it) }
                 ?: LinkCommands.parse(message, link.pairingInProgress)?.let { run(listOf(it)) }
                 ?: GuardCommands.parse(message)?.let { run(listOf(Step.Guard(it))) }
                 ?: GuardCommands.remote(message)?.let { (action, text) ->
@@ -392,7 +409,7 @@ class XarvisAgent(
                     run(listOf(Step.RemoteScreen(named)))
                 } else null)
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
-        memory.logInteraction(message, response.text, chatId)
+        memory.logInteraction(response.logged?.first ?: message, response.logged?.second ?: response.text, chatId)
         return response
     }
 
@@ -1308,13 +1325,12 @@ class XarvisAgent(
 
     /**
      * Every saved memory, oldest first. Only if they'd crowd out the 4096-token context are the
-     * oldest left out ([MAX_FACT_CHARS] is roughly a fifth of it).
+     * ones that have nothing to do with his message left out, oldest first ([MAX_FACT_CHARS] is roughly a fifth of it).
      */
     private suspend fun facts(): List<String> {
         val newestFirst = memory.allFacts().sortedByDescending { it.timestamp }.map { it.content }
             .filterNot { PAIRING_CODE.matches(it.trim()) } // a code typed without "code" was once saved as a memory
-        var used = 0
-        return newestFirst.takeWhile { used += it.length + 3; used <= MAX_FACT_CHARS }.reversed()
+        return com.xarvis.ai.memory.FactBook.pick(newestFirst, currentMessage, MAX_FACT_CHARS).reversed()
     }
 
     private suspend fun systemPrompt(): String = buildPrompt(facts(), history, healthContextThisTurn)

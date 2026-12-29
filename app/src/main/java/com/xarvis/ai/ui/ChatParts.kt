@@ -202,7 +202,7 @@ fun SettingsMenu(
     onAssistantSettings: () -> Unit, onRecordVoice: () -> Unit,
     onLoadVoice: () -> Unit, ownVoices: () -> String?, ownVoiceOn: () -> Boolean, onOwnVoice: (Boolean) -> Unit,
     onPermissions: () -> Unit, onActivityLog: () -> Unit, onFolders: () -> Unit, onXarvisCode: () -> Unit, onGameMod: () -> Unit,
-    onHelp: () -> Unit, onBriefing: () -> Unit, onEyes: () -> Unit, onHands: () -> Unit, onRemote: () -> Unit = {}, onGuardRemote: () -> Unit = {}, onJobHunter: () -> Unit = {}, onRelay: () -> Unit = {}, onHelper: () -> Unit = {}, onTask: () -> Unit = {}, onAware: () -> Unit = {},
+    onHelp: () -> Unit, onBriefing: () -> Unit, onEyes: () -> Unit, onHands: () -> Unit, onRemote: () -> Unit = {}, onGuardRemote: () -> Unit = {}, onJobHunter: () -> Unit = {}, onRelay: () -> Unit = {}, onHelper: () -> Unit = {}, onTask: () -> Unit = {}, onMemory: () -> Unit = {}, onAware: () -> Unit = {},
     smartBrain: Boolean, smartDownload: ModelDownload, hasModel: Boolean, onSmartBrain: (Boolean) -> Unit,
     modelDownload: ModelDownload, onDownloadModel: () -> Unit,
     cloudEnabled: Boolean, hasCloudKey: () -> Boolean, onCloud: (Boolean) -> Unit, onSaveKey: (String) -> Unit, onClearKey: () -> Unit,
@@ -228,7 +228,7 @@ fun SettingsMenu(
             MenuHeader("✦", "What can I do?", "Everything XARVIS can do, in plain words.", onClick = onHelp)
             MenuHeader("🛠", "Tools", "Briefing, Eyes, Hands, Task mode, Job Hunter") { open = "tools" }
             MenuHeader("📱", "My devices", "Control, guard and reach your other phones; Situation") { open = "devices" }
-            MenuHeader("🧠", "Brain", "Fast or Smart, cloud brains and their keys") { open = "brain" }
+            MenuHeader("🧠", "Brain", "What I remember, Fast or Smart, cloud brains and their keys") { open = "brain" }
             MenuHeader("🎙", "Voice", "Say \"Xarvis\", voices, your own voice") { open = "voice" }
             MenuHeader("⚙", "Control", "XARVIS Code, Mod, folders, permissions, log") { open = "control" }
         }
@@ -261,6 +261,7 @@ fun SettingsMenu(
                 }
             }
             "brain" -> MenuPopup("🧠 Brain", onClose = { open = null }) {
+                Go("What I remember ›", "Every fact you told me: read it, correct it, or make me forget it.", onMemory)
                 // Fast/Smart only matter on a phone that runs Gemma itself (the S22, not the benco).
                 if (hasModel || smartBrain) {
                     BrainOption("Fast", "Gemma 4 E2B: quick answers.", selected = !smartBrain, enabled = enabled) { onSmartBrain(false) }

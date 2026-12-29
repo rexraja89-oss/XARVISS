@@ -20,6 +20,9 @@ object Claims {
     private val DOING = re("""$HEAD(?:turning|switching|opening|launching|setting|sending|calling|dialling|dialing|starting|playing|pausing|enabling|disabling|taking|muting)\b[^.!?…]{0,60}[.!?…]*$""")
     private val JUST_DONE = re("""^(?:(?:okay|ok|sure|yes|all)[, ]+)?(?:it's |that's )?done\b[,.! ]*(?:sir)?[.! ]*$""")
 
+    /** "I'll remember that" with nothing saved, "I've forgotten it" with nothing deleted. */
+    private val MEMORY = re("""\bi(?:'ll| will) (?:remember|keep that in mind|not forget)\b|\bi(?:'ve| have)(?: just| now)? (?:remembered|forgotten|memori[sz]ed)\b|\b(?:saved|added|stored) (?:that |it |this )?(?:to|in) (?:my |your )?memor""")
+
     private val QUESTION = re("""^(?:(?:hey |ok(?:ay)? )?(?:xarvis|jarvis)[, ]+)?(?:did|do|does|is|are|was|were|have|has|had|what|who|why|how|when|where|which|should|kya|kaise|kyun|kab)\b""")
     private val ORDER = re("""\b(?:turn|switch|open|launch|set|call|dial|send|text|message|play|pause|stop|start|cancel|lock|unlock|mute|enable|disable|take|wake|kholo|khol|karo|kar do|bhejo|lagao|jalao|bujhao|bajao|chalao|band|chalu)\b""")
 
@@ -29,7 +32,7 @@ object Claims {
         // A story, a letter or an explanation also has "I opened…": only a short answer to a request counts.
         if (r.isEmpty() || r.length > 300 || QUESTION.containsMatchIn(message.trim())) return false
         val start = r.split(Regex("""(?<=[.!?])\s+""")).take(3).joinToString(" ")
-        return I_DID.containsMatchIn(start) || I_DID_THING.containsMatchIn(start) || IS_NOW.containsMatchIn(start) ||
+        return I_DID.containsMatchIn(start) || MEMORY.containsMatchIn(start) || I_DID_THING.containsMatchIn(start) || IS_NOW.containsMatchIn(start) ||
             NOW_OPEN.containsMatchIn(start) || DOING.containsMatchIn(r) ||
             (JUST_DONE.matches(r) && ORDER.containsMatchIn(message))
     }

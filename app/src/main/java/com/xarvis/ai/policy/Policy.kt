@@ -73,7 +73,7 @@ object PolicyRules {
         is Step.Jobs, is Step.JobHunt -> Category.JOB_SEARCH
         is Step.JobSend -> Category.EMAIL_DRAFTING
         is Step.MakeFile, is Step.ShowFiles, is Step.ConvertFile, is Step.SearchPhone, is Step.RemoteGallery -> Category.FILES
-        is Step.Remember, Step.ListMemories -> Category.MEMORY
+        is Step.Remember, Step.ListMemories, is Step.ForgetFact, is Step.CorrectFact -> Category.MEMORY
         is Step.Wifi, is Step.Bluetooth, is Step.Flashlight, is Step.Alarm, is Step.Timer -> Category.DEVICE_SETTINGS
         else -> null
     }
@@ -98,6 +98,8 @@ object PolicyRules {
         is Step.TakePhoto -> if (step.selfie) "Open the front camera to take a selfie" else "Open the camera to take a photo"
         is Step.Remember -> "Remember: ${step.fact}"
         Step.ListMemories -> "List what I remember"
+        is Step.ForgetFact -> "Forget one memory"
+        is Step.CorrectFact -> "Correct one memory"
         is Step.Wifi -> "Turn Wi-Fi ${onOff(step.on)}"
         is Step.Bluetooth -> "Turn Bluetooth ${onOff(step.on)}"
         is Step.Flashlight -> "Turn the flashlight ${onOff(step.on)}"
@@ -122,7 +124,7 @@ object PolicyRules {
         is Step.SearchPhone -> "Your folders"
         is Step.RemoteGallery -> step.device
         is Step.TakePhoto -> "Camera"
-        is Step.Remember, Step.ListMemories -> "XARVIS memory"
+        is Step.Remember, Step.ListMemories, is Step.ForgetFact, is Step.CorrectFact -> "XARVIS memory"
         is Step.Wifi -> "Wi-Fi"
         is Step.Bluetooth -> "Bluetooth"
         is Step.Flashlight -> "Flashlight"

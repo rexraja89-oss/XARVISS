@@ -39,6 +39,9 @@ interface MemoryDao {
     @Query("DELETE FROM memories WHERE category = :category AND timestamp < :before")
     suspend fun deleteOlder(category: String, before: Long)
 
+    @Query("DELETE FROM memories WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("SELECT COUNT(*) FROM memories")
     suspend fun count(): Int
 
@@ -96,6 +99,23 @@ class MemorySystem(context: Context) {
     var factsClearedAt: Long
         get() = prefs.getLong("factsClearedAt", 0L)
         set(value) = prefs.edit().putLong("factsClearedAt", value).apply()
+
+    /** Marks of facts Rex had forgotten ([FactBook.mark] → when), so a linked phone can't bring them back. */
+    var forgottenMarks: Map<String, Long>
+        get() = runCatching {
+            val o = JSONObject(prefs.getString("forgottenMarks", null) ?: "{}")
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        }.getOrDefault(emptyMap())
+        set(value) = prefs.edit().putString("forgottenMarks", JSONObject(value).toString()).apply()
+
+    suspend fun deleteEntry(id: Long) = dao.deleteById(id)
+
+    /** Deletes the chat messages that taught XARVIS [fact], so an old chat doesn't bring it back; how many. */
+    suspend fun deleteTaught(fact: String): Int {
+        val told = dao.allByCategory(CATEGORY_INTERACTION).filter { e -> exchange(e)?.let { FactBook.taught(it.user, fact) } == true }
+        told.forEach { dao.deleteById(it.id) }
+        return told.size
+    }
 
     suspend fun rememberFact(fact: String, timestamp: Long = System.currentTimeMillis()) {
         dao.insert(MemoryEntry(category = CATEGORY_FACT, content = fact, timestamp = timestamp))

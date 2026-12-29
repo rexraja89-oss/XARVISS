@@ -38,8 +38,44 @@ class MemorySync(
     }
 
     /** Every remembered fact, oldest first. */
-    suspend fun facts(): List<String> = memory.allFacts().sortedBy { it.timestamp }.map { it.content }
-        .filterNot { Regex("""\d{6}""").matches(it.trim()) } // pairing codes once saved by mistake
+    suspend fun facts(): List<String> = entries().map { it.content }
+
+    /** The same with their dates; a fact's number for Rex is its place in this list, from 1. */
+    suspend fun entries(): List<MemoryEntry> = memory.allFacts().sortedWith(compareBy({ it.timestamp }, { it.id }))
+        .filterNot { Regex("""\d{6}""").matches(it.content.trim()) } // pairing codes once saved by mistake
+
+    /**
+     * Forgets one fact: here now, and on linked phones when they next compare memories (within about 5 minutes when both
+     * are online), because its mark travels with [snapshot]. True when it is really gone.
+     */
+    suspend fun forget(fact: String): Boolean {
+        merging.withLock {
+            memory.forgottenMarks = memory.forgottenMarks + (FactBook.mark(fact) to System.currentTimeMillis())
+            memory.allFacts().filter { FactBook.key(it.content) == FactBook.key(fact) }.forEach { memory.deleteEntry(it.id) }
+            memory.deleteTaught(fact)
+        }
+        onChanged()
+        return memory.allFacts().none { FactBook.key(it.content) == FactBook.key(fact) }
+    }
+
+    /** Replaces [old] by [new]; true when only the new one is left. */
+    suspend fun correct(old: String, new: String): Boolean {
+        if (FactBook.key(old) == FactBook.key(new)) return true
+        val gone = forget(old)
+        remember(new)
+        onChanged()
+        return gone && memory.hasFact(new)
+    }
+
+    private suspend fun applyForgotten(theirs: Map<String, Long>): Boolean {
+        if (theirs.isEmpty()) return false
+        val mine = memory.forgottenMarks
+        val all = FactBook.merge(mine, theirs)
+        if (all != mine) memory.forgottenMarks = all
+        val gone = memory.allFacts().filter { FactBook.forgotten(all, it.content, it.timestamp) }
+        gone.forEach { memory.deleteEntry(it.id); memory.deleteTaught(it.content) }
+        return gone.isNotEmpty()
+    }
 
     // Health record (kept local for now; not yet synced across devices).
     suspend fun addHealth(text: String) = memory.addHealth(text)
@@ -48,8 +84,9 @@ class MemorySync(
 
     suspend fun forgetEverything() {
         val now = System.currentTimeMillis()
-        memory.clear()
+        memory.clearFactsBefore(now + 1) // the facts only: chats and the health record have their own delete
         memory.factsClearedAt = now
+        onChanged()
         broadcast { link.pushClear(it, now) }
     }
 
@@ -72,6 +109,7 @@ class MemorySync(
         val facts = JSONArray()
         memory.allFacts().forEach { facts.put(JSONObject().put("c", it.content).put("ts", it.timestamp)) }
         return JSONObject().put("facts", facts).put("cleared", memory.factsClearedAt)
+            .put("forgotten", JSONObject(memory.forgottenMarks))
     }
 
     suspend fun receiveFact(content: String, timestamp: Long) {
@@ -86,6 +124,9 @@ class MemorySync(
 
     private suspend fun merge(snapshot: JSONObject): Boolean = merging.withLock {
         var changed = applyClear(snapshot.optLong("cleared", 0L))
+        // Older versions of XARVIS don't send this.
+        val forgotten = snapshot.optJSONObject("forgotten")
+        if (forgotten != null && applyForgotten(forgotten.keys().asSequence().associateWith { forgotten.optLong(it) })) changed = true
         val facts = snapshot.optJSONArray("facts") ?: JSONArray()
         for (i in 0 until facts.length()) {
             val f = facts.getJSONObject(i)
@@ -95,7 +136,7 @@ class MemorySync(
     }
 
     private suspend fun addIfNew(content: String, timestamp: Long): Boolean {
-        if (timestamp <= memory.factsClearedAt || memory.hasFact(content)) return false
+        if (timestamp <= memory.factsClearedAt || FactBook.forgotten(memory.forgottenMarks, content, timestamp) || memory.hasFact(content)) return false
         memory.rememberFact(content, timestamp)
         return true
     }

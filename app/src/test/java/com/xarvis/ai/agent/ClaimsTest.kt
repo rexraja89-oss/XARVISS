@@ -20,6 +20,8 @@ class ClaimsTest {
         yes("tell Sara I'm late", "The message has been sent.")
         yes("could you turn off bluetooth", "Done, sir.")
         yes("bluetooth band karo", "Bluetooth is off.")
+        yes("my car is white", "Got it, sir. I'll remember that.")
+        yes("forget my car", "I've forgotten that, sir.")
     }
 
     @Test fun `ordinary answers stay as they are`() {
@@ -31,6 +33,7 @@ class ClaimsTest {
         no("shorten this message", "I removed the last line. Here it is: See you at six.")
         no("give me a title", "I set a formal tone: Annual Safety Report.")
         no("keep your answers short from now on", "Done, sir.")
+        no("what is my car's colour?", "You told me it's white. I'll remember to check.")
         no("thank you", "You're welcome, sir.")
         no("write a story", "I opened the door. " + "The wind blew in from the sea. ".repeat(12))
     }

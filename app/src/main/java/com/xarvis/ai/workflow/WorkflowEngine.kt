@@ -106,6 +106,10 @@ sealed interface Step {
     data object ProjectNews : Step
     /** List everything XARVIS remembers. */
     data object ListMemories : Step
+    /** Forget one remembered fact, by Rex's words or its number in the list. */
+    data class ForgetFact(val words: String, val number: Int?) : Step
+    /** Replace one remembered fact by [fact]. */
+    data class CorrectFact(val words: String, val number: Int?, val fact: String) : Step
 
     // Health record: a persistent, growing medical history (Rex asked for ChatGPT-like health memory).
     /** Add [text] as a dated entry in Rex's health record. */
@@ -240,6 +244,22 @@ class WorkflowEngine(
         return result
     }
 
+    /** The one remembered fact Rex means, or a plain answer: none like that, or which of these. */
+    private suspend fun oneFact(words: String, number: Int?, again: String, then: suspend (String) -> StepResult): StepResult {
+        val facts = memorySync.facts()
+        if (number != null) {
+            val fact = facts.getOrNull(number - 1)
+                ?: return StepResult(false, "There's no number $number: I remember ${facts.size} things. Say \"what do you remember\" to see them.")
+            return then(fact)
+        }
+        val found = com.xarvis.ai.memory.FactBook.find(facts, words)
+        return when (found.size) {
+            0 -> StepResult(false, "I have nothing saved like \"$words\", so I changed nothing.")
+            1 -> then(facts[found[0]])
+            else -> StepResult(false, "Which one? I changed nothing yet:\n" + found.joinToString("\n") { "${it + 1}. ${facts[it]}" } + "\nSay \"$again ${found[0] + 1}\"" + if (again.startsWith("correct")) " to …" else ".")
+        }
+    }
+
     private suspend fun run(step: Step): StepResult = when (step) {
         is Step.Respond -> StepResult(true, step.text)
 
@@ -310,13 +330,22 @@ class WorkflowEngine(
                     "Tap a job to see it, and Apply (or Easy Apply) to apply; I can't press it for you yet.",
             ) }
         }
+        is Step.ForgetFact -> oneFact(step.words, step.number, "forget number") { old ->
+            if (memorySync.forget(old)) StepResult(true, "Forgotten: $old" + (if (link.pairedPeers().isEmpty()) "." else ". Your linked phone forgets it too the next time the two compare memories."))
+            else StepResult(false, "I couldn't delete that, so I still remember: $old")
+        }
+        is Step.CorrectFact -> oneFact(step.words, step.number, "correct memory") { old ->
+            if (memorySync.correct(old, step.fact)) StepResult(true, "Corrected. I now remember: ${step.fact} (before: $old)")
+            else StepResult(false, "I couldn't correct that. Please look in ☰ → 🧠 Brain → What I remember.")
+        }
         Step.ListMemories -> {
             val facts = memorySync.facts()
             if (facts.isEmpty()) StepResult(true, "I don't remember anything yet. Tell me something to keep, e.g. \"remember my car is white\".")
             else StepResult(
                 true,
                 "I remember ${facts.size} things you told me (shared with your linked phone):\n" +
-                    facts.joinToString("\n") { "• $it" } +
+                    facts.mapIndexed { i, f -> "${i + 1}. $f" }.joinToString("\n") +
+                    "\n\nTo change one: \"forget number 3\" or \"correct memory 3 to …\", or ☰ → 🧠 Brain → What I remember." +
                     "\n\nI also remember our conversations, even after XARVIS restarts: ask me about anything we talked about.",
             )
         }

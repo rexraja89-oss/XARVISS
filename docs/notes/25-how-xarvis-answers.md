@@ -36,3 +36,17 @@ Rex: "start with honest results". "Opening Calculator." was said as soon as Andr
   (`NUDGE`), and if there's still none Rex gets `NOT_DONE`; when tools did run, only the steps' own messages are shown.
   The torch (`agent/TorchCommand.kt`) and "open X" need no brain, and both come before `PhoneControl`, whose "open <two
   words>" means a video's title ("open ATLAS Bench" got "I couldn't find that video").
+
+## Memory Rex can see, correct and delete (29 Dec 2026)
+
+- Without a brain (`memory/MemoryCommands.kt`): "remember …", "what do you remember", "forget my car" / "forget number 3",
+  "correct memory 3 to …", "yaad rakho ki …", "… bhool jao". Several facts match → XARVIS asks which and changes nothing.
+  "forget everything" only points to the screen: ☰ → 🧠 Brain → What I remember (`MemoryActivity`: search, add, correct, forget, copy).
+- **Forgotten stays forgotten:** `MemorySync.forget` keeps a mark (hash + time, never the words; prefs memory/forgottenMarks). The mark
+  goes along in the memory snapshot (`forgotten`), which linked phones pull every 5 min; a phone that still has the fact deletes it and
+  can't bring it back. Told again later, it's newer than the mark and stays. Rules in `FactBook.kt`, tests in `FactBookTest`.
+- The chat message that taught the fact is deleted with it, and the list/forget/correct messages are logged without the fact
+  (`Reply.logged`). Other old chats that mention it stay: there's no way to delete a chat yet.
+- "Forget everything" used to be written to wipe chats and the health record too (nothing called it); now it's the facts only.
+- `Claims` also catches "I'll remember that" / "I've forgotten it" when nothing was saved or deleted.
+- More facts than fit in the prompt: the ones about Rex's question stay, not just the newest (`FactBook.pick`).
