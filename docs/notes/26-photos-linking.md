@@ -27,3 +27,6 @@
 - `ScanCheck.notes`: what to look at, from facts only: the passport number on the CV against the passport's own check digits, passport running out, more than one phone number; plus lines ML Kit was unsure of.
 - `DocumentReader` now reads scanned PDFs too, for questions about them (not in the folder search: slow).
 - Limits: Hindi/Arabic pages stay pictures; photos inside a typed page aren't copied; no bold/underline from the original.
+- **Tried on the G-Tab (1.0.538, 29 Dec 2026)**: a made-up 3-page scan in under 14 s, a real 9-page one (CV + papers) in under 30 s; every page sorted right, the old passport number in the CV found. A bullet's mark is sometimes not read, so that point comes out as plain text. Test file: `files/scan-test.pdf` in the bridge repo (`download files/scan-test.pdf`).
+- Only CamScanner opens Word files on the G-Tab, and it processes them its own way: never open real papers in it for a test.
+- ML Kit made the update 11.8 MB this once; later patches are small again.
