@@ -117,6 +117,22 @@ jobs:
         gh release create "v$v" "XARVIS-v$v.apk" "XARVIS-benco-v$v.apk" "XARVIS-Hands-v$v.apk" "XARVIS-Eyes-v$v.apk" "XARVIS-Helper-v$v.apk" "XARVIS-Remote-v$v.apk" "XARVIS-Updater-v$v.apk" "XARVIS-Ears-v$v.apk" XARVIS.apk XARVIS-benco.apk XARVIS-Hands.apk XARVIS-Eyes.apk XARVIS-Helper.apk XARVIS-Remote.apk XARVIS-Updater.apk XARVIS-Ears.apk --repo "${{ github.repository }}" \
           --target "${{ github.sha }}" --title "XARVIS v$v" --latest \
           --notes "S22: XARVIS.apk. Benco: XARVIS-benco.apk (no permission to place calls; the benco rejects it). XARVIS-Hands.apk is the tiny Accessibility app; XARVIS-Eyes.apk is the camera app; XARVIS-Helper.apk is for a family phone that asks for help; XARVIS-Remote.apk is the separate remote-control app for your own phones; XARVIS-Updater.apk updates XARVIS with small patches (patches.json and the .patch files appear here a few minutes after the release); XARVIS-Ears.apk is the small microphone app that hears \"Xarvis\" on a phone whose XARVIS can't (install it from XARVIS Updater). Always newest: https://github.com/${{ github.repository }}/releases/latest/download/XARVIS.apk , .../XARVIS-benco.apk, .../XARVIS-Hands.apk, .../XARVIS-Eyes.apk, .../XARVIS-Helper.apk, .../XARVIS-Remote.apk and .../XARVIS-Updater.apk"
+    # The same app files on the public download page (Dec 2026: the code goes private, the phones still need to
+    # download without a key). Files only, no code. Needs the secret DOWNLOADS_TOKEN, which only Rex adds; without it
+    # this is skipped and the release above is unaffected.
+    - name: Publish the app files on the download page
+      if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+      env:
+        GH_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+      run: |
+        if [ -z "$GH_TOKEN" ]; then
+          echo "::notice title=Download page::No DOWNLOADS_TOKEN yet, so the app files are only in this project's release."
+          exit 0
+        fi
+        cd out
+        gh release create "v1.0.${{ github.run_number }}" XARVIS.apk XARVIS-benco.apk XARVIS-Hands.apk XARVIS-Eyes.apk XARVIS-Helper.apk XARVIS-Remote.apk XARVIS-Updater.apk XARVIS-Ears.apk \
+          --repo "${{ github.repository_owner }}/xarvis-downloads" --title "v1.0.${{ github.run_number }}" --latest --notes "App files." \
+          || echo "::error title=Download page::The app files did not reach xarvis-downloads (is DOWNLOADS_TOKEN still valid?)."
     # A build started with the workflow's own token (Codex's merge in codex-merge.yml starts it by name) starts no
     # workflow_run when it ends, so patches.yml never ran for v1.0.493 and the phones got no small patch (20 Dec 2026).
     # Then this starts it by name. Builds pushed or started by a person still start it the normal way (no double run).

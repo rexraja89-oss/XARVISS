@@ -70,7 +70,7 @@ object WebLookup {
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         // Wikipedia asks API users to say who they are.
-        c.setRequestProperty("User-Agent", "XARVIS/1.0 (personal phone assistant; github.com/rexraja89-oss/XARVISS)")
+        c.setRequestProperty("User-Agent", "XARVIS/1.0 (personal phone assistant)")
         return try {
             if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
             c.inputStream.bufferedReader().use { it.readText() }

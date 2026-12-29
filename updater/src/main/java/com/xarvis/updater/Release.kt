@@ -44,6 +44,13 @@ data class Release(val version: String, val files: Map<String, FileInfo>, val pa
         fun tagFromRedirect(location: String?): String? =
             location?.substringAfter("/releases/tag/", "")?.substringBefore('?')?.takeIf { it.isNotBlank() }
 
+        /** Of (place, tag) pairs, the one with the newest version; the first of equals; null if there are none. */
+        fun newestPlace(found: List<Pair<String, String>>): Pair<String, String>? {
+            var best: Pair<String, String>? = null
+            for (x in found) if (best == null || isNewer(x.second.removePrefix("v"), best.second.removePrefix("v"))) best = x
+            return best
+        }
+
         /** "1.0.263" is newer than "1.0.261"; tags that aren't plain versions never are. */
         fun isNewer(candidate: String, current: String): Boolean {
             val a = candidate.split('.').map { it.toIntOrNull() ?: return false }

@@ -123,9 +123,10 @@ class HelperLinkActivity : Activity() {
         }
         val wait = Toast.makeText(this, "Getting XARVIS Helper to send…", Toast.LENGTH_LONG).also { it.show() }
         scope.launch {
+            val link = withContext(Dispatchers.IO) { com.xarvis.ai.update.Updates.helperApk() }
             val apk = runCatching {
                 withContext(Dispatchers.IO) {
-                    val bytes = java.net.URL(HELPER_APK).openStream().use { it.readBytes() }
+                    val bytes = java.net.URL(link).openStream().use { it.readBytes() }
                     com.xarvis.ai.files.FileStore(this@HelperLinkActivity)
                         .saveBytes("XARVIS-Helper.apk", "application/vnd.android.package-archive", bytes)
                 }
@@ -133,7 +134,7 @@ class HelperLinkActivity : Activity() {
             wait.cancel()
             if (apk == null) {
                 // No internet for the download: fall back to the link.
-                share(INSTALL_STEPS + "\n\nDownload: $HELPER_APK", null) { sendInvite(code) }
+                share(INSTALL_STEPS + "\n\nDownload: $link", null) { sendInvite(code) }
                 return@launch
             }
             share(INSTALL_STEPS, android.net.Uri.parse(apk.uri)) { sendInvite(code) }
@@ -204,8 +205,6 @@ class HelperLinkActivity : Activity() {
     }
 
     companion object {
-        const val HELPER_APK = "https://github.com/rexraja89-oss/XARVISS/releases/latest/download/XARVIS-Helper.apk"
-
         /** Every tap, in Hindi (Roman letters, as Rex writes) and English, including Android's two warning screens. */
         private const val INSTALL_STEPS = "XARVIS Helper — mera app, taaki main aapke phone mein madad kar sakoon ❤\n\n" +
             "1. Is file par tap karein.\n" +

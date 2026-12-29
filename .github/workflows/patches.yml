@@ -34,5 +34,8 @@ jobs:
     - name: Make and attach the patches
       env:
         GH_TOKEN: ${{ github.token }}
+        # Also puts them on the public download page (see build.yml); skipped without the secret.
+        DOWNLOADS_TOKEN: ${{ secrets.DOWNLOADS_TOKEN }}
+        DOWNLOADS_REPO: ${{ github.repository_owner }}/xarvis-downloads
         TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || format('v1.0.{0}', github.event.workflow_run.run_number) }}
       run: python .github/scripts/make_patches.py release --repo "${{ github.repository }}" --tag "$TAG"

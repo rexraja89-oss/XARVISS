@@ -17,20 +17,43 @@ import java.net.URL
  */
 object Updates {
 
-    private const val LATEST = "https://api.github.com/repos/rexraja89-oss/XARVISS/releases/latest"
-    private const val DOWNLOAD = "https://github.com/rexraja89-oss/XARVISS/releases/latest/download/"
+    /**
+     * Where the app files are: the code's own project as long as it is public, then the public download page (Dec 2026:
+     * the code goes private). The first of equals: its small updates are complete while both exist.
+     */
+    private val PLACES = listOf("rexraja89-oss/XARVISS", "rexraja89-oss/xarvis-downloads")
+    @Volatile private var place = PLACES[0]
+    private val DOWNLOAD: String get() = "https://github.com/$place/releases/latest/download/"
+
+    /** The family phone's helper app, from the place that has the newest release now; blocking. */
+    fun helperApk(): String {
+        latestTag()
+        return DOWNLOAD + "XARVIS-Helper.apk"
+    }
 
     /** This phone's APK: the benco has its own build. */
     val apkUrl: String get() = DOWNLOAD + if (BuildConfig.FLAVOR == "benco") "XARVIS-benco.apk" else "XARVIS.apk"
 
     /** The newest version on GitHub ("1.0.46") if it's newer than this one; null if not, or offline. */
     suspend fun newerVersion(): String? = withContext(Dispatchers.IO) {
-        val tag = runCatching { tagFromApi() }.getOrNull() ?: runCatching { tagFromWebsite() }.getOrNull()
-        tag?.removePrefix("v")?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) }
+        latestTag()?.removePrefix("v")?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) }
     }
 
-    private fun tagFromApi(): String {
-        val c = URL(LATEST).openConnection() as HttpURLConnection
+    /** The newest release's tag in any of [PLACES]; later downloads come from the place that has it. Null offline. */
+    private fun latestTag(): String? {
+        var best: String? = null
+        for (p in PLACES) {
+            val tag = runCatching { tagFromApi(p) }.getOrNull() ?: runCatching { tagFromWebsite(p) }.getOrNull() ?: continue
+            if (best == null || isNewer(tag.removePrefix("v"), best.removePrefix("v"))) {
+                best = tag
+                place = p
+            }
+        }
+        return best
+    }
+
+    private fun tagFromApi(place: String): String {
+        val c = URL("https://api.github.com/repos/$place/releases/latest").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -46,8 +69,8 @@ object Updates {
      * (plus the Hands/Eyes apps) share Rex's Wi-Fi — once over, it refuses silently and the UPDATE button
      * never appeared. The website isn't limited that way: /releases/latest redirects to /releases/tag/vX.
      */
-    private fun tagFromWebsite(): String? {
-        val c = URL(WEB_LATEST).openConnection() as HttpURLConnection
+    private fun tagFromWebsite(place: String): String? {
+        val c = URL("https://github.com/$place/releases/latest").openConnection() as HttpURLConnection
         c.instanceFollowRedirects = false
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
@@ -62,8 +85,6 @@ object Updates {
     /** ".../releases/tag/v1.0.189" → "v1.0.189". */
     fun tagFromRedirect(location: String?): String? =
         location?.substringAfter("/releases/tag/", "")?.substringBefore('?')?.takeIf { it.isNotBlank() }
-
-    private const val WEB_LATEST = "https://github.com/rexraja89-oss/XARVISS/releases/latest"
 
     /** "1.0.46" is newer than "1.0.45"; tags that aren't plain versions ("test-perms") never are. */
     fun isNewer(candidate: String, current: String): Boolean {
@@ -83,7 +104,7 @@ object Updates {
      * (12 Nov 2026), so UPDATE opens the Updater when it's installed and offers it once when it isn't.
      */
     const val UPDATER_PACKAGE = "com.xarvis.updater"
-    private const val UPDATER_APK = DOWNLOAD + "XARVIS-Updater.apk"
+    private val UPDATER_APK: String get() = DOWNLOAD + "XARVIS-Updater.apk"
 
     fun updaterInstalled(context: Context): Boolean =
         runCatching { context.packageManager.getPackageInfo(UPDATER_PACKAGE, 0); true }.getOrDefault(false)

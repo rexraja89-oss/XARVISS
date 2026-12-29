@@ -124,4 +124,11 @@ class ReleaseTest {
         assertEquals("v1.0.263", Release.tagFromRedirect("https://github.com/rexraja89-oss/XARVISS/releases/tag/v1.0.263"))
         assertNull(Release.tagFromRedirect(null))
     }
+
+    @Test fun newestOfTwoPlacesAndTheFirstOfEquals() {
+        assertEquals("a" to "v1.0.541", Release.newestPlace(listOf("a" to "v1.0.541", "b" to "v1.0.541")))
+        assertEquals("b" to "v1.0.542", Release.newestPlace(listOf("a" to "v1.0.541", "b" to "v1.0.542")))
+        assertEquals("b" to "v1.0.541", Release.newestPlace(listOf("b" to "v1.0.541"))) // the first one went private
+        assertEquals(null, Release.newestPlace(emptyList()))
+    }
 }

@@ -12,12 +12,29 @@ import java.net.URL
  * Kept dependency-free (no org.json / coroutines): a plain HTTP GET parsed with a regex.
  */
 object Updates {
-    private const val LATEST = "https://api.github.com/repos/rexraja89-oss/XARVISS/releases/latest"
-    const val APK_URL = "https://github.com/rexraja89-oss/XARVISS/releases/latest/download/XARVIS-Eyes.apk"
+    /**
+     * Where the app files are: the code's own project as long as it is public, then the public download page (Dec 2026:
+     * the code goes private). The first of equals: its small updates are complete while both exist.
+     */
+    private val PLACES = listOf("rexraja89-oss/XARVISS", "rexraja89-oss/xarvis-downloads")
+    @Volatile private var place = PLACES[0]
+    val APK_URL: String get() = "https://github.com/$place/releases/latest/download/XARVIS-Eyes.apk"
 
-    /** The newest Eyes version on GitHub ("1.0.134") if it's newer than [current]; else null/offline. */
-    fun newerVersion(current: String): String? = runCatching {
-        val c = URL(LATEST).openConnection() as HttpURLConnection
+    /** The newest release's tag in any of [PLACES]; later downloads come from the place that has it. */
+    private fun latestTag(): String? {
+        var best: String? = null
+        for (p in PLACES) {
+            val tag = runCatching { tagAt(p) }.getOrNull() ?: continue
+            if (best == null || isNewer(tag.removePrefix("v"), best.removePrefix("v"))) {
+                best = tag
+                place = p
+            }
+        }
+        return best
+    }
+
+    private fun tagAt(place: String): String? {
+        val c = URL("https://api.github.com/repos/$place/releases/latest").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -27,7 +44,12 @@ object Updates {
         } finally {
             c.disconnect()
         }
-        val tag = Regex(""""tag_name"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: return@runCatching null
+        return Regex(""""tag_name"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1)
+    }
+
+    /** The newest Eyes version on GitHub ("1.0.134") if it's newer than [current]; else null/offline. */
+    fun newerVersion(current: String): String? = runCatching {
+        val tag = latestTag() ?: return@runCatching null
         tag.removePrefix("v").takeIf { isNewer(it, current) }
     }.getOrNull()
 

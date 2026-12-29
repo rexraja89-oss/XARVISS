@@ -115,15 +115,16 @@ def source_fingerprint(apk: bytes):
         return None
 
 
-def gh(*args: str, out_path: str = None) -> str:
-    """Runs `gh` (4 tries). With [out_path] its output (a file's bytes) goes there instead of being returned."""
+def gh(*args: str, out_path: str = None, token: str = None) -> str:
+    """Runs `gh` (4 tries), signed in with [token] if given. With [out_path] its output (a file's bytes) goes there instead of being returned."""
+    env = {**os.environ, "GH_TOKEN": token} if token else None
     for attempt in range(4):
         if out_path:
             with open(out_path, "wb") as f:
-                r = subprocess.run(["gh", *args], stdout=f, stderr=subprocess.PIPE)
+                r = subprocess.run(["gh", *args], stdout=f, stderr=subprocess.PIPE, env=env)
             err = r.stderr.decode(errors="replace")
         else:
-            r = subprocess.run(["gh", *args], capture_output=True, text=True)
+            r = subprocess.run(["gh", *args], capture_output=True, text=True, env=env)
             err = r.stderr
         if r.returncode == 0:
             return "" if out_path else r.stdout
@@ -240,9 +241,14 @@ def release_cmd(repo: str, tag: str, dry_run: bool = False, back: int = 0) -> No
         print(json.dumps(manifest, indent=1))
         return
     # The patches first, the list last: the Updater only offers a patch that is already there.
-    if uploads:
-        gh("release", "upload", tag, *uploads, "--repo", repo, "--clobber")
-    gh("release", "upload", tag, path, "--repo", repo, "--clobber")
+    # This project's own release first, then the public download page.
+    places = [(repo, None)]
+    if os.environ.get("DOWNLOADS_TOKEN") and os.environ.get("DOWNLOADS_REPO"):
+        places.append((os.environ["DOWNLOADS_REPO"], os.environ["DOWNLOADS_TOKEN"]))
+    for place, token in places:
+        if uploads:
+            gh("release", "upload", tag, *uploads, "--repo", place, "--clobber", token=token)
+        gh("release", "upload", tag, path, "--repo", place, "--clobber", token=token)
     print(f"patches.json: {len(manifest['patches'])} patches, {len(manifest['files'])} files")
 
 

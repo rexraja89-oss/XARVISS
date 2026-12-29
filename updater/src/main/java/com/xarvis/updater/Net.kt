@@ -8,19 +8,40 @@ import java.net.URL
 
 /** GitHub downloads: plain HTTPS, no sign-in, no API (its 60-an-hour limit stopped XARVIS's update check once). */
 object Net {
-    private const val REPO = "https://github.com/rexraja89-oss/XARVISS"
+    /**
+     * Where the app files are: the code's own project as long as it is public, then the public download page (Dec 2026:
+     * the code goes private). The first of equals: its small updates are complete while both exist.
+     */
+    private val PLACES = listOf("https://github.com/rexraja89-oss/XARVISS", "https://github.com/rexraja89-oss/xarvis-downloads")
+    @Volatile private var place = PLACES[0]
 
     class NotFound(message: String) : IOException(message)
 
-    fun assetUrl(tag: String, name: String) = "$REPO/releases/download/$tag/$name"
+    fun assetUrl(tag: String, name: String) = "$place/releases/download/$tag/$name"
 
-    /** The newest release's tag ("v1.0.263"): /releases/latest redirects to /releases/tag/<tag>. */
+    /** The newest release's tag ("v1.0.263") in any of [PLACES]; later downloads come from the place that has it. */
     fun latestTag(): String {
-        val c = open("$REPO/releases/latest")
+        var failure: IOException? = null
+        val found = PLACES.mapNotNull { p ->
+            try {
+                tagAt(p)?.let { p to it }
+            } catch (e: IOException) {
+                failure = e
+                null
+            }
+        }
+        val best = Release.newestPlace(found) ?: throw (failure ?: IOException("GitHub didn't say which release is newest"))
+        place = best.first
+        return best.second
+    }
+
+    /** /releases/latest redirects to /releases/tag/<tag>; a private or missing project has no such page. */
+    private fun tagAt(p: String): String? {
+        val c = open("$p/releases/latest")
         c.instanceFollowRedirects = false
         return try {
             c.responseCode
-            Release.tagFromRedirect(c.getHeaderField("Location")) ?: throw IOException("GitHub didn't say which release is newest")
+            Release.tagFromRedirect(c.getHeaderField("Location"))
         } finally {
             c.disconnect()
         }

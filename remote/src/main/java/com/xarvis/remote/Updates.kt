@@ -12,15 +12,29 @@ import java.net.URL
  * Kept dependency-free (no org.json / coroutines): a plain HTTP GET parsed with a regex.
  */
 object Updates {
-    private const val LATEST = "https://api.github.com/repos/rexraja89-oss/XARVISS/releases/latest"
-    const val APK_URL = "https://github.com/rexraja89-oss/XARVISS/releases/latest/download/XARVIS-Remote.apk"
-
     /**
-     * The newest XARVIS Remote version on GitHub ("1.0.134") if it's newer than [current] and something in it changed
-     * ([ownSrc] = this build's source fingerprint vs the one in that release's patches.json); else null/offline.
+     * Where the app files are: the code's own project as long as it is public, then the public download page (Dec 2026:
+     * the code goes private). The first of equals: its small updates are complete while both exist.
      */
-    fun newerVersion(current: String, ownSrc: String? = null): String? = runCatching {
-        val c = URL(LATEST).openConnection() as HttpURLConnection
+    private val PLACES = listOf("rexraja89-oss/XARVISS", "rexraja89-oss/xarvis-downloads")
+    @Volatile private var place = PLACES[0]
+    val APK_URL: String get() = "https://github.com/$place/releases/latest/download/XARVIS-Remote.apk"
+
+    /** The newest release's tag in any of [PLACES]; later downloads come from the place that has it. */
+    private fun latestTag(): String? {
+        var best: String? = null
+        for (p in PLACES) {
+            val tag = runCatching { tagAt(p) }.getOrNull() ?: continue
+            if (best == null || isNewer(tag.removePrefix("v"), best.removePrefix("v"))) {
+                best = tag
+                place = p
+            }
+        }
+        return best
+    }
+
+    private fun tagAt(place: String): String? {
+        val c = URL("https://api.github.com/repos/$place/releases/latest").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         c.setRequestProperty("Accept", "application/vnd.github+json")
@@ -30,14 +44,22 @@ object Updates {
         } finally {
             c.disconnect()
         }
-        val tag = Regex(""""tag_name"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1) ?: return@runCatching null
+        return Regex(""""tag_name"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1)
+    }
+
+    /**
+     * The newest XARVIS Remote version on GitHub ("1.0.134") if it's newer than [current] and something in it changed
+     * ([ownSrc] = this build's source fingerprint vs the one in that release's patches.json); else null/offline.
+     */
+    fun newerVersion(current: String, ownSrc: String? = null): String? = runCatching {
+        val tag = latestTag() ?: return@runCatching null
         val newer = tag.removePrefix("v").takeIf { isNewer(it, current) } ?: return@runCatching null
         if (!ownSrc.isNullOrBlank() && releasedSrc(tag) == ownSrc) null else newer
     }.getOrNull()
 
     /** XARVIS-Remote.apk's source fingerprint in [tag]'s patches.json (made ~10 min after a release), or null. */
     private fun releasedSrc(tag: String): String? = runCatching {
-        val c = URL("https://github.com/rexraja89-oss/XARVISS/releases/download/$tag/patches.json").openConnection() as HttpURLConnection
+        val c = URL("https://github.com/$place/releases/download/$tag/patches.json").openConnection() as HttpURLConnection
         c.connectTimeout = 8_000
         c.readTimeout = 10_000
         c.setRequestProperty("User-Agent", "XARVIS-Remote")
