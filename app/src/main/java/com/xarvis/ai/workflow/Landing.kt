@@ -42,6 +42,24 @@ object Landing {
         }
     }
 
+    /**
+     * Does [steps] one after the other and stops at the first that failed. After an app that nobody saw opening
+     * ([opens]) nothing more is done either: the next step could land in the wrong app.
+     */
+    suspend fun <S> inOrder(steps: List<S>, opens: (S) -> Boolean, act: suspend (S) -> StepResult): List<StepResult> {
+        val results = mutableListOf<StepResult>()
+        for ((i, step) in steps.withIndex()) {
+            val result = act(step)
+            results += result
+            if (!result.success) break
+            if (result.unseen && opens(step) && i < steps.lastIndex) {
+                results += StepResult(false, "So I didn't do the rest.")
+                break
+            }
+        }
+        return results
+    }
+
     /** What to tell Rex after trying to open [label]; [there] is the sentence for when it really is in front. */
     fun report(label: String, landed: Landed, canSee: Boolean, there: String = "$label is open."): StepResult = when (landed.arrival) {
         Arrival.THERE -> StepResult(true, there)

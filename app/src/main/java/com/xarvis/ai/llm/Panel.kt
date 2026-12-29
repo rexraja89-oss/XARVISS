@@ -132,6 +132,11 @@ object Panel {
     private val COLON = Regex("""(?is)^(?:ai )?council\s*[:,]\s*(.{4,1500})$""")
     private val SAYS = Regex("""(?is)^what (?:does|would) (?:the |my |your )?(?:ai )?council (?:say|think) (?:about |on |of )?(.{4,1500})$""")
 
+    private val EMPTY = Regex("""(?i)^(?:(?:hey |ok(?:ay)? )?(?:xarvis|jarvis)[, ]+)?(?:please )?(?:ask |consult )?(?:the |my |your )?(?:ai )?council[\s:.!?]*$""")
+
+    /** "Ask the council" without a question. */
+    fun nothingAsked(message: String): Boolean = EMPTY.matches(message.trim())
+
     /** The question in "ask the council …", or null. */
     fun question(message: String): String? = message.trim().let { m ->
         (COMMAND.matchEntire(m) ?: COLON.matchEntire(m) ?: SAYS.matchEntire(m))?.groupValues?.get(1)?.trim()

@@ -79,4 +79,9 @@ class PanelTest {
         assertNull(Panel.question("what is a council"))
         assertNull(Panel.question("the council tax is high"))
     }
+
+    @Test fun aCouncilWithoutAQuestion() {
+        for (m in listOf("ask the council", "Council", "council:", "consult my council.")) assertTrue(m, Panel.nothingAsked(m))
+        for (m in listOf("ask the council why is the sky blue", "city council", "what is a council")) assertFalse(m, Panel.nothingAsked(m))
+    }
 }

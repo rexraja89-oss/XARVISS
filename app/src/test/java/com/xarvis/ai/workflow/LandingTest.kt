@@ -88,4 +88,29 @@ class LandingTest {
         assertEquals(Arrival.ELSEWHERE, Landing.alarm(six, six + 3_600_000L))
         assertEquals(Arrival.UNSEEN, Landing.alarm(six, six - 3_600_000L))
     }
+
+    /** "Open Calculator, then press play": what really ran when Calculator was asked for and [first] is what came of it. */
+    private fun ran(first: StepResult): Pair<List<String>, List<StepResult>> = runBlocking {
+        val done = mutableListOf<String>()
+        val r = Landing.inOrder(listOf("open Calculator", "press play", "say done"), { it.startsWith("open") }) {
+            done += it
+            if (it.startsWith("open")) first else StepResult(true, it)
+        }
+        done to r
+    }
+
+    @Test fun theNextStepNeverRunsAfterAnUnseenOrWrongApp() {
+        assertEquals(3, ran(open(xarvis, calculator)).first.size) // seen: all three run
+        // An unreadable screen, no Hands, the wrong app, nothing came up: only the opening was tried.
+        for (r in listOf(open(null), open(null, canSee = false), open(xarvis, Front("Chrome", "com.android.chrome")), open(xarvis))) {
+            assertEquals(listOf("open Calculator"), ran(r).first)
+            assertFalse(ran(r).second.last().success)
+        }
+        assertEquals("So I didn't do the rest.", ran(open(null)).second.last().message)
+    }
+
+    @Test fun anUnseenLastStepIsLeftAsItIs() = runBlocking {
+        val r = Landing.inOrder(listOf("open Calculator"), { true }) { open(null) }
+        assertEquals(1, r.size); assertTrue(r[0].unseen)
+    }
 }

@@ -489,7 +489,8 @@ class XarvisAgent(
         engine.progress = onPartial
         val began = android.os.SystemClock.elapsedRealtime()
         // Answers that need no brain and no other phone; the time for Rex's own OK isn't XARVIS's.
-        suspend fun quick(work: suspend () -> Reply): Reply = work().also { Speed.add(android.os.SystemClock.elapsedRealtime() - began) }
+        suspend fun quick(job: Boolean = false, work: suspend () -> Reply): Reply =
+            work().also { Speed.add(android.os.SystemClock.elapsedRealtime() - began, job) }
         val afterLesson = lessons.listening
         lessons.listening = false
         val answerable = lessons.current()?.question?.isNotBlank() == true && !com.xarvis.ai.task.TaskManager.waitingForAnswer()
@@ -536,11 +537,14 @@ class XarvisAgent(
                 ?: com.xarvis.ai.form.FormCommands.parse(message)?.let { formCommand(it, message) }
                 // No brain needed, so these also work without internet. Before PhoneControl, which takes any
                 // "open <two words>" for a video's title ("open ATLAS Bench").
-                ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
-                ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
+                ?: TorchCommand.parse(message)?.let { quick(job = true) { run(listOf(Step.Flashlight(it))) } }
+                ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { quick(job = true) { run(listOf(Step.LaunchApp(it))) } }
                 ?: com.xarvis.ai.policy.DayReport.parse(message)?.let { quick { dayReport(it) } }
+                ?: Reply("What should the council answer, sir? Say \"ask the council …\" with your question.").takeIf { com.xarvis.ai.llm.Panel.nothingAsked(message) }
                 ?: com.xarvis.ai.llm.Panel.question(message)?.let { askCouncil(it, onPartial) }
-                ?: EverydayCommands.parse(message)?.let { quick { run(listOf(it)) } }
+                ?: EverydayCommands.parse(message)?.let {
+                    quick(job = it !is Step.Respond && it != Step.Battery && it != Step.Storage && it != Step.BluetoothStatus) { run(listOf(it)) }
+                }
                 ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
                 ?: EverydayCommands.numberOf(message)?.takeIf { known(it) }?.let { run(listOf(Step.FindContact(it))) }
                 ?: PhoneControl.parse(message)?.let { phoneControl(it) }
