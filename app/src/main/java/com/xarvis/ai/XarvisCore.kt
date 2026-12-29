@@ -655,7 +655,15 @@ class XarvisCore(context: Context) {
         stopPressed = false
         replyJob = scope.launch {
             val reply = try {
+                val pages = agent.wantsWord(text, document ?: photo)
+                if (pages != null) {
+                    if (document != null) updateMessage(question.id) { it.copy(attachment = DocumentReader.displayName(appContext, document)) }
+                    if (photo != null) runCatching { PhotoPrep.prepare(appContext, photo) }.getOrNull()?.let { f -> updateMessage(question.id) { it.copy(imagePath = f.path) } }
+                    onPartial("Reading the pages on this phone…")
+                }
+                val word = pages?.let { agent.scanToWord(it, text, onPartial) }
                 when {
+                    word != null -> word
                     photo != null -> {
                         val file = PhotoPrep.prepare(appContext, photo)
                         updateMessage(question.id) { it.copy(imagePath = file.path) }

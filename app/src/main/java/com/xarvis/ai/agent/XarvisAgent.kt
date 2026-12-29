@@ -415,6 +415,45 @@ class XarvisAgent(
         return response
     }
 
+    /** The last file or photo Rex attached, for "change it to Word" in a later message. */
+    private var lastAttachment: android.net.Uri? = null
+
+    /** Is this message for [scanToWord]? With a file attached, or later about the file sent before. */
+    fun wantsWord(message: String, attachment: android.net.Uri?): android.net.Uri? {
+        if (attachment != null) {
+            lastAttachment = attachment
+            return attachment.takeIf { com.xarvis.ai.files.ScanCheck.wantsWord(message) }
+        }
+        return lastAttachment?.takeIf { com.xarvis.ai.files.ScanCheck.wantsWordAgain(message) }
+    }
+
+    /**
+     * A PDF, scan or photo of a page into a Word file, on this phone alone (no brain, no internet). Null for
+     * files that aren't pages (Excel, text...): those go the ordinary way.
+     */
+    suspend fun scanToWord(uri: android.net.Uri, message: String, onPartial: (String) -> Unit): Reply? {
+        val name = com.xarvis.ai.files.DocumentReader.displayName(appContext, uri)
+        val mime = appContext.contentResolver.getType(uri).orEmpty()
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val isPdf = ext == "pdf" || mime == "application/pdf"
+        if (!isPdf && !mime.startsWith("image/")) return null
+        // A PDF with real Hindi, Arabic... text: the page reader knows only Latin letters, its own text is better.
+        if (isPdf) {
+            val own = runCatching { com.xarvis.ai.files.DocumentReader.read(appContext, uri, scans = false).text }.getOrDefault("")
+            if (com.xarvis.ai.files.ScanToWord.otherScript(own)) return null
+        }
+        com.xarvis.ai.files.ScanToWord.prepare(appContext)
+        val r = com.xarvis.ai.files.ScanToWord.convert(appContext, uri, com.xarvis.ai.files.ScanCheck.wantsAllTyped(message)) {
+            onPartial("Reading $it on this phone…")
+        }
+        val base = name.substringBeforeLast('.').ifBlank { "Scan" }
+        val file = com.xarvis.ai.files.FileStore(appContext).saveBytes("$base.docx", com.xarvis.ai.files.ScanToWord.DOCX, r.docx)
+        lastDocument = Document(name, r.text)
+        val text = com.xarvis.ai.files.ScanToWord.report(r)
+        memory.logInteraction("[file $name] $message", text, chatId)
+        return Reply(text, listOf(file))
+    }
+
     /**
      * A photo with Rex's question ([message] may be empty: "describe it"). Gemma sees the photo on
      * this phone; its reply can use tools as usual, e.g. a web search about what's in the photo.

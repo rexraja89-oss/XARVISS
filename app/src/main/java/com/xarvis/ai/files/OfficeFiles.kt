@@ -102,6 +102,99 @@ object OfficeFiles {
         )
     }
 
+    // ---- A scanned file, page by page ---------------------------------------------------------
+
+    /** A page of the scan: typed again, or kept as a picture. */
+    sealed interface ScanPage {
+        data class Typed(val parts: List<PagePart>) : ScanPage
+        class Picture(val jpeg: ByteArray, val width: Int, val height: Int) : ScanPage
+    }
+
+    /** A Word file with one page for each page of a scan. */
+    fun scanDocx(pages: List<ScanPage>): ByteArray {
+        val body = StringBuilder()
+        val media = mutableListOf<Pair<String, ByteArray>>()
+        val links = StringBuilder()
+        pages.forEachIndexed { i, page ->
+            val brk = if (i > 0) "<w:pageBreakBefore/>" else ""
+            when (page) {
+                is ScanPage.Picture -> {
+                    val n = media.size + 1
+                    media += "word/media/page$n.jpg" to page.jpeg
+                    links.append("""<Relationship Id="rIdP$n" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/page$n.jpg"/>""")
+                    val scale = minOf(TEXT_W.toDouble() / page.width, (TEXT_H - 400).toDouble() / page.height)
+                    val w = (page.width * scale * 635).toLong() // twips to EMU
+                    val h = (page.height * scale * 635).toLong()
+                    body.append("<w:p><w:pPr>$brk<w:spacing w:before=\"0\" w:after=\"0\"/><w:jc w:val=\"center\"/></w:pPr><w:r><w:drawing>")
+                    body.append("""<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="$w" cy="$h"/><wp:docPr id="$n" name="Page ${i + 1}"/>""")
+                    body.append("""<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="$n" name="page$n.jpg"/><pic:cNvPicPr/></pic:nvPicPr>""")
+                    body.append("""<pic:blipFill><a:blip r:embed="rIdP$n"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>""")
+                    body.append("""<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$w" cy="$h"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline>""")
+                    body.append("</w:drawing></w:r></w:p>")
+                }
+                is ScanPage.Typed -> {
+                    // A table can't start a page by itself: a hair-thin line before it does.
+                    if (i > 0) body.append("<w:p><w:pPr>$brk<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p>")
+                    for (part in page.parts) when (part) {
+                        is PagePart.Text -> part.paras.forEach { body.append(paragraph(it)) }
+                        is PagePart.Columns -> {
+                            val left = (TEXT_W * part.leftShare).toInt()
+                            table(body, listOf(left, TEXT_W - left), lines = false, rows = listOf(listOf(
+                                part.left.joinToString("") { paragraph(it) }, part.right.joinToString("") { paragraph(it) },
+                            )))
+                        }
+                        is PagePart.Grid -> {
+                            val n = part.rows.maxOf { it.size }
+                            table(body, List(n) { TEXT_W / n }, lines = true, rows = part.rows.map { r ->
+                                List(n) { c -> paragraph(Para(r.getOrElse(c) { "" }, size = 10)) }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        val texts = listOf(
+            "[Content_Types].xml" to XML_HEAD + """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""" +
+                """<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""" +
+                """<Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/>""" +
+                """<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>""",
+            "_rels/.rels" to XML_HEAD + rels("officeDocument", "word/document.xml"),
+            "word/_rels/document.xml.rels" to XML_HEAD + """<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">$links</Relationships>""",
+            "word/document.xml" to XML_HEAD +
+                """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" """ +
+                """xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" """ +
+                """xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>""" + body +
+                """<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="1000" w:bottom="700" w:left="1000" w:header="400" w:footer="400" w:gutter="0"/></w:sectPr></w:body></w:document>""",
+        )
+        return zipBytes(texts.map { it.first to it.second.toByteArray(Charsets.UTF_8) } + media)
+    }
+
+    private fun paragraph(p: Para): String {
+        val props = "<w:spacing w:before=\"${if (p.gapBefore) 200 else 0}\" w:after=\"60\"/>" +
+            (if (p.bullet) "<w:ind w:left=\"360\" w:hanging=\"260\"/>" else "") +
+            (if (p.centered) "<w:jc w:val=\"center\"/>" else "")
+        val text = if (p.bullet) "•\u00A0\u00A0" + p.text else p.text
+        val run = "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\" w:cs=\"Arial\"/>" + (if (p.bold) "<w:b/>" else "") + "<w:sz w:val=\"${p.size * 2}\"/>"
+        return "<w:p><w:pPr>$props</w:pPr><w:r><w:rPr>$run</w:rPr><w:t xml:space=\"preserve\">${escape(text)}</w:t></w:r></w:p>"
+    }
+
+    /** [rows]: the finished paragraphs of each cell. */
+    private fun table(out: StringBuilder, widths: List<Int>, lines: Boolean, rows: List<List<String>>) {
+        out.append("<w:tbl><w:tblPr><w:tblW w:w=\"${widths.sum()}\" w:type=\"dxa\"/>")
+        if (lines) out.append("<w:tblBorders>" + listOf("top", "left", "bottom", "right", "insideH", "insideV")
+            .joinToString("") { "<w:$it w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"808080\"/>" } + "</w:tblBorders>")
+        out.append("<w:tblLayout w:type=\"fixed\"/></w:tblPr><w:tblGrid>" + widths.joinToString("") { "<w:gridCol w:w=\"$it\"/>" } + "</w:tblGrid>")
+        for (r in rows) {
+            out.append("<w:tr>")
+            r.forEachIndexed { c, cell -> out.append("<w:tc><w:tcPr><w:tcW w:w=\"${widths[c]}\" w:type=\"dxa\"/></w:tcPr>${cell.ifEmpty { "<w:p/>" }}</w:tc>") }
+            out.append("</w:tr>")
+        }
+        out.append("</w:tbl><w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/></w:pPr></w:p>")
+    }
+
+    private const val TEXT_W = 9906
+    private const val TEXT_H = 15288
+
     /** An Excel file from rows Gemma wrote as CSV (or a markdown table). Numbers stay numbers. */
     fun xlsx(content: String): ByteArray {
         val rows = table(content)
@@ -187,12 +280,15 @@ object OfficeFiles {
             """<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/$type" Target="$target"/>""" +
             "</Relationships>"
 
-    private fun zip(vararg entries: Pair<String, String>): ByteArray {
+    private fun zip(vararg entries: Pair<String, String>): ByteArray =
+        zipBytes(entries.map { it.first to it.second.toByteArray(Charsets.UTF_8) })
+
+    private fun zipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { z ->
-            for ((name, text) in entries) {
+            for ((name, content) in entries) {
                 z.putNextEntry(ZipEntry(name))
-                z.write(text.toByteArray(Charsets.UTF_8))
+                z.write(content)
                 z.closeEntry()
             }
         }

@@ -14,7 +14,7 @@ class UnreadableFile(message: String) : Exception(message)
 
 /**
  * Reads the text of a file Rex picks with the file button: PDF, Word, Excel, PowerPoint, and any
- * text file (txt, csv, html, json, code...). Scanned PDFs have no text; those need the photo button.
+ * text file (txt, csv, html, json, code...). The pages of a scanned PDF are read like photos, on the phone.
  */
 object DocumentReader {
 
@@ -30,7 +30,8 @@ object DocumentReader {
             }
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
 
-    suspend fun read(context: Context, uri: Uri): Document = withContext(Dispatchers.IO) {
+    /** [scans] = false: don't read a scanned PDF page by page (slow when many files are searched). */
+    suspend fun read(context: Context, uri: Uri, scans: Boolean = true): Document = withContext(Dispatchers.IO) {
         val name = displayName(context, uri)
         val mime = context.contentResolver.getType(uri).orEmpty()
         val ext = name.substringAfterLast('.', "").lowercase()
@@ -45,7 +46,9 @@ object DocumentReader {
         } ?: throw UnreadableFile("I couldn't open \"$name\". Try picking it again.")
 
         val text = when {
-            ext == "pdf" || mime == "application/pdf" -> pdf(name, bytes)
+            ext == "pdf" || mime == "application/pdf" -> pdf(name, bytes).ifBlank {
+                if (scans) { ScanToWord.prepare(context); ScanToWord.text(context, uri) } else ""
+            }
             ext == "docx" || mime.contains("wordprocessingml") -> office(name) { OfficeFiles.docxText(bytes) }
             ext == "xlsx" || mime.contains("spreadsheetml") -> office(name) { OfficeFiles.xlsxText(bytes) }
             ext == "pptx" || mime.contains("presentationml") -> office(name) { OfficeFiles.pptxText(bytes) }
@@ -58,7 +61,7 @@ object DocumentReader {
         }
         val tidy = text.lines().joinToString("\n") { it.trimEnd() }.replace(Regex("""\n{3,}"""), "\n\n").trim()
         if (tidy.isBlank()) throw UnreadableFile(
-            if (ext == "pdf") "\"$name\" has no text in it: it's probably a scanned page. Take a screenshot or photo of it and send it with the lens button."
+            if (ext == "pdf") "\"$name\" has no text in it: it's a scan, and I couldn't read any words on its pages."
             else "\"$name\" is empty."
         )
         Document(name, tidy.take(MAX_CHARS))

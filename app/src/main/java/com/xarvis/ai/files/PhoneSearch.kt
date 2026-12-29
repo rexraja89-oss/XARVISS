@@ -183,7 +183,7 @@ class PhoneSearch(context: Context) {
         val cached = File(cache, "$key.txt")
         if (cached.exists()) return cached.readText().ifBlank { null }
         val text = try {
-            DocumentReader.read(appContext, e.uri).text
+            DocumentReader.read(appContext, e.uri, scans = false).text
         } catch (x: Exception) {
             "" // unreadable (scanned PDF, locked...): remember that too
         }

@@ -97,6 +97,8 @@ dependencies {
 
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    // Reads the words on a scanned page, on the phone and without internet (files/ScanToWord).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     // XARVIS's own ears on the S22: the offline wake word "Xarvis" and the listening loop (:wake). The benco's
     // build has no microphone permission, so there the separate XARVIS Ears app (:ears) listens instead.
