@@ -68,7 +68,7 @@ fun PermissionsScreen(policy: PolicyLayer, onBack: () -> Unit) {
         LazyColumn {
             items(Category.entries) { c ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-                    Text(c.title, style = MaterialTheme.typography.bodyLarge)
+                    Text(c.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground)
                     Text(c.description, style = MaterialTheme.typography.labelSmall, color = XarvisMuted)
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val current = levels[c] ?: PolicyRules.defaultLevel(c)
@@ -124,7 +124,7 @@ private fun AuditItem(row: AuditRow, time: String) {
             Text(category, style = MaterialTheme.typography.labelSmall, color = XarvisMuted)
             Text(row.result.uppercase(), style = MaterialTheme.typography.labelSmall, color = color)
         }
-        Text(row.action, style = MaterialTheme.typography.bodyMedium)
+        Text(row.action, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
         Text("${row.target} · permission: ${row.level}", style = MaterialTheme.typography.labelSmall, color = XarvisMuted)
         row.failure?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFF5252)) }
     }
