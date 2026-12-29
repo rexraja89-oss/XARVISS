@@ -27,6 +27,16 @@ class VoiceTest {
         assertFalse(Voice.isHindi("You're at 78%, sir. That's good for now."))
     }
 
+    @Test fun eachLanguageGetsItsOwnVoice() {
+        assertEquals(
+            listOf("The alarm is set for seven tomorrow morning." to false, "अब आप आराम से सो जाइए। Ji sir." to true, "Your battery is at 80 percent right now." to false),
+            Voice.parts("The alarm is set for seven tomorrow morning. अब आप आराम से सो जाइए। Ji sir. Your battery is at 80 percent right now."),
+        )
+        assertEquals(listOf("Good night, sir. Sleep well." to false), Voice.parts("Good night, sir. Sleep well."))
+        assertEquals(1, Voice.parts("Sab theek hai sir. Main aapke liye yahan hoon.").size)
+        assertTrue(Voice.parts("").isEmpty())
+    }
+
     @Test fun saysTheNameAsAWord() {
         assertEquals("Good evening, sir. Zarvis here.", Voice.sayName("Good evening, sir. XARVIS here.", hindi = false))
         assertEquals("main ज़ार्विस hoon", Voice.sayName("main XARVIS hoon", hindi = true))

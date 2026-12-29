@@ -87,16 +87,6 @@ class Voice(context: Context) {
         }
         if (!ready) return
         OwnVoice.stop()
-        if (inHindi) {
-            hindi?.let { tts.voice = it } ?: tts.setLanguage(Locale("hi", "IN"))
-            // The Hindi voice sounds most natural at its own pitch and speed.
-            tts.setPitch(HINDI_PITCH * pitchScale)
-            tts.setSpeechRate(HINDI_RATE * rateScale)
-        } else {
-            english?.let { tts.voice = it } ?: tts.setLanguage(Locale.UK)
-            tts.setPitch(PITCH * pitchScale)
-            tts.setSpeechRate(RATE * rateScale)
-        }
         // The earbud mic is on (call mode): answer on the call channel, so it's heard in the earbuds, not out of
         // the phone's speaker in another room.
         @Suppress("DEPRECATION")
@@ -110,9 +100,25 @@ class Voice(context: Context) {
                 .setUsage(if (earbuds) android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION else android.media.AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
         )
-        // Long replies go in chunks: the engine has a per-call length limit.
-        clean.chunked(3500).forEachIndexed { i, part ->
-            tts.speak(part, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "xarvis-$i")
+        // Each language in its own voice, also when the reply switches halfway: the engine keeps the voice that was
+        // set when a part was queued. Long parts go in chunks: it has a per-call length limit.
+        var n = 0
+        for ((part, partHindi) in parts(speakable(text))) {
+            if (partHindi) {
+                hindi?.let { tts.voice = it } ?: tts.setLanguage(Locale("hi", "IN"))
+                // The Hindi voice sounds most natural at its own pitch and speed.
+                tts.setPitch(HINDI_PITCH * pitchScale)
+                tts.setSpeechRate(HINDI_RATE * rateScale)
+            } else {
+                english?.let { tts.voice = it } ?: tts.setLanguage(Locale.UK)
+                tts.setPitch(PITCH * pitchScale)
+                tts.setSpeechRate(RATE * rateScale)
+            }
+            val said = sayName(part, partHindi).let { if (partHindi) HindiScript.forSpeech(it) else it }
+            said.chunked(3500).forEach { piece ->
+                tts.speak(piece, if (n == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "xarvis-$n")
+                n++
+            }
         }
     }
 
@@ -190,6 +196,20 @@ class Voice(context: Context) {
             val words = text.split(Regex("""\s+""")).count { it.isNotBlank() }
             val hindiWords = HINGLISH.findAll(text).count()
             return hindiWords >= 3 && hindiWords * 5 >= words
+        }
+
+        /**
+         * [text] cut where the language changes, sentence by sentence (true: Hindi). A short sentence too small to
+         * tell ("Ji sir.", "Okay.") stays with the one before it.
+         */
+        fun parts(text: String): List<Pair<String, Boolean>> {
+            val out = ArrayList<Pair<String, Boolean>>()
+            for (s in text.split(Regex("""(?<=[.!?।])\s+""")).filter { it.isNotBlank() }) {
+                val last = out.lastOrNull()
+                val hindi = isHindi(s) || (last?.second ?: isHindi(text)) && s.split(' ').size <= 4
+                if (last != null && last.second == hindi) out[out.lastIndex] = "${last.first} $s" to hindi else out += s to hindi
+            }
+            return out
         }
 
         /** Google's British male voices, best first. */
