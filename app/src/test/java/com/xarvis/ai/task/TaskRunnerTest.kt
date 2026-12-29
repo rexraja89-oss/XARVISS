@@ -76,6 +76,7 @@ class TaskRunnerTest {
         var clock = 0L
         var busyTimes = 0
         val progress = ArrayList<String>()
+        val prompts = ArrayList<String>()
         /** From this clock time on, the current app shows these elements instead (an ad's Skip appearing). */
         var later: Pair<Long, List<PhoneAgent.Element>>? = null
 
@@ -90,6 +91,7 @@ class TaskRunnerTest {
         override suspend fun openUrl(url: String): String { did += "url $url"; return "opened" }
         override suspend fun save(name: String, text: String): String { saved[name] = text; return "Downloads/XARVIS/Projects/$name" }
         override suspend fun think(system: String, prompt: String, imageB64: String?): String {
+            prompts += prompt
             if (busyTimes > 0) { busyTimes--; throw TaskRunner.BrainBusy("free limit") }
             return when (system) {
                 TaskPrompts.REPLAN_SYSTEM -> replan
@@ -126,6 +128,35 @@ class TaskRunnerTest {
         assertTrue(book.forApp("CapCut").isEmpty()) // the look back comes after the answer…
         runner.reflect("make a Mars short", out)
         assertEquals(listOf("Export is the arrow at the top right"), book.forApp("CapCut"))
+    }
+
+    @Test fun aTaskThatWasCutOffGoesOnWhereItStopped() = runBlocking {
+        val store = Checkpoint.Store(File.createTempFile("running", ".json"))
+        val first = Fake(mutableListOf("SAVE script.txt\nMars is red.\nEND SAVE\nDONE script saved"))
+        first.screens["CapCut"] = listOf(el(1, "Export"))
+        // The first run ends while step 2 is on (the phone is closed): only what was kept is left.
+        var died = false
+        try {
+            TaskRunner(first, lessons(), atStep = { p, i, r ->
+                store.save(Checkpoint("make a Mars short", p, i, r, 1_000))
+                if (i == 1) { died = true; throw IllegalStateException("closed") }
+            }).run("make a Mars short", twoSteps)
+        } catch (e: IllegalStateException) { }
+        assertTrue(died)
+        val kept = store.read(now = 2_000)!!
+        assertEquals("“Mars Short” was cut off at step 2 of 2 (Export the edit).", kept.line())
+        val second = Fake(mutableListOf("TAP 1", "DONE exported"))
+        second.screens["CapCut"] = listOf(el(1, "Export"))
+        val out = TaskRunner(second, lessons()).run(kept.goal, kept.plan, kept.step, kept.results)
+        assertTrue(out.finished)
+        assertTrue("step 1 isn't done twice", second.saved.isEmpty())
+        assertTrue(out.summary, "script saved" in out.summary && "exported" in out.summary)
+        assertTrue(second.prompts.first(), "may be partly or fully done" in second.prompts.first())
+        assertNull("a day later it's forgotten", store.read(now = 1_000 + Checkpoint.KEEP_MS + 1))
+        store.clear()
+        assertNull(store.read(2_000))
+        assertEquals(TaskCommands.Cmd.Resume, TaskCommands.parse("continue the task"))
+        assertNull(TaskCommands.parse("continue the song"))
     }
 
     @Test fun moneyIsNeverTouchedAndSigningInNeedsNoQuestion() = runBlocking {

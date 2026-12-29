@@ -63,3 +63,19 @@ What made the difference: every action in a reply is carried out (`GitHubAgent.p
 - "call X" is taken only when X is in the contacts; app calls and anything longer go on as before. Never test it on a real person.
 - An alarm for "tomorrow" or "every day" is left to a brain: Android's alarm request has no date.
 - The current music volume is read back; next/previous can't be seen, so it says so.
+
+## The rest of Codex's roadmap (29 Dec 2026, Rex: "complete everything from proposal which is possible")
+
+All said in the chat; everything marked "no brain" also works offline.
+
+| Say | What happens | Where |
+|---|---|---|
+| "ask the council …", "council: …" | up to three free brains answer apart, criticise each other, and one sums up with sources, disagreements and who was missing. Only the question goes out; refused with the 🔒 lock on | `llm/Panel.kt`, `BrainChain.panel` |
+| "what did you do today / last night / this week", "morning report" | the activity log and Task mode's results, failures first; no brain, so nothing can be added | `policy/DayReport.kt` |
+| "continue the task" | a task cut off by a restart goes on at its step (kept after every step, 24 h). The cut-off step looks at the screen first. Never by itself: a notification tells Rex | `task/Checkpoint.kt`, `TaskManager.resume` |
+| "my profile", "note that I approved/rejected …" | the saved facts in groups with their numbers, and what he allowed or refused; no brain | `memory/Profile.kt` |
+| "suggest things for me", "stop suggestions", "dismiss that suggestion", "why did you suggest that" | off until he switches it on; an app he asks for at about the same time on 4 of 7 days; only suggests | `remind/Routine.kt` |
+| "teach me …", "next lesson", "answer: …", "my lessons" | a short lesson with a problem; the answer moves the level (1–5) up or down | `learn/Tutor.kt` |
+| "I'm not sad", "stop guessing my mood" | that guess isn't made again today / at all; a cry for help always counts | `agent/Emotion.kt`, `Mood.kt` |
+
+An app that couldn't be seen opening stops the steps after it ("So I didn't do the rest.").

@@ -111,9 +111,11 @@ class XarvisAgent(
             .firstOrNull { it.isNotBlank() }
     }
 
+    val mood = Mood(appContext)
+
     /** The message with a short note on Rex's emotional tone, so the brain answers like a human. */
     private fun emotionalPrompt(message: String): String {
-        val hint = Emotion.promptHint(Emotion.detect(message))
+        val hint = Emotion.promptHint(mood.of(message))
         return if (hint.isEmpty()) message else "$hint\n\n$message"
     }
 
@@ -200,6 +202,116 @@ class XarvisAgent(
 
     private var adWatch: kotlinx.coroutines.Job? = null
     private val controlScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    // ---- Suggestions from routine (remind/Routine), off until Rex switches them on ----
+
+    private val suggestPrefs = appContext.getSharedPreferences("suggestions", android.content.Context.MODE_PRIVATE)
+
+    private suspend fun doneLog() = engine.activity().filter { it.result == "done" }.map { com.xarvis.ai.remind.Routine.Did(it.time, it.action) }
+
+    /** A suggestion that is due now, once a day each; null when they're off. */
+    suspend fun suggestion(): String? {
+        if (!suggestPrefs.getBoolean("on", false)) return null
+        val now = java.time.ZonedDateTime.now()
+        val today = now.toLocalDate().toString()
+        val not = suggestPrefs.getStringSet("dismissed", emptySet()).orEmpty()
+        val h = com.xarvis.ai.remind.Routine.due(doneLog(), not, now) ?: return null
+        if (suggestPrefs.getString("said_" + h.action, "") == today) return null
+        suggestPrefs.edit().putString("said_" + h.action, today).putString("last", h.action)
+            .putString("why", com.xarvis.ai.remind.Routine.why(h)).apply()
+        return com.xarvis.ai.remind.Routine.line(h)
+    }
+
+    private suspend fun suggestCommand(cmd: com.xarvis.ai.remind.Routine.Cmd): Reply {
+        val last = suggestPrefs.getString("last", null)
+        return Reply(
+            when (cmd) {
+                com.xarvis.ai.remind.Routine.Cmd.On -> {
+                    suggestPrefs.edit().putBoolean("on", true).apply()
+                    val habits = com.xarvis.ai.remind.Routine.habits(doneLog(), java.time.ZonedDateTime.now())
+                    "Suggestions are on. I look only at the apps you ask me to open, on this phone, and I only suggest: I never start anything by myself. " +
+                        (if (habits.isEmpty()) "I don't see a routine yet: it takes the same thing at about the same time on 4 of 7 days." else "So far I see: " + habits.take(3).joinToString("; ") { it.action } + ".") +
+                        " Say \"stop suggestions\" to switch them off."
+                }
+                com.xarvis.ai.remind.Routine.Cmd.Off -> {
+                    suggestPrefs.edit().putBoolean("on", false).apply()
+                    "Suggestions are off."
+                }
+                com.xarvis.ai.remind.Routine.Cmd.Dismiss -> if (last == null) "I haven't suggested anything yet." else {
+                    suggestPrefs.edit().putStringSet("dismissed", suggestPrefs.getStringSet("dismissed", emptySet()).orEmpty() + last).apply()
+                    "Okay, I won't suggest \"$last\" again."
+                }
+                com.xarvis.ai.remind.Routine.Cmd.Why -> suggestPrefs.getString("why", null) ?: "I haven't suggested anything yet."
+            },
+        )
+    }
+
+    // ---- Lessons (learn/Tutor) ----
+
+    private val lessons = com.xarvis.ai.learn.TutorBook(java.io.File(appContext.filesDir, "lessons/courses.json"))
+
+    /** A brain for a lesson: a free cloud one, or the phone's own with the 🔒 lock on or without internet. */
+    private suspend fun teacher(prompt: String): String {
+        val system = com.xarvis.ai.learn.Tutor.SYSTEM
+        val outside = !settings.getBoolean("privateLock", false) && cloud.anyFreeKey() && cloud.online()
+        return if (outside) cloud.chat(system, prompt, maxTokens = 2000, freeOnly = true) {}.text else llm.oneShot(system, prompt)
+    }
+
+    private suspend fun lessonCommand(cmd: com.xarvis.ai.learn.Tutor.Cmd, onPartial: (String) -> Unit): Reply? {
+        val tutor = com.xarvis.ai.learn.Tutor
+        lessons.listening = false
+        val course = when (cmd) {
+            is com.xarvis.ai.learn.Tutor.Cmd.Teach -> lessons.all().firstOrNull { it.topic.equals(cmd.topic, true) } ?: com.xarvis.ai.learn.Tutor.Course(cmd.topic)
+            com.xarvis.ai.learn.Tutor.Cmd.Progress -> return Reply(tutor.progress(lessons.all()))
+            else -> lessons.current() ?: return Reply("There's no lesson yet. Say \"teach me …\" with what you want to learn.")
+        }
+        if (cmd == com.xarvis.ai.learn.Tutor.Cmd.Stop) return Reply("Okay, I stopped. Your progress in ${course.topic} is kept; \"next lesson\" goes on.")
+        try {
+            if (cmd is com.xarvis.ai.learn.Tutor.Cmd.Answer) {
+                if (course.question.isBlank()) return null
+                onPartial("Checking your answer…")
+                val (verdict, said) = tutor.parseVerdict(teacher(tutor.judgePrompt(course, cmd.text)))
+                if (verdict == com.xarvis.ai.learn.Tutor.Verdict.OTHER) return null
+                val now = tutor.answered(course, verdict)
+                lessons.save(now)
+                val mark = mapOf("RIGHT" to "✓ Right.", "PARTLY" to "Partly right.", "WRONG" to "✗ Not right.").getValue(verdict.name)
+                return Reply("$mark $said\n\nThe answer: ${course.key}\nLevel ${now.level} of 5. Say \"next lesson\" to go on.")
+            }
+            onPartial("Preparing the lesson…")
+            val prompt = tutor.lessonPrompt(course)
+            val lesson = tutor.parseLesson(teacher(prompt)) ?: tutor.parseLesson(teacher(prompt))
+                ?: return Reply("I couldn't make a proper lesson with a problem to check it just now. Please try again.")
+            lessons.save(tutor.taught(course, lesson))
+            lessons.listening = true
+            return Reply("📘 ${course.topic}, lesson ${course.lessons + 1}\n\n${lesson.text}\n\nYour turn: ${lesson.question}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Reply("The lesson didn't work: ${e.message ?: "no brain answered"}. Nothing was changed.")
+        }
+    }
+
+    /** "My profile": the saved facts in groups and what Rex allowed or refused; a decision he states is saved as a fact. */
+    private suspend fun profileCommand(cmd: com.xarvis.ai.memory.Profile.Cmd): Reply = when (cmd) {
+        is com.xarvis.ai.memory.Profile.Cmd.Decision -> run(listOf(Step.Remember(cmd.fact)))
+        com.xarvis.ai.memory.Profile.Cmd.Show -> Reply(
+            com.xarvis.ai.memory.Profile.text(
+                engine.facts(),
+                engine.activity().filter { it.level.startsWith("ASK") && it.result != "no answer" }.map {
+                    (runCatching { com.xarvis.ai.policy.Category.valueOf(it.category).title }.getOrDefault(it.category)) to (it.result != "declined")
+                },
+            ),
+        ).copy(logged = "Show my profile" to "I showed your profile.")
+    }
+
+    /** "What did you do today?": the activity log and the last tasks, in plain words. */
+    private suspend fun dayReport(span: com.xarvis.ai.policy.DayReport.Span): Reply {
+        val log = engine.activity().map { com.xarvis.ai.policy.DayReport.Entry(it.time, it.action, it.result, it.failure) }
+        val tasks = com.xarvis.ai.task.TaskManager.recent(appContext).map {
+            com.xarvis.ai.policy.DayReport.Task(it.optLong("at"), it.optString("title"), it.optBoolean("finished"), it.optString("summary"))
+        }
+        return Reply(com.xarvis.ai.policy.DayReport.text(span, log, tasks, java.time.ZonedDateTime.now()))
+    }
 
     /** "Ask the council …": only the question goes out, never memories, chats or files. */
     private suspend fun askCouncil(question: String, onPartial: (String) -> Unit): Reply {
@@ -375,13 +487,20 @@ class XarvisAgent(
         forceLocalThisTurn = false
         productThisTurn = false
         engine.progress = onPartial
+        val afterLesson = lessons.listening
+        lessons.listening = false
+        val answerable = lessons.current()?.question?.isNotBlank() == true && !com.xarvis.ai.task.TaskManager.waitingForAnswer()
         // For a health question, give the brain Rex's health record as context (health commands handle themselves).
         healthContextThisTurn = if (HEALTH_Q.containsMatchIn(message)) runCatching { healthRecord() }.getOrDefault("") else ""
         val response =
             Emergency.detect(message, countryIso())?.let { run(listOf(it)) }
                 ?: RemindCommands.parse(message)?.let { run(listOf(it)) }
                 ?: HealthCommands.parse(message)?.let { run(listOf(it)) }
+                ?: com.xarvis.ai.memory.Profile.parse(message, java.time.LocalDate.now().toString())?.let { profileCommand(it) }
                 ?: com.xarvis.ai.memory.MemoryCommands.parse(message)?.let { memoryCommand(it) }
+                ?: Emotion.correction(message)?.let { Reply(mood.correct(it)) }
+                ?: com.xarvis.ai.remind.Routine.parse(message)?.let { suggestCommand(it) }
+                ?: com.xarvis.ai.learn.Tutor.parse(message, answerable)?.let { lessonCommand(it, onPartial) }
                 ?: LinkCommands.parse(message, link.pairingInProgress)?.let { run(listOf(it)) }
                 ?: GuardCommands.parse(message)?.let { run(listOf(Step.Guard(it))) }
                 ?: GuardCommands.remote(message)?.let { (action, text) ->
@@ -416,6 +535,7 @@ class XarvisAgent(
                 // "open <two words>" for a video's title ("open ATLAS Bench").
                 ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
                 ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
+                ?: com.xarvis.ai.policy.DayReport.parse(message)?.let { dayReport(it) }
                 ?: com.xarvis.ai.llm.Panel.question(message)?.let { askCouncil(it, onPartial) }
                 ?: EverydayCommands.parse(message)?.let { run(listOf(it)) }
                 ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
@@ -437,6 +557,8 @@ class XarvisAgent(
                     val named = DeviceLink.namedIn(message, link.pairedPeers().map { it.name })
                     run(listOf(Step.RemoteScreen(named)))
                 } else null)
+                // Right after a lesson, words that are no command are most likely the answer to its problem.
+                ?: (if (afterLesson) lessonCommand(com.xarvis.ai.learn.Tutor.Cmd.Answer(message), onPartial) else null)
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
         memory.logInteraction(response.logged?.first ?: message, response.logged?.second ?: response.text, chatId)
         return response
@@ -1114,6 +1236,11 @@ class XarvisAgent(
                     Reply("⏹ Stopping the task.")
                 }
                 com.xarvis.ai.task.TaskCommands.Cmd.Status -> Reply("🧠 ${tasks.statusLine()}")
+                com.xarvis.ai.task.TaskCommands.Cmd.Resume -> {
+                    val cut = tasks.cutOff(appContext)
+                    tasks.resume(appContext)?.let { Reply("🧠 I can't go on, sir: $it") }
+                        ?: Reply("🧠 Going on, sir. ${cut?.line().orEmpty()} I look first, so nothing is done twice.")
+                }
             }
         }
         if ((cmd is com.xarvis.ai.task.TaskCommands.Cmd.Answer || cmd is com.xarvis.ai.task.TaskCommands.Cmd.Stop || cmd is com.xarvis.ai.task.TaskCommands.Cmd.Status) && canHere && named == null && link.pairedPeers().isEmpty()) {
@@ -1128,6 +1255,7 @@ class XarvisAgent(
             is com.xarvis.ai.task.TaskCommands.Cmd.Answer -> org.json.JSONObject().put("action", "answer").put("text", cmd.text)
             com.xarvis.ai.task.TaskCommands.Cmd.Stop -> org.json.JSONObject().put("action", "stop")
             com.xarvis.ai.task.TaskCommands.Cmd.Status -> org.json.JSONObject().put("action", "status")
+            com.xarvis.ai.task.TaskCommands.Cmd.Resume -> org.json.JSONObject().put("action", "resume")
             is com.xarvis.ai.task.TaskCommands.Cmd.Skill -> org.json.JSONObject().put("action", "skill").put("name", cmd.name).put("value", cmd.value ?: "").put("raw", cmd.raw)
             com.xarvis.ai.task.TaskCommands.Cmd.Skills -> org.json.JSONObject().put("action", "skills")
             is com.xarvis.ai.task.TaskCommands.Cmd.Night -> org.json.JSONObject().put("action", "night_add").put("what", cmd.what).put("hour", cmd.hour).put("minute", cmd.minute)

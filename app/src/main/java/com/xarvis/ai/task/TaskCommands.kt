@@ -20,6 +20,9 @@ object TaskCommands {
         data object Stop : Cmd
         data object Status : Cmd
 
+        /** "continue the task": the one that was cut off. */
+        data object Resume : Cmd
+
         /** "do my VPN", "run my search: dew point tables" ([value]: the changing text, "a | b" for several). */
         data class Skill(val name: String, val value: String? = null, val where: String? = null, val raw: String = name) : Cmd
 
@@ -83,6 +86,7 @@ object TaskCommands {
             """let me know|tell me when|start|pause|subscribe|like|follow|join|book|translate|generate|edit|export)\b""",
     )
 
+    private val RESUME = Regex("""(?i)^(?:(?:hey\s+)?[xj]arvis[,\s]+)?(?:please\s+)?(?:continue|resume|go\s+on\s+with|carry\s+on\s+with|finish)\s+(?:the\s+|my\s+|that\s+|this\s+)?(?:last\s+|interrupted\s+|cut[- ]off\s+)?task[\s.!]*$""")
     private val STATUS = Regex("""(?i)^(?:task\s+status|status\s+of\s+(?:the\s+)?task|how(?:'s|\s+is)\s+the\s+task(?:\s+going)?)[\s?.!]*$""")
 
     fun parse(message: String): Cmd? {
@@ -95,6 +99,7 @@ object TaskCommands {
         SKILL.matchEntire(m)?.let { s -> skill(s.groupValues[1])?.let { return it } }
         STOP.matchEntire(m)?.let { return Cmd.Stop }
         STATUS.matchEntire(m)?.let { return Cmd.Status }
+        if (RESUME.matches(m)) return Cmd.Resume
         ANSWER.matchEntire(m)?.let { return Cmd.Answer(it.groupValues[1].trim()) }
         START.matchEntire(m)?.let { s ->
             val goal = s.groupValues[2].trim()

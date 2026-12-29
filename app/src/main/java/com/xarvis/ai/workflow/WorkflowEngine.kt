@@ -32,6 +32,7 @@ import com.xarvis.ai.tools.LocationTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -191,12 +192,23 @@ class WorkflowEngine(
     private val battery = BatteryTool(appContext)
     private val bluetoothInfo = BluetoothTool(appContext)
 
+    /** What XARVIS remembers, in the order "what do you remember" numbers it. */
+    suspend fun facts(): List<String> = memorySync.facts()
+
+    /** The activity log, newest first. */
+    suspend fun activity(): List<com.xarvis.ai.policy.AuditRow> = policy.audit(null).first()
+
     suspend fun execute(steps: List<Step>): List<StepResult> {
         val results = mutableListOf<StepResult>()
-        for (step in steps) {
+        for ((i, step) in steps.withIndex()) {
             val result = guarded(step)
             results += result
             if (!result.success) break
+            // What comes next may land in the wrong app when nobody saw this one open.
+            if (result.unseen && step is Step.LaunchApp && i < steps.lastIndex) {
+                results += StepResult(false, "So I didn't do the rest.")
+                break
+            }
         }
         return results
     }

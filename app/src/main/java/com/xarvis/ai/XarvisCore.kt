@@ -339,6 +339,12 @@ class XarvisCore(context: Context) {
                     "Stopping the task."
                 }
                 "status" -> tasks.statusLine()
+                "resume" -> {
+                    val cut = tasks.cutOff(appContext)
+                    tasks.resume(appContext, from = com.xarvis.ai.task.TaskManager.Reporter(peer.name, taskNewsTo(peer)))
+                        ?.let { throw com.xarvis.ai.net.LinkException(it) }
+                    "Going on. ${cut?.line().orEmpty()}"
+                }
                 // "Receive this call on my G-tab", typed on the other phone: the same as saying it here.
                 "call" -> agent.handle(if (req.optBoolean("answer")) "answer the call" else "end the call").text.let { if (it == "📞") "answered ✅" else it }
                 "skill" -> {
@@ -710,7 +716,7 @@ class XarvisCore(context: Context) {
             // Emotion-aware voice: calmer when Rex is in trouble, brighter when he's happy. An
             // emergency is always spoken (he may not be looking at the screen).
             val isEmergency = com.xarvis.ai.agent.Emergency.detect(text, deviceCountry()) != null
-            val tone = if (isEmergency) com.xarvis.ai.agent.Emotion.Tone.DISTRESS else com.xarvis.ai.agent.Emotion.detect(text)
+            val tone = if (isEmergency) com.xarvis.ai.agent.Emotion.Tone.DISTRESS else agent.mood.of(text)
             if ((spoken || _state.value.speakReplies || isEmergency) && !reply.text.endsWith("(stopped)")) {
                 voice.speak(reply.text, com.xarvis.ai.agent.Emotion.pitchScale(tone), com.xarvis.ai.agent.Emotion.rateScale(tone))
             }
@@ -1114,6 +1120,7 @@ class XarvisCore(context: Context) {
         com.xarvis.ai.remind.Reminders.takeDue(appContext).forEach { hasReminder = true; lines += "Reminder, sir: ${it.text}." }
         com.xarvis.ai.remind.Reminders.reschedule(appContext)
         lines += runCatching { com.xarvis.ai.remind.Nudges.check(appContext, briefIcal()) }.getOrDefault(emptyList())
+        runCatching { agent.suggestion() }.getOrNull()?.let { lines += it }
         // Job Hunter: replies to Rex's applications (no follow-ups — just tell him).
         runCatching { com.xarvis.ai.jobs.JobHunter.checkReplies(appContext) }.getOrDefault(emptyList()).forEach { reply ->
             post(reply)

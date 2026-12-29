@@ -183,6 +183,42 @@ object TaskManager {
         return null
     }
 
+    @Volatile private var kept: Checkpoint.Store? = null
+    private fun kept(context: Context): Checkpoint.Store =
+        kept ?: synchronized(this) { kept ?: Checkpoint.Store(File(context.filesDir, "tasks/running.json")).also { kept = it } }
+
+    /** The task that was cut off (XARVIS closed, or the phone restarted), if one is less than a day old. */
+    fun cutOff(context: Context): Checkpoint? = if (busy()) null else kept(context).read(System.currentTimeMillis())
+
+    /** "Continue the task": goes on at the step it was cut off at. Null when it started, else why it can't. */
+    fun resume(context: Context, from: Reporter? = null): String? {
+        if (busy()) return "I'm already doing a task (${_state.value.plan?.title ?: _state.value.goal.take(60)})."
+        val c = kept(context).read(System.currentTimeMillis()) ?: return "there's no task that was cut off."
+        notReady(context)?.let { return it }
+        val app = context.applicationContext as XarvisApp
+        stop = false
+        reporter = from
+        practiceId = null
+        _state.value = State(Phase.RUNNING, goal = c.goal, plan = c.plan, startedAt = System.currentTimeMillis(), from = from?.name)
+        job = scope.launch {
+            report("🧠 Going on with ${c.line()}")
+            run(app, c.goal, c.plan, cut = c)
+        }
+        return null
+    }
+
+    /** Forgets the task that was cut off. */
+    fun dropCutOff(context: Context) = kept(context).clear()
+
+    /** After a start of XARVIS: tells Rex about a task that was cut off, once. */
+    fun tellCutOff(context: Context) {
+        val c = cutOff(context) ?: return
+        val p = context.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+        if (p.getLong("cutoff_told", 0) == c.at) return
+        p.edit().putLong("cutoff_told", c.at).apply()
+        notice(context, "⏸ A task was cut off", c.line() + " Say \"continue the task\" to go on from there.")
+    }
+
     private suspend fun askPlan(context: Context, goal: String): Plan? {
         val core = (context as XarvisApp).core
         val apps = runCatching { com.xarvis.ai.device.DeviceCapabilityManager(context).launchableApps().map { it.label } }.getOrDefault(emptyList())
@@ -192,12 +228,15 @@ object TaskManager {
         return Plan.parse(core.generateCode(TaskPrompts.PLAN_SYSTEM, prompt))
     }
 
-    private suspend fun run(app: XarvisApp, goal: String, plan: Plan, known: Skill? = null) {
+    private suspend fun run(app: XarvisApp, goal: String, plan: Plan, known: Skill? = null, cut: Checkpoint? = null) {
         _state.value = _state.value.copy(phase = Phase.RUNNING, plan = plan, error = null, log = emptyList())
         keepAwake(app, true)
         HandsBridge.service?.controlBanner("XARVIS (task)") { stop = true }
         val env = PhoneEnv(app, plan.title)
-        val runner = TaskRunner(env, lessons(app), skills = { name -> skills(app).find(name) })
+        val runner = TaskRunner(
+            env, lessons(app), skills = { name -> skills(app).find(name) },
+            atStep = { now, i, results -> kept(app).save(Checkpoint(goal, now, i, results, System.currentTimeMillis())) },
+        )
         progress("🧠 Plan: ${plan.title} — " + plan.steps.mapIndexed { i, st -> "${i + 1}. ${st.title.take(80)}" }.joinToString(" · "))
         val outcome = runCatching {
             // Done before with the same words: those steps again, without the brain; it only finishes or checks.
@@ -213,6 +252,7 @@ object TaskManager {
                         (if (replay.ok) "Look at the screen: if the goal is reached, answer DONE with the result. " else "It stopped there: ${replay.summary.take(160)}. Go on from here. ") +
                         "Never do one of those steps a second time (nothing may be sent twice).",
                 ))),
+                from = cut?.step ?: 0, before = cut?.let { it.results.ifEmpty { listOf("(the task was started before and cut off)") } } ?: emptyList(),
             )
         }.getOrElse { e ->
             if (e is kotlinx.coroutines.CancellationException) null else TaskRunner.Outcome(false, "It broke off: ${e.message ?: e.javaClass.simpleName}", 0, plan)
@@ -221,13 +261,14 @@ object TaskManager {
         keepAwake(app, false)
         val finished = outcome?.finished == true
         val summary = outcome?.summary ?: "Stopped."
+        kept(app).clear() // it ended here, one way or another: nothing to go on with
         remember(app, goal, plan, finished, summary)
         practiceId?.let { id -> Practice.record(app, id, outcome) }
         runCatching {
             when {
                 outcome == null || stop -> Unit
                 known != null -> if (finished) learned(app).recordRun(known.name, true, true, summary, System.currentTimeMillis()) else learned(app).delete(known.name)
-                finished && outcome.replans == 0 && outcome.asked == 0 -> runner.trail.skill(goal, System.currentTimeMillis())?.let { learned(app).learn(it, Trail.KEEP) }
+                finished && cut == null && outcome.replans == 0 && outcome.asked == 0 -> runner.trail.skill(goal, System.currentTimeMillis())?.let { learned(app).learn(it, Trail.KEEP) }
             }
         }
         _state.value = _state.value.copy(phase = Phase.DONE, question = null, result = summary)

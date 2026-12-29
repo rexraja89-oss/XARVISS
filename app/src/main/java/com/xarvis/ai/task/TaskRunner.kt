@@ -21,6 +21,8 @@ class TaskRunner(
     private val limits: Limits = Limits(),
     /** Rex's taught skills by name: a plan step that names one runs it first (fast, no brain), see [Skill]. */
     private val skills: (String) -> Skill? = { null },
+    /** Called before every step with the plan, the step's index and the results so far ([Checkpoint]). */
+    private val atStep: (Plan, Int, List<String>) -> Unit = { _, _, _ -> },
 ) {
 
     /** The phone and the brain, as the runner needs them (TaskManager on the S22; fakes in the tests). */
@@ -78,19 +80,24 @@ class TaskRunner(
     /** Rex's goal: what decides whether a Send / Upload / Install button is part of the task. */
     private var goalText = ""
     private var asked = 0
+    /** The step that was cut off last time, or -1. */
+    private var cutOffAt = -1
     /** What was done, for doing the same job again without the brain ([Trail]). */
     val trail = Trail()
 
-    suspend fun run(goal: String, approved: Plan): Outcome {
+    /** [from] and [before]: go on at that step, with the results of the ones before it (a task that was cut off). */
+    suspend fun run(goal: String, approved: Plan, from: Int = 0, before: List<String> = emptyList()): Outcome {
         startedAt = env.now()
         goalText = goal
         var plan = approved
-        val results = ArrayList<String>()
-        var index = 0
+        val results = ArrayList(before)
+        var index = from
+        cutOffAt = if (from > 0 || before.isNotEmpty()) from else -1
         var replans = 0
         var outcome: Outcome? = null
         while (index < plan.steps.size && outcome == null) {
             val step = plan.steps[index]
+            atStep(plan, index, results.toList())
             say("▶ Step ${index + 1}/${plan.steps.size}: ${step.title}")
             when (val end = runStep(goal, plan, index, results)) {
                 is StepEnd.Done -> {
@@ -152,6 +159,10 @@ class TaskRunner(
             val r = SkillRunner(env, lessons, brainHelp = false).run(named)
             if (r.ok) return StepEnd.Done(r.summary)
             history += "(Rex's skill “${named.name}” stopped: ${r.summary.take(200)} — finish this step another way)"
+        }
+        if (index == cutOffAt) {
+            trail.spoil()
+            history += "(this step was cut off last time and may be partly or fully done: look at the screen first, and never send, post, upload, call or delete a second time; if it's already done, answer DONE)"
         }
         openStepApp(plan.steps[index], history)
         while (true) {
