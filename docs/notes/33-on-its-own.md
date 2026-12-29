@@ -63,6 +63,9 @@ What made the difference: every action in a reply is carried out (`GitHubAgent.p
 - "call X" is taken only when X is in the contacts; app calls and anything longer go on as before. Never test it on a real person.
 - An alarm for "tomorrow" or "every day" is left to a brain: Android's alarm request has no date.
 - The current music volume is read back; next/previous can't be seen, so it says so.
+- **Wording exam (29 Dec 2026, `EverydayCommandsTest.otherWordings`):** 72 of 91 ways to say them were understood at first, 84 after the fix. Left to a brain on purpose, because they are too vague alone: "turn it up", "silence", "play", "next", "open settings", "flashlight", "an alarm for 7 tomorrow". "Unmute" sets 40%: the level before isn't known.
+- **Speed:** `agent/Speed.kt` times every answer made without a brain (also those that wait for an app to open, so the slow end is honest). It is in memory only and shows in the `versions`/diagnosis lines of the live line as "answers without a brain". Target: under 500 ms.
+- Live on the S22, 1.0.544: "cancel the kite reminder" was not understood (fixed, `RemindCommands.CANCEL_NAMED`).
 
 ## The rest of Codex's roadmap (29 Dec 2026, Rex: "complete everything from proposal which is possible")
 
@@ -79,3 +82,8 @@ All said in the chat; everything marked "no brain" also works offline.
 | "I'm not sad", "stop guessing my mood" | that guess isn't made again today / at all; a cry for help always counts | `agent/Emotion.kt`, `Mood.kt` |
 
 An app that couldn't be seen opening stops the steps after it ("So I didn't do the rest.").
+
+Also of that day:
+- **The activity log never keeps the words of a remembered fact**, or a forgotten one would live on there; older rows are cleaned at start (`PolicyDao.dropFacts`). "What I remember" lists every saved fact, also a pairing code once saved by mistake.
+- **Voice:** each language in a mixed reply gets its own voice (`Voice.parts`). **Shield:** job fees, gift card codes and cut-off threats count (`ScamTest.theExam`: 15 made-up scams, 15 ordinary messages).
+- **Updater:** when the newest release's small updates are still being made, it offers the version before it (`Release.before`, `Latest.coming`); before this, a new build hid a finished one.
