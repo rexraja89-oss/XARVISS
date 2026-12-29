@@ -51,6 +51,16 @@ data class Release(val version: String, val files: Map<String, FileInfo>, val pa
             return best
         }
 
+        /**
+         * The tags just before [tag], newest first: when the newest release's small updates are still being made, one of
+         * these usually has them ready (some numbers may not exist: a build that failed was never released).
+         */
+        fun before(tag: String, count: Int = 4): List<String> {
+            val m = Regex("""(v\d+\.\d+\.)(\d+)""").matchEntire(tag) ?: return emptyList()
+            val n = m.groupValues[2].toIntOrNull() ?: return emptyList()
+            return (n - 1 downTo maxOf(1, n - count)).map { m.groupValues[1] + it }
+        }
+
         /** "1.0.263" is newer than "1.0.261"; tags that aren't plain versions never are. */
         fun isNewer(candidate: String, current: String): Boolean {
             val a = candidate.split('.').map { it.toIntOrNull() ?: return false }

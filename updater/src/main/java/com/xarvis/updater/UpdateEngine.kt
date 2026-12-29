@@ -92,16 +92,23 @@ object UpdateEngine {
     /** [app] as something to install for the first time (it isn't on this phone). */
     fun absent(app: App): Installed = Installed(app, "0", File("/nonexistent/${app.pkg}.apk"), fileOf(app.pkg), null, null, absent = true)
 
-    /** The newest release ([tag], "v1.0.282") and its patches.json ([release] null while GitHub is still making it). */
-    class Latest(val tag: String, val release: Release?) {
+    /**
+     * The newest release ([tag], "v1.0.282") and its patches.json ([release] null while GitHub is still making it).
+     * [coming]: an even newer version whose small updates aren't ready yet, when [tag] is the one before it.
+     */
+    class Latest(val tag: String, val release: Release?, val coming: String? = null) {
         val version: String get() = tag.removePrefix("v")
     }
 
     /** Blocking (network). Throws when GitHub can't be reached. */
     fun latest(): Latest {
         val tag = Net.latestTag()
-        val release = runCatching { Net.text(Net.assetUrl(tag, "patches.json"))?.let { Release.parse(it) } }.getOrNull()
-        return Latest(tag, release)
+        fun ready(t: String) = runCatching { Net.text(Net.assetUrl(t, "patches.json"))?.let { Release.parse(it) } }.getOrNull()
+            ?.takeIf { it.version == t.removePrefix("v") }
+        ready(tag)?.let { return Latest(tag, it) }
+        // Not ready yet: the newest one before it that is, so a new build never hides a finished small update.
+        for (t in Release.before(tag)) ready(t)?.let { return Latest(t, it, coming = tag.removePrefix("v")) }
+        return Latest(tag, null)
     }
 
     /** What to do for [i]. Blocking (reads the installed APK when a patch might fit). */
@@ -224,6 +231,9 @@ object UpdateEngine {
             val todo = APPS.mapNotNull { installed(context, it) }
                 .map { it to choose(it, latest) }
                 .filter { (_, c) -> c is Choice.ViaPatch || c is Choice.Full }
+            if (todo.isEmpty() && latest.coming != null) {
+                return "⏳ v${latest.coming}'s small update is still being made on GitHub (about 10 minutes after a release). Ask again in a few minutes."
+            }
             if (todo.isEmpty()) return "✓ Everything here is up to date (v${latest.version}) — nothing to download."
             say("⬆ Updating to v${latest.version}: " + todo.joinToString(", ") { (i, c) -> "${i.app.label} ${mb(downloadSize(i, c))}" })
             val lines = ArrayList<String>()

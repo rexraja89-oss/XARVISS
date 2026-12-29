@@ -12,7 +12,9 @@ object QuickMath {
     private val PERCENT = Regex("""(?i)^$N ?(?:%|percent) (?:of|from) $N$""")
     private val CHANGE = Regex("""(?i)^$N ?(plus|minus|\+|-) ?$N ?(?:%|percent)$""")
     private val CONVERT = Regex("""(?i)^$N ?([a-z°²³ ]+?) (?:to|in|into|as) ([a-z°²³ ]+)$""")
-    private val HOW_MANY = Regex("""(?i)^([a-z²³ ]+?) (?:are |is )?(?:there )?in $N ?([a-z²³ ]+)$""")
+    private val HOW_MANY = Regex("""(?i)^([a-z²³ ]+?) (?:(?:are |is )?(?:there )?in|is|are|make) $N ?([a-z²³ ]+)$""")
+    private val OFF = Regex("""(?i)^$N ?(?:%|percent) (?:off|discount on|less than) $N$""")
+    private val ROOT = Regex("""(?i)^(?:the )?(?:square )?root of $N$""")
 
     /** The answer in one line, or null when [message] isn't a plain sum or unit change. */
     fun answer(message: String): String? {
@@ -20,6 +22,17 @@ object QuickMath {
         PERCENT.matchEntire(q)?.let { m ->
             val r = num(m, 1).multiply(num(m, 2)).divide(HUNDRED, MathContext.DECIMAL64)
             return "${show(num(m, 1))}% of ${show(num(m, 2))} is ${show(r)}."
+        }
+        OFF.matchEntire(q)?.let { m ->
+            val cut = num(m, 1).multiply(num(m, 2)).divide(HUNDRED, MathContext.DECIMAL64)
+            return "${show(num(m, 1))}% off ${show(num(m, 2))} is ${show(num(m, 2) - cut)} (you save ${show(cut)})."
+        }
+        ROOT.matchEntire(q)?.let { m ->
+            val v = num(m, 1)
+            if (v.signum() < 0) return "A negative number has no ordinary square root, sir."
+            val r = BigDecimal(kotlin.math.sqrt(v.toDouble())).round(MathContext(12))
+            val exact = r.multiply(r).compareTo(v) == 0
+            return "The square root of ${show(v)} is ${if (exact) "" else "about "}${show(r)}."
         }
         CHANGE.matchEntire(q)?.let { m ->
             val part = num(m, 1).multiply(num(m, 3)).divide(HUNDRED, MathContext.DECIMAL64)

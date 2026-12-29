@@ -131,4 +131,11 @@ class ReleaseTest {
         assertEquals("b" to "v1.0.541", Release.newestPlace(listOf("b" to "v1.0.541"))) // the first one went private
         assertEquals(null, Release.newestPlace(emptyList()))
     }
+
+    @Test fun theReleasesBeforeOneStillBeingMade() {
+        assertEquals(listOf("v1.0.544", "v1.0.543", "v1.0.542", "v1.0.541"), Release.before("v1.0.545"))
+        assertEquals(listOf("v1.0.1"), Release.before("v1.0.2"))
+        assertEquals(emptyList<String>(), Release.before("v1.0.1"))
+        assertEquals(emptyList<String>(), Release.before("test-a14"))
+    }
 }

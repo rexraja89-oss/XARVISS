@@ -147,9 +147,11 @@ class UpdaterActivity : Activity() {
                 return@launch
             }
             tag = latest.tag
-            status.text = "Newest on GitHub: v${latest.version}" + if (latest.release == null) {
-                "\n⏳ Its small update is still being made on GitHub (about 10 minutes after each release). Check again soon."
-            } else ""
+            status.text = when {
+                latest.coming != null -> "Newest ready: v${latest.version}\n⏳ v${latest.coming} is still being made on GitHub (about 10 minutes after each release). Check again soon."
+                latest.release == null -> "Newest on GitHub: v${latest.version}\n⏳ Its small update is still being made on GitHub (about 10 minutes after each release). Check again soon."
+                else -> "Newest on GitHub: v${latest.version}"
+            }
             for (app in UpdateEngine.APPS) {
                 val i = UpdateEngine.installed(this@UpdaterActivity, app)
                 if (i == null) {

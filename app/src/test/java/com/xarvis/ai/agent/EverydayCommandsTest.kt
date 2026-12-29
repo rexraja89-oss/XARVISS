@@ -90,4 +90,21 @@ class EverydayCommandsTest {
         }
         assertTrue(p("what is 25 times 4") == Step.Respond("25 times 4 = 100"))
     }
+
+    /** From the exam of 29 Dec 2026: 72 of 91 wordings were understood at first. */
+    @Test fun otherWordings() {
+        assertEquals(Step.Volume(Step.Volume.How.DOWN), EverydayCommands.parse("turn the volume down a bit"))
+        assertEquals(Step.Volume(Step.Volume.How.SET, 50), EverydayCommands.parse("set the volume to half"))
+        assertEquals(Step.Volume(Step.Volume.How.SET, 100), EverydayCommands.parse("max volume"))
+        assertEquals(Step.Volume(Step.Volume.How.SET, 40), EverydayCommands.parse("unmute"))
+        assertEquals(Step.Music(Step.Music.Key.PREVIOUS), EverydayCommands.parse("go back one song"))
+        assertEquals(Step.Storage, EverydayCommands.parse("is my storage full"))
+        assertEquals(Step.Battery, EverydayCommands.parse("is my phone charging"))
+        assertEquals(Step.SettingsPage("Wi-Fi"), EverydayCommands.parse("wifi settings"))
+        assertEquals("20% off 350 is 280 (you save 70).", QuickMath.answer("what's 20 percent off 350"))
+        assertEquals("The square root of 81 is 9.", QuickMath.answer("square root of 81"))
+        assertEquals("The square root of 2 is about 1.4142.", QuickMath.answer("what is the square root of 2"))
+        assertEquals("12 feet is 3.6576 m.", QuickMath.answer("how many meters is 12 feet"))
+        for (m in listOf("game settings", "what is the root of the problem", "how many people are 12 feet tall", "sound on the video is bad", "storage room", "is my friend's phone charging")) assertEquals(m, null, EverydayCommands.parse(m))
+    }
 }

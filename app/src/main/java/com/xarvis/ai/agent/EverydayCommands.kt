@@ -12,13 +12,13 @@ import java.util.Locale
  */
 object EverydayCommands {
     private const val HEY = """^(?:(?:hey |ok(?:ay)? )?(?:xarvis|jarvis)[, ]+)?(?:please |can you (?:please )?|could you (?:please )?)?"""
-    private const val END = """(?:,? (?:please|now|for me|sir|right now))*[.!?]*$"""
+    private const val END = """(?: (?:a (?:bit|little)|some more|a bit more))?(?:,? (?:please|now|for me|sir|right now))*[.!?]*$"""
     private fun re(s: String) = Regex(HEY + "(?:$s)" + END, RegexOption.IGNORE_CASE)
 
     private val TIME = re("""(?:what(?:'s| is)? (?:the )?|tell me (?:the )?)?(?:current )?time(?: is it)?(?: now)?|what time is it|(?:time|samay) kya hua(?: hai)?|kitne baje(?: hain?)?""")
     private val DATE = re("""(?:what(?:'s| is)? |tell me )?(?:today's |the |todays )?(?:date|day)(?: is it)?(?: today)?|what day is (?:it|today)|aaj (?:kya|kaun ?sa) (?:din|date|tareekh)(?: hai)?""")
-    private val BATTERY = re("""(?:how much |what(?:'s| is) (?:the |my )?|check (?:the |my )?|show (?:the |my )?)?(?:phone )?(?:battery|charge)(?: (?:do i have|is left|left|level|status|percentage|percent))*|battery kitni(?: hai)?""")
-    private val STORAGE = re("""(?:how much |what(?:'s| is) (?:the |my )?|check (?:the |my )?|show (?:the |my )?)?(?:free |phone )?(?:storage|space|memory space)(?: (?:do i have|is left|left|is free|free|status|on (?:this|my) phone))+|(?:check|show) (?:the |my )?(?:free )?storage|free (?:storage|space)""")
+    private val BATTERY = re("""(?:how much |what(?:'s| is) (?:the |my )?|check (?:the |my )?|show (?:the |my )?)?(?:phone )?(?:battery|charge)(?: (?:do i have|is left|left|level|status|percentage|percent))*|battery kitni(?: hai)?|is (?:my |the )?(?:phone|battery) (?:charging|charged|full)""")
+    private val STORAGE = re("""(?:how much |what(?:'s| is) (?:the |my )?|check (?:the |my )?|show (?:the |my )?)?(?:free |phone )?(?:storage|space|memory space)(?: (?:do i have|is left|left|is free|free|status|on (?:this|my) phone))+|(?:check|show) (?:the |my )?(?:free )?storage|free (?:storage|space)|storage|is (?:my |the )?(?:phone(?:'s)? )?(?:storage|space|memory|phone) full""")
     private val BT = re("""is (?:the |my )?bluetooth (?:on|off|connected)|bluetooth status|(?:what|which devices?)(?:'s| is| are) connected (?:to|on|by) (?:my |the )?bluetooth""")
     private val ALARM = re("""(?:set |put |make |create )?(?:an |the |my )?alarm (?:for |at |to )?(\d.{0,40}?)|wake me(?: up)? at (\d.{0,30}?)|(\d{1,2}(?:[:.]\d{2})?) baje (?:ka alarm (?:lagao|laga do)|uthana|jagana)""")
     private val TIMER = re("""(?:set |start |put )?(?:an |a |the )?timer (?:for |of )?(.{1,30}?)|(?:set |start )?(?:a |an )?(.{1,25}?) timer""")
@@ -26,19 +26,24 @@ object EverydayCommands {
     private val VOL_SET = re("""(?:set |put |turn |change )?(?:the )?(?:media |music )?(?:volume|sound) (?:to |at )?(\d{1,3}) ?(?:%|percent)?""")
     private val VOL_UP = re("""(?:turn |put )?(?:the )?(?:volume|sound) (?:up|higher)|(?:turn up|raise|increase) (?:the )?(?:volume|sound)|(?:make it )?louder|(?:awaz|awaaz|volume) (?:badhao|badha do)""")
     private val VOL_DOWN = re("""(?:turn |put )?(?:the )?(?:volume|sound) (?:down|lower)|(?:turn down|lower|decrease|reduce) (?:the )?(?:volume|sound)|(?:make it )?quieter|(?:awaz|awaaz|volume) (?:kam karo|kam kar do)""")
-    private val VOL_MAX = re("""(?:turn |put |set )?(?:the )?(?:volume|sound) (?:to |at )?(?:max|maximum|full)|full volume""")
+    private val VOL_MAX = re("""(?:turn |put |set )?(?:the )?(?:volume|sound) (?:to |at )?(?:max|maximum|full)|(?:full|max|maximum) volume""")
+    private val VOL_HALF = re("""(?:turn |put |set )?(?:the )?(?:volume|sound) (?:to |at )?half|half volume""")
+    /** Back to something you can hear; what it was before isn't known. */
+    private val UNMUTE = re("""unmute(?: (?:the )?(?:volume|sound|music|phone|media))?|(?:turn (?:the )?)?(?:volume|sound) (?:back )?on""")
     private val VOL_MUTE = re("""mute(?: (?:the )?(?:volume|sound|music|phone|media))?|(?:volume|sound) off|turn off (?:the )?(?:volume|sound)""")
 
     private const val MUSIC = """(?:the |my )?(?:music|song|audio|playback)"""
     private val PAUSE = re("""(?:pause|stop) $MUSIC|pause|(?:music|gaana|gana) (?:band karo|roko|rok do)""")
     private val PLAY = re("""(?:play|resume|continue|start) $MUSIC|(?:music|gaana|gana) (?:chalao|chala do|bajao)""")
     private val NEXT = re("""(?:play |skip to )?(?:the )?next (?:song|track|music)|skip (?:this |the )?(?:song|track)|agla (?:gaana|gana)(?: (?:chalao|bajao))?""")
-    private val PREVIOUS = re("""(?:play |go back to )?(?:the )?(?:previous|last) (?:song|track)|pichla (?:gaana|gana)(?: (?:chalao|bajao))?""")
+    private val PREVIOUS = re("""(?:play |go back to )?(?:the )?(?:previous|last) (?:song|track)|go back (?:one|a) (?:song|track)|pichla (?:gaana|gana)(?: (?:chalao|bajao))?""")
 
     private val HOME = re("""(?:go |take me )?(?:to (?:the )?)?home(?: ?screen)?|(?:show|open) (?:the )?home ?screen""")
     private val RECENTS = re("""(?:show |open )?(?:the |my )?recent apps|recents""")
     private val NOTIFICATIONS = re("""(?:show|open|pull down) (?:the |my )?notifications?(?: panel| bar)?""")
     private val PAGE = re("""(?:open |show |go to )(?:the |my )?(.{3,20}?) (?:settings?|page|setting page)""")
+
+    private val PAGE_SHORT = re("""(?:the |my )?(.{3,20}?) settings""")
 
     private val CALL = re("""(?:call|ring|dial|phone) (?:to )?([\p{L}][\p{L}\d .'-]{1,30}?)|([\p{L}][\p{L}\d .'-]{1,30}?) ko (?:call|phone|fone) (?:karo|kar do|lagao|laga do)""")
     private val NUMBER = re("""(?:what(?:'s| is) |show (?:me )?|find |tell me )?([\p{L}][\p{L}\d .-]{1,30}?)(?:'s|’s) (?:phone |mobile |contact )?number|(?:find|show(?: me)?) (?:the )?(?:phone |contact )?number (?:of|for) ([\p{L}][\p{L}\d .-]{1,30}?)""")
@@ -66,6 +71,8 @@ object EverydayCommands {
         arg(TIMER, t)?.let { a -> if (DURATION.matches(a.trim())) return TimeSpecs.seconds(duration(a))?.let(Step::Timer) }
         VOL_SET.matchEntire(t)?.let { m -> return m.groupValues[1].toInt().takeIf { it <= 100 }?.let { Step.Volume(Step.Volume.How.SET, it) } }
         if (VOL_MAX.matches(t)) return Step.Volume(Step.Volume.How.SET, 100)
+        if (VOL_HALF.matches(t)) return Step.Volume(Step.Volume.How.SET, 50)
+        if (UNMUTE.matches(t)) return Step.Volume(Step.Volume.How.SET, 40)
         if (VOL_MUTE.matches(t)) return Step.Volume(Step.Volume.How.SET, 0)
         if (VOL_UP.matches(t)) return Step.Volume(Step.Volume.How.UP)
         if (VOL_DOWN.matches(t)) return Step.Volume(Step.Volume.How.DOWN)
@@ -76,7 +83,7 @@ object EverydayCommands {
         if (HOME.matches(t)) return Step.Show("home")
         if (RECENTS.matches(t)) return Step.Show("recents")
         if (NOTIFICATIONS.matches(t)) return Step.Show("notifications")
-        arg(PAGE, t)?.let { a -> PAGES[a.lowercase()]?.let { return Step.SettingsPage(it) } }
+        (arg(PAGE, t) ?: arg(PAGE_SHORT, t))?.let { a -> PAGES[a.lowercase()]?.let { return Step.SettingsPage(it) } }
         QuickMath.answer(t)?.let { return Step.Respond(it) }
         return null
     }
