@@ -177,21 +177,21 @@ class JobLetterTest {
     private val cv = """
         SAJJAD RAJA
         SENIOR SUPERVISOR | BLASTING & PAINTING | WORKSITE INSTRUCTOR & TRAINER
-        UAE • rexraja89@gmail.com • Primary: +971 56 630 9286
-        Secondary: +971 56 280 2520 • WhatsApp: +91 86929 75316
+        UAE • sample.person@example.com • Primary: +971 50 000 0001
+        Secondary: +971 50 000 0002 • WhatsApp: +91 90000 00003
         PROFESSIONAL PROFILE
-        Blasting and painting senior supervisor with an industrial career since 2010 across the UAE, Qatar, Nigeria and India.
+        Blasting and painting senior supervisor with an industrial career for years across several countries.
         TRAINING & WORKFORCE DEVELOPMENT
         • Conduct toolbox talks and practical safety briefings for painting and blasting crews.
         PROFESSIONAL EXPERIENCE
         • Executed and supported supervision of coating work on offshore platform modules, jackets and marine structures.
-        • Led painting and insulation work on the Dangote Petroleum Refinery & Fertilizer project, Lagos.
+        • Led painting and insulation work on the Example Petroleum Refinery & Fertilizer project, Lagos.
     """.trimIndent()
 
     @Test fun readsTheCv() {
         val p = JobLetter.profileFrom(cv)
         assertEquals("Sajjad Raja", p.name)
-        assertEquals("rexraja89@gmail.com", p.email)
+        assertEquals("sample.person@example.com", p.email)
         assertEquals(3, p.phones.size)
         assertTrue(p.summary.startsWith("Blasting and painting senior supervisor"))
     }
@@ -203,8 +203,8 @@ class JobLetterTest {
         assertEquals("Application: Painting Supervisor – Sajjad Raja", subject)
         assertTrue(body.contains("Painting Supervisor position with Saipem in Bonny Island"))
         assertTrue(body.contains("offshore platform modules"))
-        assertTrue(body.contains("Dangote"))
-        assertTrue(body.trimEnd().endsWith("rexraja89@gmail.com"))
+        assertTrue(body.contains("Example"))
+        assertTrue(body.trimEnd().endsWith("sample.person@example.com"))
         assertNotNull(JobLetter.highlights(p, "training of blasters").firstOrNull { it.contains("toolbox") })
     }
 
