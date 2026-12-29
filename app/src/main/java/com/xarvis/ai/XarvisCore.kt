@@ -338,7 +338,7 @@ class XarvisCore(context: Context) {
                     tasks.stop()
                     "Stopping the task."
                 }
-                "status" -> tasks.statusLine()
+                "status" -> tasks.status(appContext)
                 "resume" -> {
                     val cut = tasks.cutOff(appContext)
                     tasks.resume(appContext, from = com.xarvis.ai.task.TaskManager.Reporter(peer.name, taskNewsTo(peer)))
@@ -1272,6 +1272,8 @@ class XarvisCore(context: Context) {
         lastUpdateCheck = System.currentTimeMillis()
         Updates.newerVersion()?.let { v -> _state.update { it.copy(update = v) } }
     }
+
+    init { com.xarvis.ai.task.TaskManager.chat = ::post }
 
     private fun post(text: String) {
         _state.update { it.copy(messages = it.messages + ChatMessage(false, text)) }

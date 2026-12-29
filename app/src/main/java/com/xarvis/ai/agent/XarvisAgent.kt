@@ -1203,7 +1203,7 @@ class XarvisAgent(
             ?.let { name -> link.pairedPeers().firstOrNull { it.name == name } }
         val busyHere = tasks.busy()
         val here = named == null && canHere && when (cmd) {
-            is com.xarvis.ai.task.TaskCommands.Cmd.Answer, com.xarvis.ai.task.TaskCommands.Cmd.Stop, com.xarvis.ai.task.TaskCommands.Cmd.Status -> busyHere
+            is com.xarvis.ai.task.TaskCommands.Cmd.Answer, com.xarvis.ai.task.TaskCommands.Cmd.Stop -> busyHere
             else -> true
         }
         if (here) {
@@ -1238,7 +1238,7 @@ class XarvisAgent(
                     tasks.stop()
                     Reply("⏹ Stopping the task.")
                 }
-                com.xarvis.ai.task.TaskCommands.Cmd.Status -> Reply("🧠 ${tasks.statusLine()}")
+                com.xarvis.ai.task.TaskCommands.Cmd.Status -> Reply("🧠 ${tasks.status(appContext)}")
                 com.xarvis.ai.task.TaskCommands.Cmd.Resume -> {
                     val cut = tasks.cutOff(appContext)
                     tasks.resume(appContext)?.let { Reply("🧠 I can't go on, sir: $it") }
@@ -1246,7 +1246,7 @@ class XarvisAgent(
                 }
             }
         }
-        if ((cmd is com.xarvis.ai.task.TaskCommands.Cmd.Answer || cmd is com.xarvis.ai.task.TaskCommands.Cmd.Stop || cmd is com.xarvis.ai.task.TaskCommands.Cmd.Status) && canHere && named == null && link.pairedPeers().isEmpty()) {
+        if ((cmd is com.xarvis.ai.task.TaskCommands.Cmd.Answer || cmd is com.xarvis.ai.task.TaskCommands.Cmd.Stop) && canHere && named == null && link.pairedPeers().isEmpty()) {
             return Reply("🧠 ${tasks.statusLine()}")
         }
         val peer = named ?: link.reachable().firstOrNull()?.first

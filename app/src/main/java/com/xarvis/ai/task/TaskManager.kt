@@ -280,10 +280,20 @@ object TaskManager {
         if (outcome != null) scope.launch { runCatching { runner.reflect(goal, outcome) } }
     }
 
-    /** Tells the phone that asked for the task (if another one did). */
+    /** Writes a line in this phone's own chat; set by XarvisCore. */
+    @Volatile var chat: ((String) -> Unit)? = null
+
+    /** Tells the phone that asked for the task; asked here, how it ended goes into this phone's chat. */
     private fun report(text: String) {
-        reporter?.let { r -> runCatching { r.send(text) } }
+        val r = reporter
+        if (r != null) runCatching { r.send(text) }
+        else if (practiceId == null && ENDINGS.any { text.startsWith(it) }) runCatching { chat?.invoke(text) }
     }
+    private val ENDINGS = listOf("🏁", "⏹", "⚠")
+
+    /** [statusLine], with the task that was cut off when nothing is running. */
+    fun status(context: Context): String = statusLine() +
+        (cutOff(context)?.let { " ⏸ ${it.line()} Say \"continue the task\" to go on from there." } ?: "")
 
     /** A line for "task status" (here or from the other phone). */
     fun statusLine(): String {
