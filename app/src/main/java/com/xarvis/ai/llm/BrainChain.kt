@@ -164,12 +164,16 @@ class BrainChain(context: Context) {
      * only Gemini, it uses Gemini's two models; with more brains, it's a real multi-company review.
      */
     suspend fun council(systemPrompt: String, message: String, onStage: (String) -> Unit): Answer {
-        val e = enabled()
+        val e = brains(freeOnly = true).ifEmpty { enabled() } // two answers for one question: not on Rex's paid credit
         if (e.size == 1 && e[0] === gemini) {
             return Answer(gemini.council(systemPrompt, message, onStage), "Gemini · council")
         }
         return councilOf(e, systemPrompt, message, onStage)
     }
+
+    /** "Ask the council …": several free brains at once, then one compares them ([Panel]). */
+    suspend fun panel(question: String, pages: String, onStage: (String) -> Unit): Panel.Result =
+        Panel.ask(awakeFirst(brains(freeOnly = true), "chat"), question, pages, onStage)
 
     companion object {
         /** The key id of Rex's own brain ([Own]). */

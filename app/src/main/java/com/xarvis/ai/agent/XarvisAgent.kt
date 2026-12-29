@@ -201,6 +201,27 @@ class XarvisAgent(
     private var adWatch: kotlinx.coroutines.Job? = null
     private val controlScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
+    /** "Ask the council …": only the question goes out, never memories, chats or files. */
+    private suspend fun askCouncil(question: String, onPartial: (String) -> Unit): Reply {
+        if (settings.getBoolean("privateLock", false)) return Reply("The 🔒 lock is on, so nothing leaves this phone. Unlock it if the council may see this question.")
+        if (!cloud.online()) return Reply("The council needs the internet, and this phone is offline.")
+        onPartial("Looking for sources…")
+        val found = webResults(question).takeIf { it.startsWith("1. ") }.orEmpty() // else it only says that nothing was found
+        val r = try {
+            cloud.panel(question, found, onPartial)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Reply("The council couldn't meet: ${e.message ?: "no free brain answered"}. Try again in a few minutes.")
+        }
+        return Reply(com.xarvis.ai.llm.Panel.show(r, Regex("""(?m)^ +(https?://\S+)$""").findAll(found).map { it.groupValues[1] }.toList()))
+    }
+
+    /** Brave (keyed, reliable) first; DuckDuckGo when there's no key or it's empty. Blank when nothing was found. */
+    private suspend fun webResults(query: String): String = runCatching {
+        braveKey()?.let { com.xarvis.ai.tools.BraveSearch.web(query, it) }?.ifBlank { null } ?: com.xarvis.ai.tools.WebSearch.search(query)
+    }.getOrDefault("")
+
     /** Whether [name] is in this phone's contacts: only then is "call [name]" plain enough to do without a brain. */
     private suspend fun known(name: String): Boolean =
         runCatching { com.xarvis.ai.tools.ContactFinder(appContext).find(name)?.isNotEmpty() == true }.getOrDefault(false)
@@ -395,6 +416,7 @@ class XarvisAgent(
                 // "open <two words>" for a video's title ("open ATLAS Bench").
                 ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
                 ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
+                ?: com.xarvis.ai.llm.Panel.question(message)?.let { askCouncil(it, onPartial) }
                 ?: EverydayCommands.parse(message)?.let { run(listOf(it)) }
                 ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
                 ?: EverydayCommands.numberOf(message)?.takeIf { known(it) }?.let { run(listOf(Step.FindContact(it))) }
@@ -774,10 +796,7 @@ class XarvisAgent(
         for (l in lookups.take(2)) found += "Wikipedia on \"${l.query}\":\n" + WebLookup.lookup(l.query)
         for (w in webreads.take(1)) found += com.xarvis.ai.tools.WebRead.read(w.url)
         for (s in websearches.take(1)) {
-            // Brave (keyed, reliable) first; fall back to DuckDuckGo scraping if there's no key or it's empty.
-            val brave = braveKey()?.let { com.xarvis.ai.tools.BraveSearch.web(s.query, it) }?.ifBlank { null }
-            val results = brave ?: com.xarvis.ai.tools.WebSearch.search(s.query)
-            found += "Web search for \"${s.query}\":\n" + results
+            found += "Web search for \"${s.query}\":\n" + webResults(s.query)
         }
         for (r in recalls.take(2)) found += recall(r.query)
         if (news) found += com.xarvis.ai.know.ProjectBrain.whatsNew(appContext)
