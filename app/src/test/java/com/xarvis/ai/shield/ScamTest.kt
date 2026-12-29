@@ -20,6 +20,20 @@ class ScamTest {
         assertTrue(lvl("Aapka SBI khata band ho jayega, KYC update karein turant") >= Level.WARN)
     }
 
+    /** Missed in the exam of 29 Dec 2026 (12 of 15 made-up scams caught), and its one false alarm. */
+    @Test fun theExam() {
+        for (m in listOf(
+            "HR: You are selected for a job in Canada. Pay 1500 processing fee for the visa today to confirm",
+            "Boss here, I'm in a meeting. Buy 5 gift cards and send me the codes urgently",
+            "Your electricity will be disconnected tonight. Call this number immediately to pay the bill",
+            "Update your details to keep your account",
+        )) assertTrue(m, lvl(m) >= Level.WARN)
+        for (m in listOf(
+            "Please update the site details in the sheet", "Reminder: electricity bill of AED 210 is due on 5 January",
+            "Power is cut in the office today, work from the site", "Your job interview is confirmed for Monday 10 am", "I got her a gift card for the birthday",
+        )) assertEquals(m, Level.SAFE, lvl(m))
+    }
+
     @Test fun ordinaryMessagesStayQuiet() {
         assertEquals(Level.SAFE, lvl("Hey Rex, are we meeting at 7 for dinner?"))
         assertEquals(Level.SAFE, lvl("Your salary of AED 9,500 has been credited to your account"))

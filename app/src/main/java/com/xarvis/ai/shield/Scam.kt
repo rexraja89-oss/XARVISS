@@ -31,7 +31,12 @@ object Scam {
     private val CODE_MESSAGE = re("""\b(otp|one[- ]time|verification code|login code|security code|is your .{0,20}code)\b""")
     private val ACCOUNT_THREAT = re("""\b(blocked|suspended|deactivated|frozen|locked|restricted|closed|expire[sd]?|expiring|will be (?:blocked|closed|suspended)|band ho|block ho)\b""")
     private val ACCOUNT_WORD = re("""\b(account|card|kyc|emirates id|eid|pan|aadhaar|aadhar|uae ?pass|sim|bank|wallet|khata)\b""")
-    private val UPDATE_ASK = re("""\b(update|verify|confirm|re-?activate|unlock|validate)\b.{0,30}\b(kyc|account|details|card|emirates id|pan|aadhaar|information|info)\b""")
+    private val UPDATE_ASK = re("""\b(update|verify|confirm|re-?activate|unlock|validate)\b.{0,30}\b(kyc|account|card|emirates id|pan|aadhaar|(?:your|ur|apna|apni)\b.{0,20}\b(?:details|information|info))\b""")
+    /** Real employers and visa offices never take a fee for a job. */
+    private val JOB_FEE = re("""\b(job|vacancy|offer letter|employment|recruit\w*|visa|selected|interview)\b.{0,120}\b(pay|deposit|transfer|send)\b.{0,40}\b(fees?|charges?|deposit)\b""")
+    private val GIFT_CODES = re("""\bgift ?cards?\b.{0,80}\b(codes?|numbers?|pictures?|photos?|scratch)\b""")
+    private val CUT_OFF = re("""\b(electricity|power|water|gas|internet|line|sim|dewa|sewa|bijli)\b.{0,40}\b(disconnected|cut off|cut|terminated|kat jaye\w*|band ho)\b""")
+    private val CALL_OR_PAY = re("""\b(call|contact|pay|click|whatsapp)\b""")
     private val PRIZE = re("""\b(you (?:have )?won|winner|lottery|lucky draw|prize|jackpot|congratulations.{0,40}(?:won|selected|reward)|claim your|inaam|lottery lagi)\b""")
     private val PARCEL = re("""\b(parcel|package|shipment|delivery|courier)\b""")
     private val PARCEL_TRAP = re("""\b(fee|customs|pay|held|on hold|failed|unable to deliver|incomplete address|update (?:your )?address|reschedule)\b""")
@@ -40,6 +45,7 @@ object Scam {
     private val INVEST_HOOK = re("""\b(guaranteed|double your|daily profit|\d{2,3}% (?:profit|return)|risk[- ]free|returns? (?:daily|weekly))\b""")
     private val PAY = re("""\b(send money|transfer|pay now|make (?:a )?payment|payment link|gift cards?|recharge|aed|rs\.?|inr|₹|\$|usdt)\b""")
     private val URGENT = re("""\b(urgent|urgently|immediately|right now|within \d+ ?(?:hours?|hrs?|minutes?|mins?)|today only|last chance|final (?:notice|warning)|abhi|turant|jaldi)\b""")
+    private val URGENT_CUT = re("""\b(tonight|today|now|immediately|urgent\w*|within \d+|aaj|abhi|turant)\b""")
     private val REMOTE_APP = re("""\b(anydesk|any desk|teamviewer|quick ?support|rustdesk|airdroid|install (?:this|the) app|download (?:this|the) app|\.apk)\b""")
     private val FAMILY_NEW_NUMBER = re("""\b(new number|lost my phone|phone (?:is )?broken)\b.{0,80}\b(send|transfer|money|pay|help)\b""")
 
@@ -74,6 +80,9 @@ object Scam {
         if (PARCEL.containsMatchIn(t) && PARCEL_TRAP.containsMatchIn(t)) { score += 2; reasons += "A \"parcel is held / pay a small fee\" message — the most common fake-delivery scam." }
         if (JOB.containsMatchIn(t)) { score += 2; reasons += "An easy-money job offer (liking videos, small tasks, daily pay) — these end with you paying them." }
         if (INVEST.containsMatchIn(t) && INVEST_HOOK.containsMatchIn(t)) { score += 2; reasons += "It promises guaranteed or very high profits — real investments never do." }
+        if (JOB_FEE.containsMatchIn(t)) { score += 2; reasons += "It wants a fee for a job or visa. Real employers never charge you; check with the company on its own number." }
+        if (GIFT_CODES.containsMatchIn(t)) { score += 2; reasons += "It asks for gift card codes. Whoever it says it's from, that's how scammers take money: call the person first." }
+        if (CUT_OFF.containsMatchIn(t) && CALL_OR_PAY.containsMatchIn(t) && URGENT_CUT.containsMatchIn(t)) { score += 2; reasons += "It threatens to cut your electricity, water or line unless you call or pay now. Look at the company's own app instead." }
         if (FAMILY_NEW_NUMBER.containsMatchIn(t)) { score += 2; reasons += "\"New number / lost my phone, send money\" — call the person on their old number first." }
         if (PAY.containsMatchIn(t) && URGENT.containsMatchIn(t)) { score += 1; reasons += "It pushes you to pay or act urgently." } else if (URGENT.containsMatchIn(t) && score > 0) score += 1
 
