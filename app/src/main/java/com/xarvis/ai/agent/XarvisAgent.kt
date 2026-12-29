@@ -370,6 +370,10 @@ class XarvisAgent(
                 ?: com.xarvis.ai.watch.WatchCommands.parse(message)?.let { watchCommand(it) }
                 ?: com.xarvis.ai.rescue.RescueCommands.parse(message)?.let { rescueCommand(it, message) }
                 ?: com.xarvis.ai.form.FormCommands.parse(message)?.let { formCommand(it, message) }
+                // No brain needed, so these also work without internet. Before PhoneControl, which takes any
+                // "open <two words>" for a video's title ("open ATLAS Bench").
+                ?: TorchCommand.parse(message)?.let { run(listOf(Step.Flashlight(it))) }
+                ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
                 ?: PhoneControl.parse(message)?.let { phoneControl(it) }
                 ?: com.xarvis.ai.shield.ShieldCommands.parse(message)?.let { shieldCommand(it) }
                 ?: com.xarvis.ai.aware.AwareCommands.parse(message)?.let { awareCommand(it, onPartial) }
@@ -387,8 +391,6 @@ class XarvisAgent(
                     val named = DeviceLink.namedIn(message, link.pairedPeers().map { it.name })
                     run(listOf(Step.RemoteScreen(named)))
                 } else null)
-                // "open Calculator": no brain needed, so it also works without internet.
-                ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
         memory.logInteraction(message, response.text, chatId)
         return response
@@ -661,6 +663,10 @@ class XarvisAgent(
         if (!usesTools(raw) && skippedTool(ToolCalls.visibleText(raw))) {
             runCatching { ask(TOOL_NUDGE) }.getOrNull()?.takeIf(::usesTools)?.let { raw = it }
         }
+        // "Flashlight is now on, sir." with no tool asked for: nothing happened. Ask once more for the tool.
+        if (ToolCalls.parse(raw).isEmpty() && FileBlocks.split(raw).first.isEmpty() && Claims.saysDone(message, ToolCalls.visibleText(raw))) {
+            runCatching { ask(Claims.NUDGE) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { raw = it }
+        }
         // "since the time I built you" once got the clock: time only when Rex asks about time.
         if (mistakenTime(message, ToolCalls.parse(raw))) {
             runCatching { ask(NOT_TIME_NUDGE) }.getOrNull()?.takeIf { !mistakenTime(message, ToolCalls.parse(it)) }?.let { raw = it }
@@ -900,11 +906,13 @@ class XarvisAgent(
             }
         }
         val searched = foundFiles.toList().also { foundFiles.clear() }
-        if (steps.isEmpty()) return Reply(text.ifEmpty { "…" }, searched, via = lastVia)
+        val claims = Claims.saysDone(message, text)
+        if (steps.isEmpty()) return Reply(if (claims && searched.isEmpty()) Claims.NOT_DONE else text.ifEmpty { "…" }, searched, via = lastVia)
         val results = run(steps)
         // Gemma tends to claim the photo is already taken ("I have taken a photo…") before the camera has
         // even opened; for camera steps the step's own message says what really happened.
-        val said = if (steps.any { it is Step.TakePhoto || it is Step.WhoIsThis }) "" else text
+        // The same for anything else it says is done: only the steps know.
+        val said = if (claims || steps.any { it is Step.TakePhoto || it is Step.WhoIsThis }) "" else text
         val reply = if (said.isEmpty()) results else results.copy(text = "$said\n${results.text}")
         return reply.copy(files = searched + reply.files, via = lastVia)
     }

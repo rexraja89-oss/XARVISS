@@ -30,3 +30,9 @@ Rex: "start with honest results". "Opening Calculator." was said as soon as Andr
 - Flashlight: Android's torch callback. Alarm: the next alarm Android reports (an earlier one hides ours, then it says so). Call: the sound system's call mode. A timer can't be seen, so the words say so.
 - `agent/OpenCommand` (`OpenCommandTest`): a plain "open X" / "X kholo" goes without a brain, so it works offline too, but only when an app is surely called that (`AppNames.sure`).
 - Still taken at their word: Eyes, remote control, Bluetooth and Wi-Fi panels, the phone agent's own `open` (it looks at the screen in its next step).
+- **A brain's words are not a result (29 Dec 2026, found on the S22 with Rex):** "turn on the flashlight" → a cloud brain
+  answered "Flashlight is now on, sir." with no TOOL line; the light was off and the activity log had no entry. Now
+  `agent/Claims.kt` spots a reply that says a phone job is done: with no tool it is asked once more for the TOOL line
+  (`NUDGE`), and if there's still none Rex gets `NOT_DONE`; when tools did run, only the steps' own messages are shown.
+  The torch (`agent/TorchCommand.kt`) and "open X" need no brain, and both come before `PhoneControl`, whose "open <two
+  words>" means a video's title ("open ATLAS Bench" got "I couldn't find that video").
