@@ -84,6 +84,12 @@ object AppNames {
         return bestApp
     }
 
+    /** Like [best], but only when [name] is surely that app: its own name, or one of Rex's names for it. */
+    fun sure(name: String, apps: List<InstalledApp>): InstalledApp? {
+        val q = cleanQuery(name)
+        return best(name, apps)?.takeIf { normalize(it.label) == q || q in ALIASES }
+    }
+
     private fun score(candidate: String, label: String, pkg: String): Int = when {
         candidate.contains('.') -> if (pkg == candidate) 100 else 0 // a package name
         label == candidate -> 90

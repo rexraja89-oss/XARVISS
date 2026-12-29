@@ -2,6 +2,7 @@ package com.xarvis.ai.workflow
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
@@ -9,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.telephony.PhoneNumberUtils
@@ -19,7 +23,11 @@ import android.telephony.TelephonyManager
 import com.xarvis.ai.tools.ContactsDirectory
 import com.xarvis.ai.tools.PermissionGate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
@@ -44,7 +52,9 @@ class PhoneActions(context: Context) {
         if (direct) {
             if (!PermissionGate.has(appContext, CALL)) PermissionGate.request(CALL)
             if (PermissionGate.has(appContext, CALL)) {
-                return start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", who.number, null)), "Calling ${who.display}.")
+                val asked = start(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", who.number, null)), "Calling ${who.display}.")
+                if (!asked.success || inCall()) return asked
+                return StepResult(true, "I asked the phone to call ${who.display}, but I can't see a call running. Look at the screen.", unseen = true)
             }
         }
         return start(
@@ -77,6 +87,16 @@ class PhoneActions(context: Context) {
                 handsfree -> append(" Put it on speaker or your earpiece if it doesn't switch on its own.")
             }
         })
+    }
+
+    /** Whether a call is running, within a few seconds of placing it (the sound system knows, without a permission). */
+    private suspend fun inCall(): Boolean {
+        val audio = appContext.getSystemService(AudioManager::class.java) ?: return false
+        repeat(20) {
+            if (audio.mode == AudioManager.MODE_IN_CALL) return true
+            delay(300)
+        }
+        return false
     }
 
     suspend fun whatsApp(target: String, text: String?): StepResult {
@@ -145,7 +165,7 @@ class PhoneActions(context: Context) {
 
     // ---- Flashlight ----
 
-    fun flashlight(on: Boolean): StepResult {
+    suspend fun flashlight(on: Boolean): StepResult {
         val cameras = appContext.getSystemService(CameraManager::class.java)
             ?: return StepResult(false, "This phone has no flashlight.")
         val id = runCatching {
@@ -155,29 +175,61 @@ class PhoneActions(context: Context) {
         }.getOrNull() ?: return StepResult(false, "This phone has no flashlight.")
         return try {
             cameras.setTorchMode(id, on)
-            StepResult(true, if (on) "Flashlight on." else "Flashlight off.")
+            when (torch(cameras, id, on)) {
+                true -> StepResult(true, if (on) "Flashlight on." else "Flashlight off.")
+                false -> StepResult(false, "I tried, but the flashlight is still ${if (on) "off" else "on"}.")
+                null -> StepResult(true, "I switched the flashlight ${if (on) "on" else "off"}, but Android didn't confirm it.", unseen = true)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             StepResult(false, "I couldn't switch the flashlight ${if (on) "on" else "off"}: the camera is busy.")
         }
     }
 
+    /** Whether Android says the light [id] is as wanted ([on]) within 1.5 s; null when it says nothing. */
+    private suspend fun torch(cameras: CameraManager, id: String, on: Boolean): Boolean? {
+        val state = MutableStateFlow<Boolean?>(null)
+        val callback = object : CameraManager.TorchCallback() {
+            override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { if (cameraId == id) state.value = enabled }
+        }
+        cameras.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
+        return try {
+            withTimeoutOrNull(1_500) { state.first { it == on } }
+            state.value?.let { it == on }
+        } finally {
+            cameras.unregisterTorchCallback(callback)
+        }
+    }
+
     // ---- Alarms and timers ----
 
-    fun alarm(hour: Int, minute: Int, label: String?): StepResult {
+    suspend fun alarm(hour: Int, minute: Int, label: String?): StepResult {
         val intent = Intent(AlarmClock.ACTION_SET_ALARM)
             .putExtra(AlarmClock.EXTRA_HOUR, hour)
             .putExtra(AlarmClock.EXTRA_MINUTES, minute)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
         label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
         val shown = String.format(Locale.US, "%d:%02d %s", (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
-        return start(intent, "Alarm set for $shown" + (label?.let { " ($it)" } ?: "") + ".")
+        val wanted = Landing.nextAt(hour, minute, System.currentTimeMillis())
+        val asked = start(intent, "Alarm set for $shown" + (label?.let { " ($it)" } ?: "") + ".")
+        if (!asked.success) return asked
+        val alarms = appContext.getSystemService(AlarmManager::class.java)
+        var seen = Landing.Arrival.UNSEEN
+        for (i in 1..10) { // the Clock app takes a moment
+            delay(300)
+            seen = Landing.alarm(wanted, alarms?.nextAlarmClock?.triggerTime)
+            if (seen == Landing.Arrival.THERE) return asked
+        }
+        return if (seen == Landing.Arrival.ELSEWHERE) StepResult(false, "I asked the Clock app for an alarm at $shown, but it isn't set. Please set it yourself.")
+        else StepResult(true, "I asked the Clock app for an alarm at $shown. Another alarm rings before it, so I can't see this one: have a look in the Clock app.", unseen = true)
     }
 
     fun timer(seconds: Int): StepResult {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        return start(intent, "Timer set for ${duration(seconds)}.")
+        return start(intent, "I asked the Clock app for a timer of ${duration(seconds)}. I can't see it from here: have a look if it matters.").copy(unseen = true)
     }
 
     private fun duration(seconds: Int): String {
@@ -234,7 +286,7 @@ class PhoneActions(context: Context) {
         private const val CALL = Manifest.permission.CALL_PHONE
         private const val READ_CONTACTS = Manifest.permission.READ_CONTACTS
         private const val BT_CONNECT = Manifest.permission.BLUETOOTH_CONNECT
-        private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+        val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
         private val PHONE_NUMBER = Regex("""^\+?[\d\s\-()]{5,}$""")
     }
 }

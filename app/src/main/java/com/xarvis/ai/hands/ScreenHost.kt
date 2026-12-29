@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.PowerManager
 import com.xarvis.ai.net.DeviceLink
 import com.xarvis.ai.net.LinkException
+import com.xarvis.ai.workflow.Landing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -364,6 +365,16 @@ object ScreenHost {
 
     // ---- XARVIS acting on this phone for the linked one: "open WhatsApp on my S22 and read my last message" ----
 
+    /** The app in front, as Hands sees it; null when it can't tell. Not on the main thread. */
+    fun frontOf(context: Context, hands: HandsBridge.Hands): Landing.Front? = runCatching {
+        val o = org.json.JSONObject(hands.screenElements(10))
+        val name = o.optString("app")
+        val pkg = o.optString("pkg")
+        val own = if (pkg.isNotBlank()) pkg == context.packageName
+            else name == context.applicationInfo.loadLabel(context.packageManager).toString()
+        Landing.Front(name, pkg, own).takeIf { name.isNotBlank() || pkg.isNotBlank() }
+    }.getOrNull()
+
     /** One of "open" (app name), "read", "tap" (label), "type" (text); the answer to show on the asking phone. */
     fun act(context: Context, from: String, kind: String, arg: String): String {
         val hands = hands(context)
@@ -374,7 +385,10 @@ object ScreenHost {
                 val device = com.xarvis.ai.device.DeviceCapabilityManager(context)
                 val app = device.findApp(arg) ?: return "There's no app called \"$arg\" on it."
                 // Through Hands: Android lets an Accessibility service start apps from the background.
-                if (hands.openApp(app.packageName)) "Opened ${app.label}." else "${app.label} can't be opened from outside."
+                if (!hands.openApp(app.packageName)) return "${app.label} can't be opened from outside."
+                val wanted = Landing.Wanted(listOf(app.packageName), listOf(app.label, device.appName(app.packageName)))
+                val landed = kotlinx.coroutines.runBlocking { Landing.watch(look = { frontOf(context, hands) }, isIt = wanted::isIt) }
+                Landing.report(app.label, landed, canSee = true, there = "Opened ${app.label}.").message
             }
             "read" -> hands.screenText().ifBlank { "I couldn't read anything on its screen (is it locked or off?)." }
             "tap" -> if (hands.tapText(arg)) "Tapped \"$arg\"." else "I couldn't find \"$arg\" on its screen (or it looks like a payment / password, which I never tap)."

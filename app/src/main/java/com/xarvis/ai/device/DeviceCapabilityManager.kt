@@ -55,6 +55,13 @@ class DeviceCapabilityManager(context: Context) {
     /** The installed app Rex means by [name] ("chat gpt", "YT studio", "files"); see [AppNames]. */
     fun findApp(name: String): InstalledApp? = AppNames.best(name, launchableApps())
 
+    /** The app Rex surely means by [name] (no guessing), or null. */
+    fun sureApp(name: String): InstalledApp? = AppNames.sure(name, launchableApps())
+
+    /** What Android calls [packageName]; it can differ from the name under its icon. */
+    fun appName(packageName: String): String =
+        runCatching { pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString() }.getOrDefault("")
+
     fun launchIntent(app: InstalledApp): Intent? =
         pm.getLaunchIntentForPackage(app.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 

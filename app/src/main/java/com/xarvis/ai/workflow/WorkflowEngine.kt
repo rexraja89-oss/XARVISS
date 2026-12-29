@@ -9,9 +9,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import com.xarvis.ai.device.AppNames
 import com.xarvis.ai.device.DeviceCapabilityManager
+import com.xarvis.ai.device.InstalledApp
 import com.xarvis.ai.files.FileBlock
 import com.xarvis.ai.files.FileStore
 import com.xarvis.ai.files.SavedFile
+import com.xarvis.ai.hands.ExternalHands
+import com.xarvis.ai.hands.HandsBridge
+import com.xarvis.ai.hands.ScreenHost
 import com.xarvis.ai.memory.MemorySync
 import com.xarvis.ai.net.DeviceLink
 import com.xarvis.ai.net.Peer
@@ -25,6 +29,10 @@ import com.xarvis.ai.tools.BatteryTool
 import com.xarvis.ai.tools.BluetoothTool
 import com.xarvis.ai.tools.ContactFinder
 import com.xarvis.ai.tools.LocationTool
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -134,7 +142,8 @@ sealed interface Step {
     data class Unlink(val device: String) : Step
 }
 
-data class StepResult(val success: Boolean, val message: String, val files: List<SavedFile> = emptyList())
+/** [unseen]: it was asked for, but XARVIS couldn't check that it happened (and [message] says so). */
+data class StepResult(val success: Boolean, val message: String, val files: List<SavedFile> = emptyList(), val unseen: Boolean = false)
 
 /** Runs steps in order, stopping at the first failure. */
 class WorkflowEngine(
@@ -219,6 +228,7 @@ class WorkflowEngine(
             }
         }
         val result = try {
+            currentCoroutineContext().ensureActive() // STOP pressed while the question was open: don't start
             work()
         } catch (e: kotlinx.coroutines.CancellationException) {
             policy.log(target, action, category, used, "stopped")
@@ -226,7 +236,7 @@ class WorkflowEngine(
         } catch (e: Exception) {
             StepResult(false, "That didn't work: ${e.message ?: e.javaClass.simpleName}")
         }
-        policy.log(target, action, category, used, if (result.success) "done" else "failed", result.message.takeIf { !result.success })
+        policy.log(target, action, category, used, if (!result.success) "failed" else if (result.unseen) "not checked" else "done", result.message.takeIf { !result.success })
         return result
     }
 
@@ -244,7 +254,7 @@ class WorkflowEngine(
             val intent = app?.let { device.launchIntent(it) }
             val web = AppNames.webApp(step.appName)
             if (app == null && web != null) {
-                openUrl(web, null, "Opening ${step.appName} (${Uri.parse(web).host}).")
+                checked(step.appName, emptyList()) { openUrl(web, null, "${step.appName} (${Uri.parse(web).host}) is open.") }
             } else if (app == null || intent == null) {
                 val similar = AppNames.similar(step.appName, device.launchableApps())
                 StepResult(
@@ -253,18 +263,17 @@ class WorkflowEngine(
                         if (similar.isNotEmpty()) " Did you mean: ${similar.joinToString()}?" else " Is it installed?",
                 )
             } else {
-                try {
-                    appContext.startActivity(intent)
-                    StepResult(true, backgroundNote(app.label, intent) ?: "Opening ${app.label}.")
-                } catch (e: ActivityNotFoundException) {
-                    StepResult(false, "${app.label} couldn't be opened.")
-                }
+                launch(app, intent)
             }
         }
 
         is Step.FindContact -> findContact(step.name)
-        is Step.FindInApp -> findInApp(step.app, step.query)
-        is Step.AskApp -> askApp(step.app, step.text)
+        is Step.FindInApp -> device.findApp(step.app).let { app ->
+            checked(app?.label ?: step.app, listOfNotNull(app?.packageName)) { findInApp(step.app, step.query) }
+        }
+        is Step.AskApp -> device.findApp(step.app).let { app ->
+            checked(app?.label ?: step.app, listOfNotNull(app?.packageName)) { askApp(step.app, step.text) }
+        }
         is Step.Lookup -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.WebRead -> StepResult(true, "") // done by the agent before the reply is shown
         is Step.WebSearch -> StepResult(true, "") // done by the agent before the reply is shown
@@ -295,11 +304,11 @@ class WorkflowEngine(
         is Step.Jobs -> {
             val site = JobSites.pick(step.site)
             val app = device.findApp(site.appName)
-            openUrl(
+            checked(site.label, emptyList()) { openUrl(
                 JobSites.url(site, step.titles, step.place), app?.packageName,
                 "Opening ${site.label} jobs for \"${step.titles}\" ${step.place?.let { "in $it" } ?: "worldwide"}. " +
                     "Tap a job to see it, and Apply (or Easy Apply) to apply; I can't press it for you yet.",
-            )
+            ) }
         }
         Step.ListMemories -> {
             val facts = memorySync.facts()
@@ -446,19 +455,19 @@ class WorkflowEngine(
         }
         is Step.EmergencyCall -> phone.callNumber(step.number, step.label, handsfree = true)
             .let { it.copy(message = "Stay calm, sir. ${it.message}") }
-        is Step.ShowMap -> try {
+        is Step.ShowMap -> checked("the map", emptyList()) { try {
             val uri = step.place?.let { "geo:0,0?q=${Uri.encode(it)}" } ?: "geo:0,0"
             appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             StepResult(true, step.place?.let { "Opening the map for $it." } ?: "Opening the map.")
         } catch (e: ActivityNotFoundException) {
             StepResult(false, "There's no maps app on this phone.")
-        }
-        is Step.WhatsApp -> phone.whatsApp(step.target, step.text)
+        } }
+        is Step.WhatsApp -> checked("WhatsApp", PhoneActions.WHATSAPP_PACKAGES) { phone.whatsApp(step.target, step.text) }
         is Step.Sms -> phone.sms(step.target, step.text)
         is Step.Flashlight -> phone.flashlight(step.on)
         is Step.Alarm -> phone.alarm(step.hour, step.minute, step.label)
         is Step.Timer -> phone.timer(step.seconds)
-        is Step.Search -> try {
+        is Step.Search -> checked("the browser", emptyList()) { try {
             appContext.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(step.query)}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -466,7 +475,7 @@ class WorkflowEngine(
             StepResult(true, "Searching for \"${step.query}\".")
         } catch (e: ActivityNotFoundException) {
             StepResult(false, "There's no web browser on this phone.")
-        }
+        } }
 
         Step.ListDevices -> StepResult(true, link.describeDevices())
         is Step.Remind -> {
@@ -582,6 +591,53 @@ class WorkflowEngine(
         }
     }
 
+    // ---- Honest results: look before saying "open" (Landing) ----
+
+    private fun hands(): HandsBridge.Hands? = HandsBridge.service ?: runCatching { ExternalHands.get(appContext) }.getOrNull()
+
+    private suspend fun landing(hands: HandsBridge.Hands?, isIt: (Landing.Front) -> Boolean): Landing.Landed =
+        if (hands == null) Landing.Landed(Landing.Arrival.UNSEEN)
+        else withContext(Dispatchers.IO) { Landing.watch(look = { ScreenHost.frontOf(appContext, hands) }, isIt = isIt) }
+
+    /** Opens [app] and looks whether it came up. In the background only Hands may open apps; without it, a notification to tap. */
+    private suspend fun launch(app: InstalledApp, intent: Intent): StepResult {
+        val hands = hands()
+        val inFront = LaunchNotice.inForeground()
+        if (!inFront && hands == null) return StepResult(false, backgroundNote(app.label, intent) ?: "${app.label} couldn't be opened.")
+        try {
+            if (inFront || hands == null) appContext.startActivity(intent)
+            else if (!withContext(Dispatchers.IO) { hands.openApp(app.packageName) }) return StepResult(false, "${app.label} couldn't be opened.")
+        } catch (e: ActivityNotFoundException) {
+            return StepResult(false, "${app.label} couldn't be opened.")
+        }
+        val wanted = Landing.Wanted(listOf(app.packageName), listOf(app.label, device.appName(app.packageName)))
+        return Landing.report(app.label, landing(hands, wanted::isIt), canSee = hands != null)
+    }
+
+    /**
+     * Runs [open], which starts another app, and looks whether one came up: one of [packages], or, for a link that any
+     * app may take (empty), anything but XARVIS and the home screen. Its own message stays when it did.
+     */
+    private suspend fun checked(label: String, packages: List<String>, open: suspend () -> StepResult): StepResult {
+        val hands = hands()
+        val inFront = LaunchNotice.inForeground()
+        val result = open()
+        if (!result.success) return result
+        // From the background Android lets only the build with Hands inside open things.
+        if (!inFront && HandsBridge.service == null) return result.copy(
+            success = false,
+            message = result.message.takeIf { it.startsWith(BACKGROUND) }
+                ?: "$BACKGROUND $label while I'm in the background, sir. Ask me again with XARVIS on the screen.",
+        )
+        val home = appContext.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName.orEmpty()
+        val isHome = Landing.Wanted(listOf(home, "com.android.systemui"), listOf(device.appName(home), "System UI"))
+        val wanted = Landing.Wanted(packages, packages.map(device::appName) + label)
+        val landed = landing(hands) { if (packages.isEmpty()) !it.own && !isHome.isIt(it) else wanted.isIt(it) }
+        return Landing.report(label, landed, canSee = hands != null, there = result.message.takeUnless { it.startsWith(BACKGROUND) } ?: "$label is open.")
+    }
+
     /**
      * When no XARVIS screen is in front, Android silently ignores the launch we just tried, so also
      * post a "Tap to open" notification and say so. Null when XARVIS is in front (the launch works).
@@ -589,7 +645,7 @@ class WorkflowEngine(
     private fun backgroundNote(label: String, intent: Intent): String? {
         if (LaunchNotice.inForeground()) return null
         LaunchNotice.show(appContext, label, intent)
-        return "Android doesn't let me open $label while I'm in the background, sir — tap the \"Tap to open $label\" notification."
+        return "$BACKGROUND $label while I'm in the background, sir — tap the \"Tap to open $label\" notification."
     }
 
     /**
@@ -705,6 +761,10 @@ class WorkflowEngine(
         StepResult(true, block())
     } catch (e: Exception) {
         StepResult(false, "Device link failed: ${e.message ?: e.javaClass.simpleName}")
+    }
+
+    private companion object {
+        const val BACKGROUND = "Android doesn't let me open"
     }
 
     private fun hasCamera(): Boolean =

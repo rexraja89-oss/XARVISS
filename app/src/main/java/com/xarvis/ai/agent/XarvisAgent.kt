@@ -387,6 +387,8 @@ class XarvisAgent(
                     val named = DeviceLink.namedIn(message, link.pairedPeers().map { it.name })
                     run(listOf(Step.RemoteScreen(named)))
                 } else null)
+                // "open Calculator": no brain needed, so it also works without internet.
+                ?: OpenCommand.parse(message)?.takeIf { com.xarvis.ai.device.DeviceCapabilityManager(appContext).sureApp(it) != null }?.let { run(listOf(Step.LaunchApp(it))) }
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
         memory.logInteraction(message, response.text, chatId)
         return response
