@@ -519,6 +519,7 @@ object MissionBridge {
             "direct line: " + runCatching { (c as XarvisApp).core.deviceLink.directNote }.getOrDefault("unknown"),
             "brains: " + runCatching { (c as XarvisApp).core.brains.report() }.getOrDefault("unknown"),
             "answers without a brain: ${com.xarvis.ai.agent.Speed.report()}",
+            "everyday check: ${com.xarvis.ai.agent.ExamRunner.line(c)}",
             "automatic brightness: ${BrightnessWatch.report(c)}",
             "driving: ${drive.who(now)}$paused",
             "asked by: $who (command $id)",
@@ -559,16 +560,16 @@ object MissionBridge {
 
     /** Keeps the screen on for a few minutes after each live command, so the next one finds it awake. */
     @Suppress("DEPRECATION")
-    private fun keepAwake(c: Context) {
+    internal fun keepAwake(c: Context, ms: Long = LIVE_AWAKE_MS) {
         runCatching {
             val lock = liveLock ?: c.getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "xarvis:live")
                 .apply { setReferenceCounted(false) }
                 .also { liveLock = it }
-            lock.acquire(LIVE_AWAKE_MS)
+            lock.acquire(ms)
         }.onFailure {
             // The benco build may not (no WAKE_LOCK), so the G-Tab kept locking itself during work: its Hands app does it.
-            runCatching { com.xarvis.ai.hands.ExternalHands.get(c)?.wake(LIVE_AWAKE_MS) }
+            runCatching { com.xarvis.ai.hands.ExternalHands.get(c)?.wake(ms) }
         }
     }
 

@@ -67,6 +67,9 @@ What made the difference: every action in a reply is carried out (`GitHubAgent.p
 - **Speed:** `agent/Speed.kt` times every answer made without a brain (also those that wait for an app to open, so the slow end is honest). It is in memory only and shows in the `versions`/diagnosis lines of the live line as "answers without a brain". Target: under 500 ms.
 - Live on the S22, 1.0.544: "cancel the kite reminder" was not understood (fixed, `RemindCommands.CANCEL_NAMED`).
 
+### The everyday check and the offline check (30 Dec 2026, C0)
+Say "everyday check", "offline check" or "show the last everyday check". `agent/EverydayExam.kt` (pure, tested) + `agent/ExamRunner.kt`. XARVIS says the list to itself through the normal `handle` and compares each result with the phone (clock, battery, volume level, Android's torch report, the app in front, its own stores), never with its own words. A message that would go to a brain counts as failed. "Offline check" waits up to 4 minutes for **Rex** to switch the internet off (XARVIS never touches a network), marks each row as offline only if there was none before and after it, and ends with a news question that must be answered with "no internet". Left out and shown so: alarm, timer, play/next/previous, calls. It puts back the volume, light, test memory and reminder ("zebra test kite"). Nothing of it goes in the chat log. The last result is one line in `state` ("everyday check:").
+
 ## The rest of Codex's roadmap (29 Dec 2026, Rex: "complete everything from proposal which is possible")
 
 All said in the chat; everything marked "no brain" also works offline.

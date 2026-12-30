@@ -476,6 +476,28 @@ class XarvisAgent(
             Reply("I haven't deleted anything, sir. To delete everything I remember, use ☰ → 🧠 Brain → What I remember → Forget everything: it asks you once more there.")
     }
 
+    /** XARVIS is checking itself ([ExamRunner]): nothing goes in the chat log, and to a brain only with [examBrain]. */
+    @Volatile private var examining = false
+    @Volatile private var examBrain = false
+
+    /** "Everyday check", "offline check", "show the last everyday check". */
+    private suspend fun examCommand(cmd: EverydayExam.Cmd, onPartial: (String) -> Unit): Reply {
+        if (cmd == EverydayExam.Cmd.LAST) return Reply(ExamRunner.last(appContext) ?: "I haven't checked my everyday commands yet, sir. Say \"everyday check\" or \"offline check\".")
+        examining = true
+        try {
+            val runner = ExamRunner(
+                appContext,
+                ask = { said -> handle(said).takeIf { it.via != TO_BRAIN }?.text },
+                askBrain = { said -> examBrain = true; try { handle(said).text } finally { examBrain = false } },
+                facts = { memory.allFacts().map { it.content } },
+                say = onPartial,
+            )
+            return Reply(runner.run(offlineOnly = cmd == EverydayExam.Cmd.OFFLINE))
+        } finally {
+            examining = false
+        }
+    }
+
     /** Starts a fresh conversation, e.g. after memories change. */
     suspend fun refreshPrompt() {
         loadHistory()
@@ -498,6 +520,7 @@ class XarvisAgent(
         healthContextThisTurn = if (HEALTH_Q.containsMatchIn(message)) runCatching { healthRecord() }.getOrDefault("") else ""
         val response =
             Emergency.detect(message, countryIso())?.let { run(listOf(it)) }
+                ?: EverydayExam.parse(message)?.takeIf { !examining }?.let { examCommand(it, onPartial) }
                 ?: RemindCommands.parse(message)?.let { quick { run(listOf(it)) } }
                 ?: HealthCommands.parse(message)?.let { run(listOf(it)) }
                 ?: com.xarvis.ai.memory.Profile.parse(message, java.time.LocalDate.now().toString())?.let { quick { profileCommand(it) } }
@@ -567,7 +590,7 @@ class XarvisAgent(
                 // Right after a lesson, words that are no command are most likely the answer to its problem.
                 ?: (if (afterLesson) lessonCommand(com.xarvis.ai.learn.Tutor.Cmd.Answer(message), onPartial) else null)
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
-        memory.logInteraction(response.logged?.first ?: message, response.logged?.second ?: response.text, chatId)
+        if (!examining) memory.logInteraction(response.logged?.first ?: message, response.logged?.second ?: response.text, chatId)
         return response
     }
 
@@ -818,6 +841,7 @@ class XarvisAgent(
 
     /** [message] is what Rex typed; [prompt] is what Gemma is sent (the message, or it with a file's text). */
     private suspend fun askGemma(message: String, onPartial: (String) -> Unit, prompt: String = message): Reply {
+        if (examining && !examBrain) return Reply("", via = TO_BRAIN)
         currentMessage = message
         brainReady(onPartial)
         // chatHere routes: cloud (if allowed) → this phone's Gemma → a linked phone's Gemma.
@@ -1480,7 +1504,9 @@ class XarvisAgent(
     private fun noBrain(): String = when (val s = llm.status.value) {
         LlmStatus.Loading -> "My AI model is still loading. Try again in a moment."
         is LlmStatus.Failed -> "My AI model couldn't start (${s.reason}), and no linked phone with one is reachable."
-        else -> "There's no AI model on this phone and the linked phone with one isn't reachable. " +
+        // Said plainly (30 Dec 2026): the long text about linked phones hid the real reason.
+        else -> if (!cloud.online()) "This phone has no internet right now, sir, and no AI model of its own, so I can't answer that. " +
+            "I can still open apps, set alarms and reminders, do sums, remember things and more." else "There's no AI model on this phone and the linked phone with one isn't reachable. " +
             "Make sure XARVIS is running on it and ☰ → 🌐 Always connected says Connected on both phones (or put both phones on the same Wi-Fi)."
     }
 
@@ -1558,6 +1584,9 @@ class XarvisAgent(
         private const val CLOUD_TURNS = 20
         private const val CLOUD_HISTORY_CHARS = 12000
         private const val RECENT_CHAT_TOPICS = 5
+
+        /** The mark of a message that would have gone to a brain, while XARVIS checks itself. */
+        private const val TO_BRAIN = "to a brain"
 
         fun newChatId(): String = "chat-" + System.currentTimeMillis()
         private const val MAX_HISTORY_CHARS = 3500
