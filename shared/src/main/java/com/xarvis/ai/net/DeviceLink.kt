@@ -215,7 +215,7 @@ class DeviceLink(
     val relay = Relay(appContext, deviceId)
     private val relayConns = ConcurrentHashMap<String, RelayConn>()
     /** When reaching a linked phone at its home Wi-Fi address last failed (so it isn't tried on every request). */
-    private val wifiFailedAt = ConcurrentHashMap<String, Long>()
+    private val homeLine = HomeLine()
     /** When XARVIS Direct last failed to reach each phone (so seconds aren't spent on it again right away). */
     private val directFailedAt = ConcurrentHashMap<String, Long>()
     /** XARVIS Direct lines being set up or in use (a cap, so a linked phone can't make this one open many sockets). */
@@ -573,6 +573,7 @@ class DeviceLink(
             c.streaming(STREAM_READ_TIMEOUT_MS)
             first to Channel(c, peer.key, deviceId, peer.id)
         } catch (e: Exception) {
+            noteSilence(c, peer, e)
             c.close()
             throw e
         }
@@ -710,18 +711,20 @@ class DeviceLink(
         val routes = buildList {
             val lan = peer.host
             // After a recent miss, go straight to the relay — but only when the relay is there to take over.
-            val missedRecently = System.currentTimeMillis() - (wifiFailedAt[peer.id] ?: 0L) < WIFI_RETRY_MS
+            val missedRecently = homeLine.failedLately(peer.id)
             if (lan != null && onWifi() && !(missedRecently && relay.connected)) add(lan to "wifi")
             if (peer.tailnetHost != null && tailnetAddress() != null) add(peer.tailnetHost!! to "tailscale")
         }.distinctBy { it.first }
         for ((host, route) in routes) {
             try {
-                val conn = Conn(connect(host, peer.port, timeoutMs), route)
-                if (route == "wifi") wifiFailedAt.remove(peer.id)
-                return conn
+                if (route == "wifi" && homeLine.needsPing(peer.id)) {
+                    if (!answersPing(peer, host)) throw java.io.IOException("no answer at its home address")
+                    homeLine.answered(peer.id)
+                }
+                return Conn(connect(host, peer.port, timeoutMs), route)
             } catch (e: java.io.IOException) {
                 failure = e
-                if (route == "wifi") wifiFailedAt[peer.id] = System.currentTimeMillis()
+                if (route == "wifi") homeLine.failed(peer.id)
             }
         }
         if (relay.connected) {
@@ -751,6 +754,18 @@ class DeviceLink(
                 else -> " on Wi-Fi or Tailscale (${failure?.message ?: "no answer"})."
             },
         )
+    }
+
+    /** Whether [peer] really answers at [host] (see [HomeLine]). Throws when it can't even be opened. */
+    private fun answersPing(peer: Peer, host: String): Boolean =
+        Conn(connect(host, peer.port, HomeLine.PING_MS)).use { c ->
+            val body = JSONObject().put("op", "ping").put("ts", System.currentTimeMillis()).put("port", myPort)
+            HomeLine.alive({ c.send(encryptFrame("req", peer.key, body)) }, { c.receiveLine() })
+        }
+
+    /** The home address went silent in the middle of a request: the next one doesn't start there. */
+    private fun noteSilence(link: LineLink, peer: Peer, e: Exception) {
+        if (link.route == "wifi" && e is java.net.SocketTimeoutException) homeLine.failed(peer.id)
     }
 
     /** A one-way post for a phone that's offline: sent once, no answer awaited. */
@@ -966,6 +981,9 @@ class DeviceLink(
                 c.receive()
             } catch (e: QueuedException) {
                 return@use JSONObject().put("ok", true).put("queued", true)
+            } catch (e: java.net.SocketTimeoutException) {
+                noteSilence(link, peer, e)
+                throw e
             }
             if (res.optString("t") == "err") throw LinkException(res.optString("msg"))
             JSONObject(String(decrypt(peer.key, res, peer.id), Charsets.UTF_8))
@@ -1486,8 +1504,6 @@ class DeviceLink(
         private const val MAX_CLOCK_SKEW_MS = 5 * 60_000L
         /** Through the relay a question and its answer take a round trip via the broker: allow a little longer. */
         private const val RELAY_MIN_TIMEOUT_MS = 8_000
-        /** After the home Wi-Fi address didn't answer, don't try it again for this long (straight to the relay). */
-        private const val WIFI_RETRY_MS = 60_000L
         /** One-way messages that may wait at the relay for a phone that's offline. */
         private val DELIVER_LATER = setOf("guard_alert", "note", "task_news")
         /** What goes over XARVIS Direct when the phones aren't on the same Wi-Fi (the rest is small: the relay). */
