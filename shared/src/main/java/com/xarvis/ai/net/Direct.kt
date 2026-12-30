@@ -780,7 +780,7 @@ class Direct private constructor(
         }
 
         /** An IPv4 address of the open internet (not a home network's or the carrier's own). */
-        internal fun publicV4(a: InetAddress): Boolean {
+        fun publicV4(a: InetAddress): Boolean {
             if (a !is Inet4Address || a.isSiteLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isAnyLocalAddress) return false
             val b = a.address
             return !((b[0].toInt() and 0xFF) == 100 && (b[1].toInt() and 0xC0) == 64) // 100.64/10
