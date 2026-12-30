@@ -70,6 +70,11 @@ object RemoteHands {
             "up" -> finger.up(s, f("x"), f("y"))
             "banner" -> banner(s, intent.getStringExtra("by"))
             "read" -> reply(s, id) { putExtra("text", screenText(s)) }
+            // Only which app is in front: "open …" asks this many times a second, and "elements" walks the whole screen.
+            "front" -> reply(s, id) {
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                putExtra("text", s.rootInActiveWindow?.packageName?.toString().orEmpty())
+            }
             "tap" -> reply(s, id) { putExtra("ok", tapText(s, intent.getStringExtra("label").orEmpty())) }
             "selected" -> reply(s, id) { putExtra("text", selectedText(s)) }
             "elements" -> reply(s, id) { putExtra("text", elements(s, intent.getIntExtra("max", 60).coerceIn(10, 400))) }

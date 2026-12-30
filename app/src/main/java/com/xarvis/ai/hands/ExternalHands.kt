@@ -123,6 +123,15 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
 
     override fun selectedText(): String? = ask("selected", 3_000)?.getStringExtra("text")
 
+    /** Older Hands apps don't know "front": null, so the whole screen is asked for instead. */
+    override fun frontPackage(): String? {
+        val version = runCatching {
+            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(HANDS_PKG, 0))
+        }.getOrDefault(0L)
+        if (version < FRONT_SINCE) return null
+        return ask("front", 3_000) { addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }?.getStringExtra("text").orEmpty()
+    }
+
     override fun screenElements(): String = screenElements(60)
 
     override fun screenElements(max: Int): String =
@@ -176,6 +185,7 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
 
     companion object {
         private const val HANDS_PKG = "com.xarvis.hands"
+        private const val FRONT_SINCE = 551L
         private const val ACTION = "com.xarvis.hands.action.REMOTE"
         private const val RESULT_ACTION = "com.xarvis.ai.action.HANDS_RESULT"
         private const val PERMISSION = "com.xarvis.ai.permission.EYES"

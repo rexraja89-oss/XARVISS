@@ -92,3 +92,5 @@ Also of that day:
 ### Faster "open …" (30 Dec 2026)
 
 Opening an app took 0.6 to 0.85 s. Three causes in XARVIS itself: the names of all installed apps were read from Android twice per command (now once, `LabelBook`; an update or another language makes it read again), the first look at the screen came only after 300 ms (now 40 ms, and often during the first 1.5 s), and each look listed the whole screen of the new app (now only which app it is, `Hands.frontPackage`). The check that the app is really in front stays. For a link that any app may open, the first look still waits 300 ms, so the app that was there before can't pass for the new one. `state` shows where the last opening's time went.
+
+Measured on the S22 with 1.0.550: Calculator, Clock and Calendar 457 ms or less (910 to 993 ms before), all 10 openings middle 409 ms, slowest 796 ms. On the G-Tab the separate Hands app still listed the whole screen (1.0 to 1.8 s the first time, about 0.5 to 0.7 s the second), so from 1.0.551 it answers "front" too; XARVIS only asks a Hands app that knows it.
