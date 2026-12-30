@@ -245,4 +245,72 @@ class DirectTest {
         assertTrue(failed.isFailure)
         assertTrue(kept!!.isClosed)
     }
+
+    /** A STUN server on this machine that says every packet came from [seenPort] and drops the first [deaf] questions. */
+    private fun stunServer(seenPort: Int, deaf: Int = 0): Pair<String, Int> {
+        val s = DatagramSocket(0, InetAddress.getLoopbackAddress()).also { closeLater += it }
+        Thread {
+            val buf = ByteArray(1500)
+            var left = deaf
+            while (!s.isClosed) {
+                val p = DatagramPacket(buf, buf.size)
+                try { s.receive(p) } catch (e: Exception) { break }
+                if (left-- > 0) continue
+                val a = ByteArray(32)
+                a[0] = 1; a[1] = 1; a[3] = 12
+                System.arraycopy(buf, 4, a, 4, 16) // cookie and transaction id
+                a[21] = 1; a[23] = 8; a[25] = 1
+                a[26] = (seenPort shr 8).toByte(); a[27] = seenPort.toByte()
+                a[28] = 9; a[29] = 9; a[30] = 9; a[31] = 9
+                runCatching { s.send(DatagramPacket(a, a.size, p.socketAddress)) }
+            }
+        }.apply { isDaemon = true }.start()
+        return "127.0.0.1" to s.localPort
+    }
+
+    @Test fun tellsAStrictNetworkFromAnEasyOne() {
+        fun strict(vararg servers: Pair<String, Int>) = Direct.open().use { d -> d.candidates(servers.toList(), 1_000); d.strict to d.note }
+        assertEquals(true to "IPv4 a new port each time, IPv6 no", strict(stunServer(4000), stunServer(5000)))
+        assertEquals(false to "IPv4 one port for all, IPv6 no", strict(stunServer(4000), stunServer(4000)))
+        assertEquals(null, strict(stunServer(4000)).first)
+        // A radio waking up loses the first question: it is asked again.
+        assertEquals(false, strict(stunServer(4000, deaf = 1), stunServer(4000)).first)
+        assertEquals("IPv4 no answer, IPv6 no", strict(stunServer(4000, deaf = 99)).second)
+    }
+
+    @Test fun onlyAStrictAndAnEasyNetworkNeedManyPorts() {
+        assertEquals(Direct.Ports.OPEN_MANY, Direct.ports(true, false))
+        assertEquals(Direct.Ports.TRY_MANY, Direct.ports(false, true))
+        for (told in listOf(true to true, false to false, null to true, true to null)) assertEquals(Direct.Ports.TOLD, Direct.ports(told.first, told.second))
+    }
+
+    @Test fun publicAddresses() {
+        fun p(a: String) = Direct.publicV4(InetAddress.getByName(a))
+        assertTrue(p("9.9.9.9") && p("100.128.0.1"))
+        for (a in listOf("10.1.2.3", "172.31.0.4", "192.168.1.2", "100.64.0.1", "100.127.9.9", "127.0.0.1", "169.254.1.1", "2001:db8::1")) assertTrue(a, !p(a))
+    }
+
+    /** Neither side knows a port that works: the line only comes from many ports meeting many tries. */
+    private fun meets(strictAsks: Boolean) {
+        val strict = Direct.open().also { closeLater += it }
+        val easy = Direct.open().also { closeLater += it }
+        val nobody = DatagramSocket(0, InetAddress.getLoopbackAddress()).also { closeLater += it }
+        val told = listOf("127.0.0.1:${nobody.localPort}")
+        val token = ByteArray(16) { (it * 5).toByte() }
+        val fs = pool.submit(Callable { strict.connect(token, told, strictAsks, if (strictAsks) 20_000 else 24_000, Direct.Ports.OPEN_MANY) { true } })
+        val fe = pool.submit(Callable { easy.connect(token, told, !strictAsks, if (strictAsks) 24_000 else 20_000, Direct.Ports.TRY_MANY) { true } })
+        val (fAsk, fAnswer) = if (strictAsks) fs to fe else fe to fs
+        val ask = fAsk.get(25, TimeUnit.SECONDS) ?: throw AssertionError("not connected")
+        closeLater += ask
+        ask.sendLine("hi")
+        val answer = fAnswer.get(25, TimeUnit.SECONDS) ?: throw AssertionError("the answering side never connected")
+        closeLater += answer
+        assertEquals("hi", answer.receiveLine())
+        val big = "x".repeat(200_000)
+        answer.sendLine(big)
+        assertEquals(big, ask.receiveLine())
+    }
+
+    @Test fun manyPortsMeetWhenTheStrictPhoneAnswers() = meets(strictAsks = false)
+    @Test fun manyPortsMeetWhenTheStrictPhoneAsks() = meets(strictAsks = true)
 }

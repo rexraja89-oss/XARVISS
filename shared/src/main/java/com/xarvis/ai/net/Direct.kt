@@ -38,7 +38,9 @@ import java.util.concurrent.TimeUnit
  * through, and DeviceLink stays on the relay. Everything carried is already encrypted with the pairing key
  * (AES-GCM frames), so this layer only adds the session token, which keeps strangers' packets out.
  */
-class Direct private constructor(private val socket: DatagramSocket) : AutoCloseable {
+class Direct private constructor(
+    @Volatile private var socket: DatagramSocket, private val prepare: (DatagramSocket) -> Unit,
+) : AutoCloseable {
 
     private val random = SecureRandom()
     @Volatile private var conn: Conn? = null
@@ -59,96 +61,216 @@ class Direct private constructor(private val socket: DatagramSocket) : AutoClose
         return out.take(MAX_CANDIDATES)
     }
 
+    /**
+     * How this phone's network hands out public ports, learnt while asking the STUN servers. True: a new port for every
+     * destination ("strict", symmetric NAT: the other phone can't be told which port to use); false: one port for all;
+     * null: not known (fewer than two servers answered).
+     */
+    @Volatile var strict: Boolean? = null
+        private set
+    /** For `state`: what the network allowed, without any address. */
+    @Volatile var note = "not asked"
+        private set
+
     /** STUN: asks public servers which address and port this socket's packets come from. */
     private fun stun(servers: List<Pair<String, Int>>, waitMs: Long): List<InetSocketAddress> {
         val tx = ByteArray(12).also(random::nextBytes)
         val request = Stun.request(tx)
-        var sent = 0
-        for ((host, p) in servers) {
+        // One IPv4 and one IPv6 address per server is plenty.
+        val targets = servers.flatMap { (host, p) ->
             val addresses = runCatching { InetAddress.getAllByName(host).toList() }.getOrDefault(emptyList())
-            // One IPv4 and one IPv6 address per server is plenty.
-            listOfNotNull(addresses.firstOrNull { it is Inet4Address }, addresses.firstOrNull { it is Inet6Address }).forEach { a ->
-                if (runCatching { socket.send(DatagramPacket(request, request.size, InetSocketAddress(a, p))) }.isSuccess) sent++
-            }
+            listOfNotNull(addresses.firstOrNull { it is Inet4Address }, addresses.firstOrNull { it is Inet6Address }).map { InetSocketAddress(it, p) }
+        }.distinct()
+        val waiting = targets.filter { t -> runCatching { socket.send(DatagramPacket(request, request.size, t)) }.isSuccess }.toMutableSet()
+        if (waiting.isEmpty()) {
+            note = "nothing could be sent"
+            return emptyList()
         }
         val found = LinkedHashSet<InetSocketAddress>()
-        if (sent == 0) return emptyList()
         val buf = ByteArray(1500)
-        val deadline = System.currentTimeMillis() + waitMs
-        var answers = 0
-        while (answers < sent) {
-            val left = deadline - System.currentTimeMillis()
-            if (left <= 0) break
-            socket.soTimeout = left.toInt().coerceAtLeast(1)
-            val pkt = DatagramPacket(buf, buf.size)
-            try {
-                socket.receive(pkt)
-            } catch (e: SocketTimeoutException) {
-                break
-            }
-            Stun.mapped(buf, pkt.length, tx)?.let { found += it; answers++ }
-        }
-        return found.toList()
-    }
-
-    /**
-     * Punches through to the other phone at [theirs] (its [candidates]). [token]: the session's secret (both sides
-     * the same). The asking side ([initiator]) gives up after [timeoutMs] (DeviceLink then uses the relay); the
-     * answering side waits that long for the first probe or packet. Null: no way through.
-     */
-    fun connect(token: ByteArray, theirs: List<String>, initiator: Boolean, timeoutMs: Long): Conn? {
-        check(!started) { "one connection per Direct" }
-        started = true
-        val tok = token.copyOf(TOKEN_BYTES)
-        val targets = theirs.mapNotNull { parse(it) }.distinct().take(MAX_CANDIDATES)
         val start = System.currentTimeMillis()
-        val deadline = start + timeoutMs
-        val buf = ByteArray(2048)
-        val sentAt = HashMap<Int, Long>()
-        var round = 0
-        var nextProbe = 0L
-        var heardFrom: SocketAddress? = null
-        val early = ArrayList<Pair<ByteArray, SocketAddress>>()
-        while (true) {
+        val deadline = start + waitMs
+        var again = start + STUN_AGAIN_MS
+        var v4Answers = 0
+        while (waiting.isNotEmpty()) {
             val now = System.currentTimeMillis()
-            if (now >= deadline) return null
-            if (now >= nextProbe) {
-                round++
-                val probe = Packets.probe(tok, round)
-                sentAt[round] = System.nanoTime()
-                (targets + listOfNotNull(heardFrom)).distinct().forEach { a ->
-                    runCatching { socket.send(DatagramPacket(probe, probe.size, a)) }
-                }
-                nextProbe = now + PROBE_EVERY_MS
+            if (now >= deadline) break
+            if (now >= again) { // a mobile radio waking up loses the first ones
+                waiting.forEach { t -> runCatching { socket.send(DatagramPacket(request, request.size, t)) } }
+                again = now + STUN_AGAIN_MS
             }
-            socket.soTimeout = (minOf(nextProbe, deadline) - System.currentTimeMillis()).toInt().coerceAtLeast(1)
+            socket.soTimeout = (minOf(again, deadline) - now).toInt().coerceAtLeast(1)
             val pkt = DatagramPacket(buf, buf.size)
             try {
                 socket.receive(pkt)
             } catch (e: SocketTimeoutException) {
                 continue
             }
-            if (!Packets.ours(buf, pkt.length, tok)) continue
-            val from = pkt.socketAddress
-            when (buf[TOKEN_BYTES].toInt()) {
-                PROBE -> {
-                    // Their probe got through: answer it (that answer is what confirms the line for them).
-                    val ack = Packets.probeAck(tok, Packets.int(buf, TOKEN_BYTES + 1))
-                    runCatching { socket.send(DatagramPacket(ack, ack.size, from)) }
-                    heardFrom = from
+            val seen = Stun.mapped(buf, pkt.length, tx) ?: continue
+            if (!waiting.remove(pkt.socketAddress)) continue // a second answer to a repeated question
+            found += seen
+            if (seen.address is Inet4Address) v4Answers++
+        }
+        val v4 = found.count { it.address is Inet4Address }
+        strict = if (v4 > 1) true else if (v4Answers > 1) false else null
+        note = "IPv4 " + when {
+            v4Answers == 0 -> "no answer"
+            strict == true -> "a new port each time"
+            strict == false -> "one port for all"
+            else -> "one answer only"
+        } + if (found.any { it.address is Inet6Address }) ", IPv6 yes" else ", IPv6 no"
+        return found.toList()
+    }
+
+    /** For two phones of which one has a [strict] network (see [connect]). */
+    enum class Ports {
+        /** The usual way: only the addresses both told each other. */
+        TOLD,
+        /** This phone is the strict one: knock from many sockets, so its network opens many ports. */
+        OPEN_MANY,
+        /** The other phone is the strict one: knock on many of its public address's ports. */
+        TRY_MANY,
+    }
+
+    /**
+     * Punches through to the other phone at [theirs] (its [candidates]). [token]: the session's secret (both sides
+     * the same). The asking side ([initiator]) gives up after [timeoutMs] (DeviceLink then uses the relay); the
+     * answering side waits that long for the first probe or packet. Null: no way through.
+     *
+     * [ports]: when exactly one phone's network is [strict], its port can't be told, only met by chance: it opens
+     * [MANY_SOCKETS] ports while the other tries random ones, and with a few hundred tries a second two meet within
+     * a few seconds (the "birthday" trick; the odds are over 99 % at 1,200 tries).
+     */
+    fun connect(
+        token: ByteArray, theirs: List<String>, initiator: Boolean, timeoutMs: Long, ports: Ports = Ports.TOLD,
+        isPublic: (InetAddress) -> Boolean = ::publicV4,
+    ): Conn? {
+        check(!started) { "one connection per Direct" }
+        started = true
+        val tok = token.copyOf(TOKEN_BYTES)
+        var targets = theirs.mapNotNull { parse(it) }.distinct().take(MAX_CANDIDATES)
+        val publicOnes = targets.filter { isPublic(it.address) }
+        val extra = if (ports == Ports.OPEN_MANY && publicOnes.isNotEmpty()) openMany() else mutableListOf()
+        val guesses = if (ports == Ports.TRY_MANY) publicOnes.firstOrNull()?.address else null
+        val start = System.currentTimeMillis()
+        val deadline = start + timeoutMs
+        val buf = ByteArray(2048)
+        val sentAt = HashMap<Int, Long>()
+        var round = 0
+        var nextProbe = 0L
+        var nextMany = 0L
+        var heardFrom: SocketAddress? = null
+        val early = ArrayList<Pair<ByteArray, SocketAddress>>()
+        try {
+            while (true) {
+                val now = System.currentTimeMillis()
+                if (now >= deadline) return null
+                if (now >= nextProbe) {
+                    round++
+                    val probe = Packets.probe(tok, round)
+                    sentAt[round] = System.nanoTime()
+                    (targets + listOfNotNull(heardFrom)).distinct().forEach { a ->
+                        runCatching { socket.send(DatagramPacket(probe, probe.size, a)) }
+                    }
+                    nextProbe = now + PROBE_EVERY_MS
                 }
-                PROBE_ACK -> {
-                    val r = Packets.int(buf, TOKEN_BYTES + 1)
-                    val rttNs = sentAt[r]?.let { System.nanoTime() - it } ?: (DEFAULT_RTT_MS * 1_000_000L)
-                    return Conn(socket, tok, from, early, rttNs).also { conn = it }
+                if (heardFrom == null && now >= nextMany && (extra.isNotEmpty() || guesses != null)) {
+                    val probe = Packets.probe(tok, round)
+                    if (extra.isNotEmpty()) {
+                        // Every socket knocks at the other phone: that opens (and keeps open) a port for its answer.
+                        extra.forEach { s -> publicOnes.forEach { a -> runCatching { s.send(DatagramPacket(probe, probe.size, a)) } } }
+                        nextMany = now + MANY_AGAIN_MS
+                    } else {
+                        repeat(TRIES_AT_ONCE) {
+                            val port = FIRST_PORT + random.nextInt(65_536 - FIRST_PORT)
+                            runCatching { socket.send(DatagramPacket(probe, probe.size, InetSocketAddress(guesses, port))) }
+                        }
+                        nextMany = now + TRIES_EVERY_MS
+                    }
                 }
-                DATA, ACK, PING -> if (!initiator) {
-                    // The asking phone already uses the line: this side is through too.
-                    early += buf.copyOf(pkt.length) to from
-                    return Conn(socket, tok, from, early, DEFAULT_RTT_MS * 1_000_000L).also { conn = it }
+                if (extra.isNotEmpty()) {
+                    val hit = extra.firstNotNullOfOrNull { s -> take(s, buf, tok)?.let { s to it } }
+                    if (hit != null) {
+                        // Their knock met this port: from here on the line is this socket's, the rest are closed.
+                        val (s, pkt) = hit
+                        extra.remove(s)
+                        extra.forEach { runCatching { it.close() } }
+                        extra.clear()
+                        runCatching { socket.close() }
+                        socket = s
+                        targets = listOf(pkt.socketAddress as InetSocketAddress)
+                        nextProbe = 0L
+                        heard(pkt, buf, tok)?.let { heardFrom = it }
+                        if (!initiator && buf[TOKEN_BYTES].toInt() in listOf(DATA, ACK, PING)) {
+                            early += buf.copyOf(pkt.length) to pkt.socketAddress
+                            return Conn(socket, tok, pkt.socketAddress, early, DEFAULT_RTT_MS * 1_000_000L).also { conn = it }
+                        }
+                        continue
+                    }
+                }
+                val until = minOf(nextProbe, deadline, if (guesses != null && heardFrom == null) nextMany else Long.MAX_VALUE)
+                socket.soTimeout = if (extra.isNotEmpty()) 1 else (until - System.currentTimeMillis()).toInt().coerceAtLeast(1)
+                val pkt = DatagramPacket(buf, buf.size)
+                try {
+                    socket.receive(pkt)
+                } catch (e: SocketTimeoutException) {
+                    continue
+                }
+                if (!Packets.ours(buf, pkt.length, tok)) continue
+                val from = pkt.socketAddress
+                when (buf[TOKEN_BYTES].toInt()) {
+                    PROBE -> heardFrom = heard(pkt, buf, tok)
+                    PROBE_ACK -> {
+                        val r = Packets.int(buf, TOKEN_BYTES + 1)
+                        val rttNs = sentAt[r]?.let { System.nanoTime() - it } ?: (DEFAULT_RTT_MS * 1_000_000L)
+                        return Conn(socket, tok, from, early, rttNs).also { conn = it }
+                    }
+                    DATA, ACK, PING -> if (!initiator) {
+                        // The asking phone already uses the line: this side is through too.
+                        early += buf.copyOf(pkt.length) to from
+                        return Conn(socket, tok, from, early, DEFAULT_RTT_MS * 1_000_000L).also { conn = it }
+                    }
+                }
+            }
+        } finally {
+            extra.forEach { runCatching { it.close() } }
+        }
+    }
+
+    /** Their probe got through: answer it (that answer is what confirms the line for them). Null when it isn't a probe. */
+    private fun heard(pkt: DatagramPacket, buf: ByteArray, tok: ByteArray): SocketAddress? {
+        if (buf[TOKEN_BYTES].toInt() != PROBE) return null
+        val ack = Packets.probeAck(tok, Packets.int(buf, TOKEN_BYTES + 1))
+        runCatching { socket.send(DatagramPacket(ack, ack.size, pkt.socketAddress)) }
+        return pkt.socketAddress
+    }
+
+    /** One of our own packets waiting at [s], or null at once (well, after 1 ms). */
+    private fun take(s: DatagramSocket, buf: ByteArray, tok: ByteArray): DatagramPacket? {
+        val pkt = DatagramPacket(buf, buf.size)
+        return try {
+            s.receive(pkt)
+            pkt.takeIf { Packets.ours(buf, it.length, tok) }
+        } catch (e: IOException) {
+            null
+        }
+    }
+
+    private fun openMany(): MutableList<DatagramSocket> {
+        val all = mutableListOf<DatagramSocket>()
+        repeat(MANY_SOCKETS) {
+            runCatching {
+                val s = newSocket()
+                try {
+                    prepare(s)
+                    s.soTimeout = 1
+                    all += s
+                } catch (e: Exception) {
+                    s.close()
                 }
             }
         }
+        return all
     }
 
     /** Closes the socket unless a connection now owns it (closing the [Conn] closes it then). */
@@ -637,15 +759,40 @@ class Direct private constructor(private val socket: DatagramSocket) : AutoClose
         /** A UDP socket for one Direct line: bound to "::", which takes IPv6 and IPv4 alike (else IPv4 only). */
         /** [prepare]: runs on the socket before anything is sent (ties it to one network); if it throws, there is no line. */
         fun open(prepare: (DatagramSocket) -> Unit = {}): Direct {
-            val s = runCatching { DatagramSocket(InetSocketAddress(InetAddress.getByName("::"), 0)) }.getOrElse { DatagramSocket(InetSocketAddress(0)) }
+            val s = newSocket()
             try {
                 prepare(s)
             } catch (e: Exception) {
                 runCatching { s.close() }
                 throw e
             }
-            return Direct(s)
+            return Direct(s, prepare)
         }
+
+        private fun newSocket(): DatagramSocket =
+            runCatching { DatagramSocket(InetSocketAddress(InetAddress.getByName("::"), 0)) }.getOrElse { DatagramSocket(InetSocketAddress(0)) }
+
+        /** Who has to do what when exactly one side is strict. */
+        fun ports(mine: Boolean?, theirs: Boolean?): Ports = when {
+            mine == true && theirs == false -> Ports.OPEN_MANY
+            mine == false && theirs == true -> Ports.TRY_MANY
+            else -> Ports.TOLD
+        }
+
+        /** An IPv4 address of the open internet (not a home network's or the carrier's own). */
+        internal fun publicV4(a: InetAddress): Boolean {
+            if (a !is Inet4Address || a.isSiteLocalAddress || a.isLoopbackAddress || a.isLinkLocalAddress || a.isAnyLocalAddress) return false
+            val b = a.address
+            return !((b[0].toInt() and 0xFF) == 100 && (b[1].toInt() and 0xC0) == 64) // 100.64/10
+        }
+
+        private const val MANY_SOCKETS = 256
+        private const val MANY_AGAIN_MS = 1_500L
+        /** 8 tries every 20 ms: 400 a second, about 20 KB/s. */
+        private const val TRIES_AT_ONCE = 8
+        private const val TRIES_EVERY_MS = 20L
+        private const val FIRST_PORT = 1_024
+        private const val STUN_AGAIN_MS = 300L
 
         /**
          * This phone's own addresses worth offering: public IPv6 (2000::/3) and private IPv4 (same Wi-Fi), on

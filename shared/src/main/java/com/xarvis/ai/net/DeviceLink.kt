@@ -800,13 +800,18 @@ class DeviceLink(
         val d = runCatching { Direct.open { s -> over?.bindSocket(s) } }.getOrNull() ?: run { directLines.decrementAndGet(); return null }
         var conn: Direct.Conn? = null
         try {
-            val mine = withContext(Dispatchers.IO) { d.candidates() }
+            val mine = withContext(Dispatchers.IO) { if (over == null) d.candidates() else d.candidates(waitMs = MOBILE_STUN_MS) }
             val token = ByteArray(16).also(random::nextBytes)
             val answer = request(
-                peer, "direct", JSONObject().put("tok", b64(token)).put("cands", JSONArray(mine)), timeoutMs = DIRECT_SETUP_TIMEOUT_MS,
+                peer, "direct", JSONObject().put("tok", b64(token)).put("cands", JSONArray(mine)).put("strict", d.strict ?: JSONObject.NULL), timeoutMs = DIRECT_SETUP_TIMEOUT_MS,
             )
             val theirs = answer.optJSONArray("cands").toStrings()
-            if (theirs.isNotEmpty()) conn = withContext(Dispatchers.IO) { d.connect(token, theirs, initiator = true, timeoutMs = DIRECT_PUNCH_MS) }
+            val ports = Direct.ports(d.strict, answer.strict())
+            directNote = "here${if (over != null) " (mobile data)" else ""}: ${d.note} · ${peer.name}: ${answer.optString("nat").ifEmpty { "not told" }}"
+            if (theirs.isNotEmpty()) conn = withContext(Dispatchers.IO) {
+                d.connect(token, theirs, initiator = true, timeoutMs = if (ports == Direct.Ports.TOLD) DIRECT_PUNCH_MS else DIRECT_MANY_MS, ports = ports)
+            }
+            directNote += if (conn != null) " → through" else " → no way through"
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) {
                 d.close()
@@ -852,6 +857,12 @@ class DeviceLink(
         }
     }.getOrNull()
 
+    /** How the last try at XARVIS Direct went, for `state` (what each network allows; no addresses). */
+    @Volatile var directNote = "not tried yet"
+        private set
+
+    private fun JSONObject.strict(): Boolean? = if (isNull("strict")) null else optBoolean("strict")
+
     /** The answering side of XARVIS Direct: this phone's addresses go back in the reply; the line is served once through. */
     private fun answerDirect(req: JSONObject, reply: JSONObject) {
         if (directLines.incrementAndGet() > MAX_DIRECT_LINES) {
@@ -869,9 +880,10 @@ class DeviceLink(
         val token = unb64(req.getString("tok"))
         val theirs = req.optJSONArray("cands").toStrings()
         val mine = runCatching { d.candidates() }.getOrDefault(emptyList())
-        reply.put("cands", JSONArray(mine))
+        reply.put("cands", JSONArray(mine)).put("strict", d.strict ?: JSONObject.NULL).put("nat", d.note)
+        val ports = Direct.ports(d.strict, req.strict())
         scope.launch {
-            val conn = runCatching { d.connect(token, theirs, initiator = false, timeoutMs = DIRECT_ANSWER_MS) }.getOrNull()
+            val conn = runCatching { d.connect(token, theirs, initiator = false, timeoutMs = DIRECT_ANSWER_MS, ports = ports) }.getOrNull()
             if (conn == null) {
                 d.close()
                 directLines.decrementAndGet()
@@ -1552,7 +1564,11 @@ class DeviceLink(
         /** How long the asking phone tries to punch through before using the relay. */
         private const val DIRECT_PUNCH_MS = 3_000L
         /** How long the answering phone waits for the asking one to get through. */
-        private const val DIRECT_ANSWER_MS = 12_000L
+        private const val DIRECT_ANSWER_MS = 14_000L
+        /** When one phone's network is strict: long enough for some 3,000 tries. */
+        private const val DIRECT_MANY_MS = 8_000L
+        /** Mobile data beside Wi-Fi may be asleep: give it time to answer. */
+        private const val MOBILE_STUN_MS = 2_500L
         /** After XARVIS Direct couldn't get through, use the relay straight away for this long. */
         private const val DIRECT_RETRY_MS = 2 * 60_000L
         private const val MAX_DIRECT_LINES = 4
