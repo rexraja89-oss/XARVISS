@@ -24,21 +24,26 @@ object Landing {
 
     /**
      * Looks until the app is there or [waitMs] are over. What counts is the last look: a screen that shows nothing
-     * readable is UNSEEN, never a guess. [look] gives null when it can't see.
+     * readable is UNSEEN, never a guess. [look] gives null when it can't see. It looks often at first, because most apps
+     * are there within half a second; [settle] is a wait before the first look, for when the app that was in front
+     * before could pass for the new one.
      */
     suspend fun watch(
         waitMs: Long = WAIT_MS,
+        settle: Long = QUICK_MS,
         now: () -> Long = System::currentTimeMillis,
         pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
         look: suspend () -> Front?,
         isIt: (Front) -> Boolean,
     ): Landed {
-        val until = now() + waitMs
+        val began = now()
+        val until = began + waitMs
+        pause(settle)
         while (true) {
-            pause(POLL_MS)
             val f = look()?.takeIf { it.name.isNotBlank() || it.pkg.isNotBlank() }
             if (f != null && isIt(f)) return Landed(Arrival.THERE, f)
             if (now() >= until) return Landed(if (f == null) Arrival.UNSEEN else Arrival.ELSEWHERE, f)
+            pause(if (now() - began < QUICK_FOR_MS) QUICK_MS else POLL_MS)
         }
     }
 
@@ -98,4 +103,6 @@ object Landing {
 
     const val WAIT_MS = 6_000L
     const val POLL_MS = 300L
+    const val QUICK_MS = 40L
+    private const val QUICK_FOR_MS = 1_500L
 }

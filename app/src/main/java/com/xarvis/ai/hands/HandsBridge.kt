@@ -103,6 +103,8 @@ object HandsBridge {
          * "p":password,"x","y" (centre, px)}]}, top to bottom.
          */
         fun screenElements(): String
+        /** The package of the app in front, "" when nothing can be read; null where this Hands can't say it quickly. */
+        fun frontPackage(): String? = null
         /** Like [screenElements] with up to [max] things listed (Claude's missions want the whole screen). */
         fun screenElements(max: Int): String = screenElements()
         /** A yes/no question shown on top of whatever app is open; [onAnswer] gets Rex's tap (no after 60 s). */

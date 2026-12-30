@@ -399,6 +399,8 @@ class XarvisHandsService : AccessibilityService(), HandsBridge.Hands {
         return null
     }
 
+    override fun frontPackage(): String = rootInActiveWindow?.packageName?.toString().orEmpty()
+
     override fun screenElements(): String = screenElements(60)
 
     override fun screenElements(max: Int): String {

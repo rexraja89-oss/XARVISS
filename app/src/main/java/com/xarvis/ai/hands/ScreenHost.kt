@@ -367,6 +367,11 @@ object ScreenHost {
 
     /** The app in front, as Hands sees it; null when it can't tell. Not on the main thread. */
     fun frontOf(context: Context, hands: HandsBridge.Hands): Landing.Front? = runCatching {
+        // Only which app it is: listing everything on the new app's screen for that made each look slow (30 Dec 2026).
+        hands.frontPackage()?.let { pkg ->
+            return@runCatching if (pkg.isBlank()) null
+            else Landing.Front(com.xarvis.ai.device.DeviceCapabilityManager(context).appName(pkg), pkg, pkg == context.packageName)
+        }
         val o = org.json.JSONObject(hands.screenElements(10))
         val name = o.optString("app")
         val pkg = o.optString("pkg")

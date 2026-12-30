@@ -639,12 +639,13 @@ class WorkflowEngine(
 
     private fun hands(): HandsBridge.Hands? = HandsBridge.service ?: runCatching { ExternalHands.get(appContext) }.getOrNull()
 
-    private suspend fun landing(hands: HandsBridge.Hands?, isIt: (Landing.Front) -> Boolean): Landing.Landed =
+    private suspend fun landing(hands: HandsBridge.Hands?, settle: Long = Landing.QUICK_MS, isIt: (Landing.Front) -> Boolean): Landing.Landed =
         if (hands == null) Landing.Landed(Landing.Arrival.UNSEEN)
-        else withContext(Dispatchers.IO) { Landing.watch(look = { ScreenHost.frontOf(appContext, hands) }, isIt = isIt) }
+        else withContext(Dispatchers.IO) { Landing.watch(settle = settle, look = { ScreenHost.frontOf(appContext, hands) }, isIt = isIt) }
 
     /** Opens [app] and looks whether it came up. In the background only Hands may open apps; without it, a notification to tap. */
     private suspend fun launch(app: InstalledApp, intent: Intent): StepResult {
+        val began = android.os.SystemClock.elapsedRealtime()
         val hands = hands()
         val inFront = LaunchNotice.inForeground()
         if (!inFront && hands == null) return StepResult(false, backgroundNote(app.label, intent) ?: "${app.label} couldn't be opened.")
@@ -655,7 +656,11 @@ class WorkflowEngine(
             return StepResult(false, "${app.label} couldn't be opened.")
         }
         val wanted = Landing.Wanted(listOf(app.packageName), listOf(app.label, device.appName(app.packageName)))
-        return Landing.report(app.label, landing(hands, wanted::isIt), canSee = hands != null)
+        val asked = android.os.SystemClock.elapsedRealtime()
+        var looks = 0
+        val landed = landing(hands) { looks++; wanted.isIt(it) }
+        if (landed.arrival == Landing.Arrival.THERE) com.xarvis.ai.agent.Speed.opened(asked - began, android.os.SystemClock.elapsedRealtime() - asked, looks)
+        return Landing.report(app.label, landed, canSee = hands != null)
     }
 
     /**
@@ -678,7 +683,8 @@ class WorkflowEngine(
         )?.activityInfo?.packageName.orEmpty()
         val isHome = Landing.Wanted(listOf(home, "com.android.systemui"), listOf(device.appName(home), "System UI"))
         val wanted = Landing.Wanted(packages, packages.map(device::appName) + label)
-        val landed = landing(hands) { if (packages.isEmpty()) !it.own && !isHome.isIt(it) else wanted.isIt(it) }
+        // Any app counts for a link, so the one that was in front before gets a moment to go away first.
+        val landed = landing(hands, if (packages.isEmpty()) Landing.POLL_MS else Landing.QUICK_MS) { if (packages.isEmpty()) !it.own && !isHome.isIt(it) else wanted.isIt(it) }
         return Landing.report(label, landed, canSee = hands != null, there = result.message.takeUnless { it.startsWith(BACKGROUND) } ?: "$label is open.")
     }
 

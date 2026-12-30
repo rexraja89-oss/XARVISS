@@ -590,15 +590,16 @@ class XarvisCore(context: Context) {
             }
         }
         link.start()
+        // Reads the app names once, so the first "open …" doesn't have to.
+        scope.launch(Dispatchers.IO) { runCatching { device.launchableApps() } }
         // Remote control of this phone by the linked one: one chat line when it starts and one when it's really over.
         // Reconnects (a network hop, switching to live video) add nothing — Rex's chat filled up with them (13 Nov 2026).
         com.xarvis.ai.hands.ScreenHost.onSession = { by -> controlNote(by) }
         scope.launch { reportUpdate() }
         scope.launch { com.xarvis.ai.know.ProjectBrain.keepFresh(appContext) }
         com.xarvis.ai.mission.BrightnessWatch.start(appContext) {
-            // The first line of the screen's list is the app's name, "[Settings]".
             val hands = com.xarvis.ai.hands.HandsBridge.service ?: com.xarvis.ai.hands.ExternalHands.get(appContext)
-            hands?.screenElements(3)?.lineSequence()?.firstOrNull()?.trim('[', ']', ' ')?.take(40)
+            hands?.let { com.xarvis.ai.hands.ScreenHost.frontOf(appContext, it) }?.name?.take(40)
                 ?.let { if (com.xarvis.ai.agent.PhoneAgent.Safety.moneyApp(it)) "a banking or payment app" else it }
         }
         board.start()

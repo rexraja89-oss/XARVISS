@@ -47,8 +47,14 @@ class DeviceCapabilityManager(context: Context) {
             @Suppress("DEPRECATION")
             pm.queryIntentActivities(intent, 0)
         }
+        val language = java.util.Locale.getDefault().toString()
         return resolved
-            .map { InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+            .map {
+                val a = it.activityInfo
+                // An update moves the app to a new folder, so its folder says whether the name is still right.
+                val label = labels.get("${a.packageName}/${a.name}", "${a.applicationInfo?.sourceDir}|$language") { it.loadLabel(pm).toString() }
+                InstalledApp(label, a.packageName)
+            }
             .distinctBy { it.packageName }
     }
 
@@ -77,4 +83,6 @@ class DeviceCapabilityManager(context: Context) {
         val stat = StatFs(Environment.getDataDirectory().path)
         return stat.availableBytes / (1024L * 1024L * 1024L)
     }
+
+    private companion object { val labels = LabelBook() }
 }

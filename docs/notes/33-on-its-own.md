@@ -88,3 +88,7 @@ Also of that day:
 - **Voice:** each language in a mixed reply gets its own voice (`Voice.parts`). **Shield:** job fees, gift card codes and cut-off threats count (`ScamTest.theExam`: 15 made-up scams, 15 ordinary messages).
 - **Updater:** when the newest release's small updates are still being made, it offers the version before it (`Release.before`, `Latest.coming`); before this, a new build hid a finished one.
 - **Cut-off task, tested live (S22, 29 Dec 2026):** "update my S22" from the G-Tab replaced XARVIS at step 2 of 4; it did not go on by itself, "continue the task" went on at step 2 and finished. Two gaps fixed: the result of a task started here now also goes into this phone's chat (`TaskManager.chat`), and "task status" on the S22 is about the S22 itself and names a task that was cut off (`TaskManager.status`).
+
+### Faster "open …" (30 Dec 2026)
+
+Opening an app took 0.6 to 0.85 s. Three causes in XARVIS itself: the names of all installed apps were read from Android twice per command (now once, `LabelBook`; an update or another language makes it read again), the first look at the screen came only after 300 ms (now 40 ms, and often during the first 1.5 s), and each look listed the whole screen of the new app (now only which app it is, `Hands.frontPackage`). The check that the app is really in front stays. For a link that any app may open, the first look still waits 300 ms, so the app that was there before can't pass for the new one. `state` shows where the last opening's time went.

@@ -66,6 +66,20 @@ class LandingTest {
         assertFalse(Landing.Wanted(listOf("a.b"), listOf("")).isIt(Front("")))
     }
 
+    /** When an app that comes up after [ms] is seen, on a clock of its own. */
+    private fun seenAfter(ms: Long, settle: Long = Landing.QUICK_MS): Long = runBlocking {
+        var t = 0L
+        val landed = Landing.watch(settle = settle, now = { t }, pause = { t += it }, look = { if (t >= ms) calculator else xarvis }, isIt = wanted::isIt)
+        assertEquals(Arrival.THERE, landed.arrival)
+        t
+    }
+
+    @Test fun aQuickAppIsSeenQuickly() {
+        for (ms in listOf(0L, 90L, 310L, 700L)) assertTrue("$ms", seenAfter(ms) - ms <= 40)
+        assertTrue(seenAfter(4_000) - 4_000 <= 300) // a slow one is looked for less often, but found
+        assertEquals(300L, seenAfter(0, settle = 300))
+    }
+
     @Test fun stopEndsTheLooking() {
         var looks = 0
         val stopped = runCatching {
