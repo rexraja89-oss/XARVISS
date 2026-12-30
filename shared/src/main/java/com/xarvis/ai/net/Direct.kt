@@ -635,9 +635,17 @@ class Direct private constructor(private val socket: DatagramSocket) : AutoClose
         private const val LINGER_NS = 5_000_000_000L
 
         /** A UDP socket for one Direct line: bound to "::", which takes IPv6 and IPv4 alike (else IPv4 only). */
-        fun open(): Direct = Direct(
-            runCatching { DatagramSocket(InetSocketAddress(InetAddress.getByName("::"), 0)) }.getOrElse { DatagramSocket(InetSocketAddress(0)) },
-        )
+        /** [prepare]: runs on the socket before anything is sent (ties it to one network); if it throws, there is no line. */
+        fun open(prepare: (DatagramSocket) -> Unit = {}): Direct {
+            val s = runCatching { DatagramSocket(InetSocketAddress(InetAddress.getByName("::"), 0)) }.getOrElse { DatagramSocket(InetSocketAddress(0)) }
+            try {
+                prepare(s)
+            } catch (e: Exception) {
+                runCatching { s.close() }
+                throw e
+            }
+            return Direct(s)
+        }
 
         /**
          * This phone's own addresses worth offering: public IPv6 (2000::/3) and private IPv4 (same Wi-Fi), on

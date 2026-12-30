@@ -235,4 +235,14 @@ class DirectTest {
             socket.close()
         }
     }
+
+    /** The remote view over mobile data ties the socket to that network first; if it can't, there is no line and no open socket. */
+    @Test fun theSocketIsPreparedBeforeUse() {
+        var port = 0
+        Direct.open { port = it.localPort }.use { assertEquals(it.port, port) }
+        var kept: java.net.DatagramSocket? = null
+        val failed = runCatching { Direct.open { kept = it; throw java.io.IOException("no such network") } }
+        assertTrue(failed.isFailure)
+        assertTrue(kept!!.isClosed)
+    }
 }

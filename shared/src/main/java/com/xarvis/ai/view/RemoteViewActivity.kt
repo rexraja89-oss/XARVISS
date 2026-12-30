@@ -100,16 +100,43 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
         m.menu.add(0, 2, 1, "📋 Copy from it")
         if (canSendFiles) m.menu.add(0, 3, 2, "📁 Send file")
         m.menu.add(0, 4, 3, "⛶ Full screen")
+        m.menu.add(0, 5, 4, if (link.remoteOverMobile) "📶 Stop using mobile data" else "📶 Faster: use mobile data")
         m.setOnMenuItemClickListener {
             when (it.itemId) {
                 1 -> pasteToIt()
                 2 -> copyFromIt()
                 3 -> pickFile()
                 4 -> setFull(true)
+                5 -> if (link.remoteOverMobile) overMobile(false) else askMobile()
             }
             true
         }
         m.show()
+    }
+
+    /** It costs mobile data, so say so before switching it on. */
+    private fun askMobile() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Faster remote view with mobile data?")
+            .setMessage(
+                "This phone stays on Wi-Fi. Only the remote view goes over this phone's mobile data, and only when the " +
+                    "Wi-Fi networks don't allow a direct line. It uses your data plan: the MB used are shown at the top.",
+            )
+            .setPositiveButton("Use mobile data") { _, _ -> overMobile(true) }
+            .setNegativeButton("No", null)
+            .show()
+    }
+
+    private fun overMobile(on: Boolean) {
+        link.remoteOverMobile = on
+        val ch = channel
+        if (on && ch != null && ch.route != "relay") return // already a quick line; the switch waits for a slow one
+        if (on && link.mobileNetwork() == null) {
+            android.widget.Toast.makeText(this, "Switched on, but mobile data isn't on beside Wi-Fi right now.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        // Say goodbye; the other phone closes the line and this one connects again by the new road.
+        if (on || ch?.overMobile == true) send(StreamMsg.BYE)
     }
     @Volatile private var remoteLocked = false
 
@@ -779,7 +806,7 @@ abstract class RemoteViewActivity : Activity(), SurfaceHolder.Callback {
     /** How the stream travels: home Wi-Fi, Tailscale, or the relay (away from home, lighter pictures). */
     private fun routeLabel(): String = when (channel?.route) {
         "relay" -> " · 🌐 Relay"
-        "direct" -> " · ⚡ Direct"
+        "direct" -> channel?.takeIf { it.overMobile }?.let { " · ⚡ Direct · 📶 mobile data %.1f MB".format(java.util.Locale.US, it.bytes / 1_000_000.0) } ?: " · ⚡ Direct"
         "tailscale" -> " · Tailscale"
         "wifi" -> " · 🏠 Wi-Fi"
         else -> ""

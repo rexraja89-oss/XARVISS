@@ -238,6 +238,8 @@ class DeviceLink(
         val remoteHost: String?
         val remoteIsLoopback: Boolean
         val route: String
+        /** On this phone's mobile data although the phone is on Wi-Fi ([remoteOverMobile]). */
+        val overMobile: Boolean get() = false
         fun sendLine(line: String)
         fun receiveLine(): String
         /** For a long-lived stream: how long a read may wait (and, on TCP, no batching of small packets). */
@@ -307,7 +309,7 @@ class DeviceLink(
     }
 
     /** A conversation over XARVIS Direct: UDP straight to the other phone, through both phones' NATs. */
-    private inner class DirectLink(private val c: Direct.Conn) : LineLink {
+    private inner class DirectLink(private val c: Direct.Conn, override val overMobile: Boolean = false) : LineLink {
         // Not a home address (it must never replace the phone's Wi-Fi address).
         override val remoteHost: String? = null
         override val remoteIsLoopback = false
@@ -332,6 +334,10 @@ class DeviceLink(
     ) : AutoCloseable {
         /** "wifi", "tailscale", "direct", "relay" — how this stream travels (the remote-control screen shows it). */
         val route: String get() = conn.route
+        val overMobile: Boolean get() = conn.overMobile
+        /** What this stream has carried so far, both ways (shown while it uses mobile data). */
+        private val carried = java.util.concurrent.atomic.AtomicLong()
+        val bytes: Long get() = carried.get()
 
         private val random = SecureRandom()
         private val enc = Cipher.getInstance("AES/GCM/NoPadding")
@@ -351,11 +357,13 @@ class DeviceLink(
                 Base64.getEncoder().encodeToString(nonce) + "." + Base64.getEncoder().encodeToString(enc.doFinal(plain))
             }
             conn.sendLine(line)
+            carried.addAndGet(line.length.toLong())
         }
 
         /** The next message (type, payload); throws when the stream closes or the other side reports an error. */
         fun receive(): Pair<Int, ByteArray> {
             val line = conn.receiveLine()
+            carried.addAndGet(line.length.toLong())
             if (line.startsWith("{")) throw LinkException(runCatching { JSONObject(line).optString("msg") }.getOrNull() ?: "stream error")
             val dot = line.indexOf('.')
             if (dot < 0) throw LinkException("bad stream message")
@@ -742,6 +750,8 @@ class DeviceLink(
             }
             // Big things (remote control, files) go straight to the other phone when the networks allow it.
             if (op in DIRECT_OPS) tryDirect(peer, timeoutMs)?.let { return it }
+            // Two strict Wi-Fi networks can't be joined; this phone's mobile data often can (only if Rex switched it on).
+            if (op == "stream" && remoteOverMobile) mobileNetwork()?.let { net -> tryDirect(peer, timeoutMs, net)?.let { return it } }
             val c = RelayConn(peer.id, UUID.randomUUID().toString(), maxOf(timeoutMs, RELAY_MIN_TIMEOUT_MS), server = false)
             relayConns["${peer.id}|${c.cid}"] = c
             return c
@@ -778,14 +788,16 @@ class DeviceLink(
     /**
      * XARVIS Direct to [peer]: swap addresses through the relay, punch through both NATs, and return the line;
      * null when it can't get through (then the relay carries it). A failure isn't retried for a while.
+     * [over]: this phone's mobile data, used just for this line while the phone itself stays on Wi-Fi.
      */
-    private suspend fun tryDirect(peer: Peer, timeoutMs: Int): LineLink? {
-        if (System.currentTimeMillis() - (directFailedAt[peer.id] ?: 0L) < DIRECT_RETRY_MS) return null
+    private suspend fun tryDirect(peer: Peer, timeoutMs: Int, over: Network? = null): LineLink? {
+        val road = if (over == null) peer.id else "${peer.id}|mobile"
+        if (System.currentTimeMillis() - (directFailedAt[road] ?: 0L) < DIRECT_RETRY_MS) return null
         if (directLines.incrementAndGet() > MAX_DIRECT_LINES) {
             directLines.decrementAndGet()
             return null
         }
-        val d = runCatching { Direct.open() }.getOrNull() ?: run { directLines.decrementAndGet(); return null }
+        val d = runCatching { Direct.open { s -> over?.bindSocket(s) } }.getOrNull() ?: run { directLines.decrementAndGet(); return null }
         var conn: Direct.Conn? = null
         try {
             val mine = withContext(Dispatchers.IO) { d.candidates() }
@@ -806,15 +818,39 @@ class DeviceLink(
         if (conn == null) {
             d.close()
             directLines.decrementAndGet()
-            directFailedAt[peer.id] = System.currentTimeMillis()
+            directFailedAt[road] = System.currentTimeMillis()
             Log.i(TAG, "XARVIS Direct to ${peer.name} didn't get through; using the relay")
             return null
         }
-        directFailedAt.remove(peer.id)
+        directFailedAt.remove(road)
         Log.i(TAG, "XARVIS Direct to ${peer.name}: through to ${conn.remote}")
         conn.readTimeoutMs = timeoutMs
-        return DirectLink(conn)
+        return DirectLink(conn, overMobile = over != null)
     }
+
+    /**
+     * Remote view over this phone's mobile data while it stays on Wi-Fi (30 Dec 2026, Rex: "Make the remote view faster on
+     * Wi-Fi"; both Wi-Fi networks used strict NATs, so only the slow relay was left). Costs mobile data: off until switched on.
+     */
+    var remoteOverMobile: Boolean
+        get() = prefs.getBoolean("remote_over_mobile", false)
+        set(on) {
+            prefs.edit().putBoolean("remote_over_mobile", on).apply()
+            directFailedAt.clear()
+        }
+
+    /** This phone's mobile data when it's up beside Wi-Fi; null when it's off, asleep, or already the main network. */
+    @Suppress("DEPRECATION")
+    fun mobileNetwork(): Network? = runCatching {
+        if (!onWifi()) return null
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return null
+        cm.allNetworks.firstOrNull { n ->
+            cm.getNetworkCapabilities(n)?.let {
+                it.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && it.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            } == true
+        }
+    }.getOrNull()
 
     /** The answering side of XARVIS Direct: this phone's addresses go back in the reply; the line is served once through. */
     private fun answerDirect(req: JSONObject, reply: JSONObject) {
@@ -1296,7 +1332,10 @@ class DeviceLink(
             return
         }
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = reconnect(port)
+            override fun onAvailable(network: Network) {
+                directFailedAt.clear() // another network may let XARVIS Direct through
+                reconnect(port)
+            }
         }
         networkCallback = callback
         runCatching {
@@ -1515,7 +1554,7 @@ class DeviceLink(
         /** How long the answering phone waits for the asking one to get through. */
         private const val DIRECT_ANSWER_MS = 12_000L
         /** After XARVIS Direct couldn't get through, use the relay straight away for this long. */
-        private const val DIRECT_RETRY_MS = 5 * 60_000L
+        private const val DIRECT_RETRY_MS = 2 * 60_000L
         private const val MAX_DIRECT_LINES = 4
         /** All a family phone (XARVIS Helper) may ask Rex's phone. */
         private val FROM_HELPER = setOf("ping", "help", "confirm")
