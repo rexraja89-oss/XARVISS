@@ -47,6 +47,12 @@ object Landing {
         }
     }
 
+    /** The same verdict when Hands did the watching: [last] is what it saw at the end, null when it couldn't see. */
+    fun of(last: Front?, isIt: (Front) -> Boolean): Landed {
+        val f = last?.takeIf { it.name.isNotBlank() || it.pkg.isNotBlank() }
+        return Landed(if (f == null) Arrival.UNSEEN else if (isIt(f)) Arrival.THERE else Arrival.ELSEWHERE, f)
+    }
+
     /**
      * Does [steps] one after the other and stops at the first that failed. After an app that nobody saw opening
      * ([opens]) nothing more is done either: the next step could land in the wrong app.

@@ -72,9 +72,10 @@ object RemoteHands {
             "read" -> reply(s, id) { putExtra("text", screenText(s)) }
             // Only which app is in front: "open …" asks this many times a second, and "elements" walks the whole screen.
             "front" -> reply(s, id) {
-                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 putExtra("text", s.rootInActiveWindow?.packageName?.toString().orEmpty())
             }
+            // The same, watched from here until one of the wanted apps is there.
+            "await" -> await(s, id, intent.getStringArrayExtra("pkgs").orEmpty().toSet(), intent.getLongExtra("ms", 0).coerceIn(0, 10_000))
             "tap" -> reply(s, id) { putExtra("ok", tapText(s, intent.getStringExtra("label").orEmpty())) }
             "selected" -> reply(s, id) { putExtra("text", selectedText(s)) }
             "elements" -> reply(s, id) { putExtra("text", elements(s, intent.getIntExtra("max", 60).coerceIn(10, 400))) }
@@ -89,8 +90,22 @@ object RemoteHands {
         }
     }
 
+    /** Off the main thread, so Hands still taps and draws meanwhile. What counts is the last look; "" when nothing could be read. */
+    private fun await(s: HandsService, id: Long, wanted: Set<String>, ms: Long) {
+        Thread {
+            val until = android.os.SystemClock.uptimeMillis() + ms
+            var front: String
+            while (true) {
+                front = runCatching { s.rootInActiveWindow?.packageName?.toString() }.getOrNull().orEmpty()
+                if (front in wanted || android.os.SystemClock.uptimeMillis() >= until) break
+                Thread.sleep(20)
+            }
+            reply(s, id) { putExtra("text", front) }
+        }.start()
+    }
+
     private fun reply(context: Context, id: Long, fill: Intent.() -> Unit) {
-        context.sendBroadcast(Intent(RESULT_ACTION).setPackage(XARVIS).putExtra("id", id).apply(fill), RESULT_PERMISSION)
+        context.sendBroadcast(Intent(RESULT_ACTION).setPackage(XARVIS).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("id", id).apply(fill), RESULT_PERMISSION)
     }
 
     private val SMS_APPS = setOf("com.samsung.android.messaging", "com.google.android.apps.messaging", "com.android.mms")

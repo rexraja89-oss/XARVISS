@@ -39,7 +39,21 @@ class DeviceCapabilityManager(context: Context) {
         }
     }.trimEnd()
 
+    /**
+     * The apps with an icon. The list is kept, because one "open …" asked Android for it three times (30 Dec 2026);
+     * Android says in no time whether an app was installed, updated or removed since.
+     */
     fun launchableApps(): List<InstalledApp> {
+        val language = java.util.Locale.getDefault().toString()
+        val kept = apps
+        val changes = runCatching { pm.getChangedPackages(kept?.seen ?: 0) }
+        if (kept != null && kept.language == language && changes.isSuccess && changes.getOrNull() == null) return kept.list
+        return readApps().also { apps = Apps(changes.getOrNull()?.sequenceNumber ?: kept?.seen ?: 0, language, it) }
+    }
+
+    private class Apps(val seen: Int, val language: String, val list: List<InstalledApp>)
+
+    private fun readApps(): List<InstalledApp> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
@@ -84,5 +98,8 @@ class DeviceCapabilityManager(context: Context) {
         return stat.availableBytes / (1024L * 1024L * 1024L)
     }
 
-    private companion object { val labels = LabelBook() }
+    private companion object {
+        val labels = LabelBook()
+        @Volatile var apps: Apps? = null
+    }
 }

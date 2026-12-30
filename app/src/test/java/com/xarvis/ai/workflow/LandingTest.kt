@@ -127,4 +127,13 @@ class LandingTest {
         val r = Landing.inOrder(listOf("open Calculator"), { true }) { open(null) }
         assertEquals(1, r.size); assertTrue(r[0].unseen)
     }
+
+    /** Hands watched by itself (30 Dec 2026): the same three verdicts from its last look, never a guess. */
+    @Test fun verdictFromHandsOwnWatching() {
+        val wanted = Landing.Wanted(listOf("com.calc"), listOf("Calculator"))
+        assertEquals(Landing.Arrival.THERE, Landing.of(Landing.Front("Calculator", "com.calc"), wanted::isIt).arrival)
+        assertEquals(Landing.Arrival.ELSEWHERE, Landing.of(Landing.Front("Chrome", "com.chrome"), wanted::isIt).arrival)
+        assertEquals(Landing.Arrival.UNSEEN, Landing.of(Landing.Front("", ""), wanted::isIt).arrival)
+        assertEquals(Landing.Arrival.UNSEEN, Landing.of(null, wanted::isIt).arrival)
+    }
 }

@@ -380,6 +380,13 @@ object ScreenHost {
         Landing.Front(name, pkg, own).takeIf { name.isNotBlank() || pkg.isNotBlank() }
     }.getOrNull()
 
+    /** Hands watching by itself until one of [packages] is in front; null where it can't, then [frontOf] is asked again and again. */
+    suspend fun awaitFront(context: Context, hands: HandsBridge.Hands, packages: List<String>, isIt: (Landing.Front) -> Boolean): Landing.Landed? {
+        val pkg = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { hands.awaitFront(packages, Landing.WAIT_MS) } ?: return null
+        val name = if (pkg.isBlank()) "" else com.xarvis.ai.device.DeviceCapabilityManager(context).appName(pkg)
+        return Landing.of(Landing.Front(name, pkg, pkg == context.packageName), isIt)
+    }
+
     /** One of "open" (app name), "read", "tap" (label), "type" (text); the answer to show on the asking phone. */
     fun act(context: Context, from: String, kind: String, arg: String): String {
         val hands = hands(context)

@@ -45,7 +45,8 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
     }
 
     private fun send(op: String, fill: Intent.() -> Unit = {}) {
-        context.sendBroadcast(Intent(ACTION).setPackage(HANDS_PKG).putExtra("op", op).apply(fill))
+        // In the foreground queue: Android holds the ordinary one back while it is busy, e.g. starting an app.
+        context.sendBroadcast(Intent(ACTION).setPackage(HANDS_PKG).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra("op", op).apply(fill))
     }
 
     /** Send [op] and wait (up to [timeoutMs]) for its answer. */
@@ -125,11 +126,18 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
 
     /** Older Hands apps don't know "front": null, so the whole screen is asked for instead. */
     override fun frontPackage(): String? {
-        val version = runCatching {
-            androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(HANDS_PKG, 0))
-        }.getOrDefault(0L)
-        if (version < FRONT_SINCE) return null
-        return ask("front", 3_000) { addFlags(Intent.FLAG_RECEIVER_FOREGROUND) }?.getStringExtra("text").orEmpty()
+        if (version() < FRONT_SINCE) return null
+        return ask("front", 3_000)?.getStringExtra("text").orEmpty()
+    }
+
+    private fun version(): Long = runCatching {
+        androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(HANDS_PKG, 0))
+    }.getOrDefault(0L)
+
+    /** One question instead of many: each took 200 ms and more on the G-Tab while an app was starting (30 Dec 2026). */
+    override fun awaitFront(packages: List<String>, ms: Long): String? {
+        if (version() < AWAIT_SINCE) return null
+        return ask("await", ms + 2_000) { putExtra("pkgs", packages.toTypedArray()); putExtra("ms", ms) }?.getStringExtra("text").orEmpty()
     }
 
     override fun screenElements(): String = screenElements(60)
@@ -186,6 +194,8 @@ class ExternalHands private constructor(private val context: Context) : HandsBri
     companion object {
         private const val HANDS_PKG = "com.xarvis.hands"
         private const val FRONT_SINCE = 551L
+        /** …and this one watches for an app by itself. */
+        private const val AWAIT_SINCE = 556L
         private const val ACTION = "com.xarvis.hands.action.REMOTE"
         private const val RESULT_ACTION = "com.xarvis.ai.action.HANDS_RESULT"
         private const val PERMISSION = "com.xarvis.ai.permission.EYES"
