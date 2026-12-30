@@ -40,6 +40,21 @@ class PhoneActions(context: Context) {
     private val appContext = context.applicationContext
     private val contacts = ContactsDirectory(appContext)
 
+    /**
+     * A rehearsal, for XARVIS's check of itself (agent/ExamRunner): alarms, timers and calls to [person] go as far as the
+     * order to Android, which is handed to [caught] instead. Nothing rings and nobody is called. Null: the real thing.
+     */
+    class Rehearsal(val person: String, val number: String, val caught: (Intent) -> Unit)
+
+    @Volatile var rehearsal: Rehearsal? = null
+
+    /** [start], or in a rehearsal only what would have been started. */
+    private fun startOrRehearse(intent: Intent, successMessage: String): StepResult {
+        val r = rehearsal ?: return start(intent, successMessage)
+        r.caught(intent)
+        return StepResult(true, successMessage)
+    }
+
     // ---- Calls and messages ----
 
     /**
@@ -48,6 +63,10 @@ class PhoneActions(context: Context) {
      * misunderstanding by Gemma can never phone someone.
      */
     suspend fun call(target: String, direct: Boolean): StepResult {
+        rehearsal?.let { r ->
+            if (!target.trim().equals(r.person, ignoreCase = true)) return StepResult(false, "I'm checking myself just now, so I call nobody.")
+            return startOrRehearse(Intent(if (direct) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.fromParts("tel", r.number, null)), "Calling ${r.person}.")
+        }
         val who = resolve(target).let { it as? Resolved.Found ?: return (it as Resolved.Problem).result }
         if (direct) {
             if (!PermissionGate.has(appContext, CALL)) PermissionGate.request(CALL)
@@ -212,8 +231,8 @@ class PhoneActions(context: Context) {
         label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
         val shown = String.format(Locale.US, "%d:%02d %s", (hour + 11) % 12 + 1, minute, if (hour < 12) "AM" else "PM")
         val wanted = Landing.nextAt(hour, minute, System.currentTimeMillis())
-        val asked = start(intent, "Alarm set for $shown" + (label?.let { " ($it)" } ?: "") + ".")
-        if (!asked.success) return asked
+        val asked = startOrRehearse(intent, "Alarm set for $shown" + (label?.let { " ($it)" } ?: "") + ".")
+        if (!asked.success || rehearsal != null) return asked
         val alarms = appContext.getSystemService(AlarmManager::class.java)
         var seen = Landing.Arrival.UNSEEN
         for (i in 1..10) { // the Clock app takes a moment
@@ -229,7 +248,7 @@ class PhoneActions(context: Context) {
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-        return start(intent, "I asked the Clock app for a timer of ${duration(seconds)}. I can't see it from here: have a look if it matters.").copy(unseen = true)
+        return startOrRehearse(intent, "I asked the Clock app for a timer of ${duration(seconds)}. I can't see it from here: have a look if it matters.").copy(unseen = true)
     }
 
     private fun duration(seconds: Int): String {

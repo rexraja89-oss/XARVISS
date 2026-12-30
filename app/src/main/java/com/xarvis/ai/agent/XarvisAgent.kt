@@ -490,6 +490,7 @@ class XarvisAgent(
                 ask = { said -> handle(said).takeIf { it.via != TO_BRAIN }?.text },
                 askBrain = { said -> examBrain = true; try { handle(said).text } finally { examBrain = false } },
                 facts = { memory.allFacts().map { it.content } },
+                rehearse = { caught, work -> engine.rehearsing(com.xarvis.ai.workflow.PhoneActions.Rehearsal(ExamRunner.NOBODY, ExamRunner.NO_NUMBER, caught), work) },
                 say = onPartial,
             )
             return Reply(runner.run(offlineOnly = cmd == EverydayExam.Cmd.OFFLINE))
@@ -568,7 +569,7 @@ class XarvisAgent(
                 ?: EverydayCommands.parse(message)?.let {
                     quick(job = it !is Step.Respond && it != Step.Battery && it != Step.Storage && it != Step.BluetoothStatus) { run(listOf(it)) }
                 }
-                ?: EverydayCommands.callee(message)?.takeIf { known(it) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
+                ?: EverydayCommands.callee(message)?.takeIf { known(it) || (examining && it.equals(ExamRunner.NOBODY, true)) }?.let { run(forUser(message, listOf(Step.Call(it)))) }
                 ?: EverydayCommands.numberOf(message)?.takeIf { known(it) }?.let { run(listOf(Step.FindContact(it))) }
                 ?: PhoneControl.parse(message)?.let { phoneControl(it) }
                 ?: com.xarvis.ai.shield.ShieldCommands.parse(message)?.let { shieldCommand(it) }
@@ -589,6 +590,7 @@ class XarvisAgent(
                 } else null)
                 // Right after a lesson, words that are no command are most likely the answer to its problem.
                 ?: (if (afterLesson) lessonCommand(com.xarvis.ai.learn.Tutor.Cmd.Answer(message), onPartial) else null)
+                ?: Reply(LiveInfo.NO_INTERNET).takeIf { LiveInfo.needsInternet(message) && !cloud.online() }
                 ?: askGemma(message, onPartial, situationPrompt(message, emotionalPrompt(message)))
         if (!examining) memory.logInteraction(response.logged?.first ?: message, response.logged?.second ?: response.text, chatId)
         return response

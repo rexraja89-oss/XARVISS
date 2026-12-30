@@ -64,6 +64,13 @@
         <package android:name="com.xarvis.remote" />
         <!-- XARVIS Ears, so XARVIS can wake it (it holds the microphone for "Xarvis" where XARVIS may not). -->
         <package android:name="com.xarvis.ears" />
+        <!-- The clock app, so XARVIS can see that one takes its alarms and timers (its check of itself). -->
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SET_TIMER" />
+        </intent>
         <!-- The phone's text-to-speech engine, for XARVIS's voice. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

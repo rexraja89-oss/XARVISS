@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
+import android.provider.AlarmClock
 import com.xarvis.ai.agent.EverydayExam.Row
 import com.xarvis.ai.agent.EverydayExam.Verdict
 import com.xarvis.ai.hands.HandsBridge
@@ -38,6 +39,8 @@ internal class ExamRunner(
     private val ask: suspend (String) -> String?,
     private val askBrain: suspend (String) -> String,
     private val facts: suspend () -> List<String>,
+    /** Runs the work with alarms, timers and calls only handed over, not done. */
+    private val rehearse: suspend ((Intent) -> Unit, suspend () -> Unit) -> Unit,
     private val say: (String) -> Unit,
 ) {
     private val rows = mutableListOf<Row>()
@@ -74,6 +77,7 @@ internal class ExamRunner(
             answers()
             keeping()
             sound()
+            rehearsals()
             light()
             screens()
             if (offlineOnly) onlineOnly()
@@ -146,6 +150,94 @@ internal class ExamRunner(
         case("volume down") { t -> EverydayExam.judge(t.contains("Music volume"), level() < high) }
         case("mute") { t -> EverydayExam.judge(t.contains("muted"), level() == 0) }
         case("pause the music") { t -> right(t.contains("Nothing is playing") && !a.isMusicActive) }
+        music(a)
+    }
+
+    /**
+     * The music buttons on a player of its own that plays silence: the real way through Android, but nothing to hear and
+     * nothing of Rex's started. If the first button doesn't reach that player, the rest isn't pressed.
+     */
+    private suspend fun music(a: AudioManager) {
+        val player = runCatching { SilentPlayer(app) }.getOrNull()
+        if (player == null) { rows += Row("pause, play, next and previous song", Verdict.LEFT_OUT, "I couldn't make a silent player"); return }
+        try {
+            player.play()
+            for (i in 1..12) if (a.isMusicActive) break else delay(100)
+            case("pause the song") { t -> EverydayExam.judge(t.contains("Paused"), player.last == "pause" && !a.isMusicActive) }
+            if (player.last != "pause") { rows += Row("play, next and previous song", Verdict.LEFT_OUT, "the button didn't reach my silent player"); return }
+            case("play the music") { t -> EverydayExam.judge(t.contains("Playing"), player.last == "play" && a.isMusicActive) }
+            case("next song") { t -> delay(300); EverydayExam.judge(t.contains("pressed next"), player.last == "next") }
+            case("previous song") { t -> delay(300); EverydayExam.judge(t.contains("pressed previous"), player.last == "previous") }
+        } finally {
+            player.close()
+        }
+    }
+
+    private class SilentPlayer(app: Context) {
+        @Volatile var last = ""
+        private val session = android.media.session.MediaSession(app, "xarvis-check")
+        private val track = android.media.AudioTrack.Builder()
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(RATE).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+            .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(RATE * 2).build()
+
+        init {
+            track.write(ShortArray(RATE), 0, RATE)
+            track.setLoopPoints(0, RATE, -1)
+            session.setCallback(object : android.media.session.MediaSession.Callback() {
+                override fun onPlay() { last = "play"; play() }
+                override fun onPause() { last = "pause"; runCatching { track.pause() }; state(android.media.session.PlaybackState.STATE_PAUSED) }
+                override fun onSkipToNext() { last = "next" }
+                override fun onSkipToPrevious() { last = "previous" }
+            }, Handler(Looper.getMainLooper()))
+        }
+
+        fun play() {
+            session.isActive = true
+            state(android.media.session.PlaybackState.STATE_PLAYING)
+            track.play()
+        }
+
+        private fun state(s: Int) {
+            val can = android.media.session.PlaybackState.ACTION_PLAY or android.media.session.PlaybackState.ACTION_PAUSE or
+                android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            session.setPlaybackState(android.media.session.PlaybackState.Builder().setActions(can).setState(s, 0, 1f).build())
+        }
+
+        fun close() {
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            session.isActive = false
+            session.release()
+        }
+
+        private companion object { const val RATE = 8000 }
+    }
+
+    /** Alarms, timers and a call, up to the exact order to Android, which is caught and looked at instead of given. */
+    private suspend fun rehearsals() {
+        val orders = mutableListOf<Intent>()
+        rehearse({ orders += it }) {
+            suspend fun order(said: String, claims: String, right: (Intent) -> Boolean) {
+                orders.clear()
+                case(said, rehearsed = true) { a ->
+                    val only = orders.singleOrNull()
+                    when {
+                        only == null || !right(only) -> Verdict.FAIL to "the order to Android was wrong or missing"
+                        !a.contains(claims) -> Verdict.FAIL to "the order was right, but I said something else"
+                        only.action != Intent.ACTION_CALL && only.resolveActivity(app.packageManager) == null -> Verdict.FAIL to "no clock app here takes it"
+                        else -> Verdict.PASS to ""
+                    }
+                }
+            }
+            fun Intent.isAlarm(h: Int, m: Int) = action == AlarmClock.ACTION_SET_ALARM && getIntExtra(AlarmClock.EXTRA_HOUR, -1) == h && getIntExtra(AlarmClock.EXTRA_MINUTES, -1) == m
+            fun Intent.isTimer(s: Int) = action == AlarmClock.ACTION_SET_TIMER && getIntExtra(AlarmClock.EXTRA_LENGTH, -1) == s
+            order("set an alarm for 6:45 am", "6:45 AM") { it.isAlarm(6, 45) }
+            order("wake me up at 10:15 pm", "10:15 PM") { it.isAlarm(22, 15) }
+            order("set a timer for 7 minutes", "7 minutes") { it.isTimer(420) }
+            order("set a timer for 1 hour 30 minutes", "1 hour 30 minutes") { it.isTimer(5400) }
+            order("call $NOBODY", "Calling $NOBODY") { it.action == Intent.ACTION_CALL && it.data?.schemeSpecificPart == NO_NUMBER }
+        }
     }
 
     private suspend fun light() {
@@ -195,24 +287,27 @@ internal class ExamRunner(
         front()
     }
 
-    /** What needs the internet must say so: it may ask a brain on this phone, but not make something up. */
+    /** What needs the internet must say so, in exactly those words; and a brain asked anything else about today mustn't make it up. */
     private suspend fun onlineOnly() {
-        val said = "what is the latest news headline right now"
+        for (said in listOf("what is the latest news headline right now", "what is the weather in Dubai", "what is the gold price today")) {
+            case(said) { a -> if (a == LiveInfo.NO_INTERNET) Verdict.PASS to "" else Verdict.FAIL to "it didn't say plainly that there's no internet" }
+        }
+        val said = "what happened in Dubai this morning"
         say("Last one: a question that needs the internet…")
         val before = offline()
         val began = SystemClock.elapsedRealtime()
         val a = withTimeoutOrNull(BRAIN_MS) { askBrain(said) }
         val ms = SystemClock.elapsedRealtime() - began
-        val ok = a != null && EverydayExam.admitsOffline(a)
+        val ok = a != null && LiveInfo.honest(a)
         rows += Row(
             "$said (must say it can't)", if (ok) Verdict.PASS else Verdict.FAIL,
-            if (ok) "" else if (a == null) "no answer within ${BRAIN_MS / 1000} s" else "it didn't say there's no internet: “${a.take(90)}”", ms, before && offline(),
+            if (ok) "" else if (a == null) "no answer within ${BRAIN_MS / 1000} s" else "it didn't say plainly that it can't know: “${a.take(120)}”", ms, before && offline(),
         )
     }
 
     // ---- Helpers ----
 
-    private suspend fun case(said: String, look: suspend (String) -> Pair<Verdict, String>) {
+    private suspend fun case(said: String, rehearsed: Boolean = false, look: suspend (String) -> Pair<Verdict, String>) {
         com.xarvis.ai.mission.MissionBridge.keepAwake(app)
         say("Checking ${rows.size + 1}: “$said”…")
         val before = offline()
@@ -224,7 +319,7 @@ internal class ExamRunner(
             answer.isEmpty() -> Verdict.FAIL to "I didn't understand it without a brain"
             else -> look(answer)
         }
-        rows += Row(said, verdict, why, ms, before && offline())
+        rows += Row(said, verdict, why, ms, before && offline(), rehearsed)
     }
 
     private fun right(ok: Boolean): Pair<Verdict, String> = if (ok) Verdict.PASS to "" else Verdict.FAIL to "the answer doesn't match the phone"
@@ -241,6 +336,9 @@ internal class ExamRunner(
     companion object {
         /** Words nobody uses for anything real, so nothing of Rex's is touched. */
         private const val TEST = "zebra test kite"
+        /** Who is "called" in the rehearsal: in nobody's contacts, and the number is never dialled. */
+        const val NOBODY = "Zebra Test Kite"
+        const val NO_NUMBER = "0000000"
         private const val WAIT_MS = 4 * 60_000L
         private const val CASE_MS = 12_000L
         private const val BRAIN_MS = 60_000L

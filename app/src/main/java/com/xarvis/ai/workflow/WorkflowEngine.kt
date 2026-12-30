@@ -192,6 +192,12 @@ class WorkflowEngine(
     private val battery = BatteryTool(appContext)
     private val bluetoothInfo = BluetoothTool(appContext)
 
+    /** Runs [work] with alarms, timers and calls only rehearsed ([PhoneActions.Rehearsal]). */
+    suspend fun <T> rehearsing(r: PhoneActions.Rehearsal, work: suspend () -> T): T {
+        phone.rehearsal = r
+        try { return work() } finally { phone.rehearsal = null }
+    }
+
     /** What XARVIS remembers, in the order "what do you remember" numbers it. */
     suspend fun facts(): List<String> = memorySync.facts()
 
@@ -211,6 +217,8 @@ class WorkflowEngine(
      * activity log as any other step, around [work].
      */
     suspend fun guarded(step: Step, work: suspend () -> StepResult): StepResult {
+        // A rehearsal does nothing, so it asks nothing and isn't in the activity log either.
+        if (phone.rehearsal != null && (step is Step.Alarm || step is Step.Timer || step is Step.Call)) return work()
         val category = PolicyRules.categoryOf(step) ?: return work()
         val action = PolicyRules.describe(step)
         val target = PolicyRules.targetOf(step)

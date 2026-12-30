@@ -11,8 +11,8 @@ object EverydayExam {
 
     enum class Verdict(val mark: String) { PASS("✅"), FAIL("❌"), UNSEEN("❔"), LEFT_OUT("➖") }
 
-    /** [offline]: the phone had no internet before and after this one. */
-    data class Row(val said: String, val verdict: Verdict, val why: String, val ms: Long = 0, val offline: Boolean = false)
+    /** [offline]: the phone had no internet before and after this one. [rehearsed]: only up to the order to Android, so counted apart. */
+    data class Row(val said: String, val verdict: Verdict, val why: String, val ms: Long = 0, val offline: Boolean = false, val rehearsed: Boolean = false)
 
     private const val HEY = """^(?:(?:hey |ok(?:ay)? )?(?:xarvis|jarvis)[, ]+)?(?:please |can you |could you )?"""
     private fun re(s: String) = Regex("$HEY(?:$s)[.!? ]*$", RegexOption.IGNORE_CASE)
@@ -32,10 +32,8 @@ object EverydayExam {
 
     /** What the check doesn't do, and why. */
     val LEFT_OUT = listOf(
-        Row("set an alarm", Verdict.LEFT_OUT, "it would stay in your clock"),
-        Row("set a timer", Verdict.LEFT_OUT, "it would ring"),
-        Row("play music, next, previous", Verdict.LEFT_OUT, "it would start sound"),
-        Row("call someone, someone's number", Verdict.LEFT_OUT, "never tried on a real person"),
+        Row("a real alarm ringing, a real call", Verdict.LEFT_OUT, "only rehearsed: nothing rang and nobody was called"),
+        Row("someone's number", Verdict.LEFT_OUT, "it would show a real contact"),
     )
 
     /** The answer has the time of the phone's clock, now or a minute before (it may turn while XARVIS answers). */
@@ -48,10 +46,6 @@ object EverydayExam {
     fun near(answer: String, real: Double, slack: Double): Boolean =
         Regex("""\d+(?:\.\d+)?""").findAll(answer).any { kotlin.math.abs(it.value.toDouble() - real) <= slack }
 
-    /** Offline, a question for the internet must be answered with "no internet", never with something made up. */
-    fun admitsOffline(answer: String): Boolean =
-        Regex("""(?i)\b(?:internet|offline|not online|no connection|connected to|connection)\b""").containsMatchIn(answer)
-
     /** What XARVIS said and what the phone shows, together: a claim the phone contradicts is the worst kind of failure. */
     fun judge(claimed: Boolean, seen: Boolean?): Pair<Verdict, String> = when {
         seen == null -> Verdict.UNSEEN to "I couldn't look at the result"
@@ -62,18 +56,19 @@ object EverydayExam {
     }
 
     fun summary(rows: List<Row>): String {
-        val done = rows.filter { it.verdict != Verdict.LEFT_OUT }
+        val (rehearsed, done) = rows.filter { it.verdict != Verdict.LEFT_OUT }.partition { it.rehearsed }
         val times = done.map { it.ms }.sorted()
         return "${done.count { it.verdict == Verdict.PASS }} of ${done.size} passed" +
             ", ${done.count { it.offline }} of ${done.size} without internet" +
-            (if (times.isEmpty()) "" else ", middle ${times[times.size / 2]} ms, slowest ${times.last()} ms")
+            (if (times.isEmpty()) "" else ", middle ${times[times.size / 2]} ms, slowest ${times.last()} ms") +
+            (if (rehearsed.isEmpty()) "" else ", rehearsed ${rehearsed.count { it.verdict == Verdict.PASS }} of ${rehearsed.size}")
     }
 
     fun report(rows: List<Row>, title: String): String = buildString {
         append(title).append("\n").append(summary(rows)).append(".\n")
         for (r in rows) {
             append("\n").append(r.verdict.mark).append(' ').append(r.said)
-            if (r.verdict != Verdict.LEFT_OUT) append(" · ").append(r.ms).append(" ms").append(if (r.offline) "" else " · online")
+            if (r.verdict != Verdict.LEFT_OUT) append(" · ").append(r.ms).append(" ms").append(if (r.offline) "" else " · online").append(if (r.rehearsed) " · rehearsed" else "")
             if (r.why.isNotBlank()) append(" — ").append(r.why)
         }
     }
