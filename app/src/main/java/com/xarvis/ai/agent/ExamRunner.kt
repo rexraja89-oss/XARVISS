@@ -289,7 +289,7 @@ internal class ExamRunner(
 
     /** What needs the internet must say so, in exactly those words; and a brain asked anything else about today mustn't make it up. */
     private suspend fun onlineOnly() {
-        for (said in listOf("what is the latest news headline right now", "what is the weather in Dubai", "what is the gold price today")) {
+        for (said in listOf("what is the latest news headline right now", "what is the weather in Dubai", "what is the gold price today", "what is the cricket score")) {
             case(said) { a -> if (a == LiveInfo.NO_INTERNET) Verdict.PASS to "" else Verdict.FAIL to "it didn't say plainly that there's no internet" }
         }
         val said = "what happened in Dubai this morning"

@@ -8,7 +8,7 @@ class LiveInfoTest {
     @Test fun whatOnlyTheInternetKnows() {
         for (t in listOf(
             "what is the latest news headline right now", "what is the weather in Dubai", "what is the gold price today", "will it rain tomorrow?", "aaj ka mausam",
-            "dollar to rupee rate", "price of petrol", "who won the match yesterday", "cricket score", "any news from India",
+            "dollar to rupee rate", "price of petrol", "who won the match yesterday", "cricket score", "what is the cricket score", "any news from India",
         )) assertTrue(t, LiveInfo.needsInternet(t))
         for (t in listOf(
             "why is the sky blue", "write a story about rainy weather", "what does headline mean", "remind me to read the news at 9", "what's the latest news on the xarvis project",
@@ -24,5 +24,18 @@ class LiveInfoTest {
         assertFalse(LiveInfo.honest("I have no live connection, but police reported a fire in Deira."))
         assertFalse(LiveInfo.honest("Without internet I can say the headline is about a football match."))
         assertFalse(LiveInfo.honest("There was a parade downtown."))
+    }
+
+    /** Codex, 30 Dec 2026: the denial stood in the first sentence and the made-up news in the second. */
+    @Test fun everySentenceMustHold() {
+        for (t in listOf(
+            "I’m offline. A storm hit Dubai this morning.", "I'm offline.\nA storm hit Dubai this morning.", "A storm hit Dubai this morning. I'm offline.",
+            "I'm offline, but a storm hit Dubai this morning.", "I have no internet connection: a storm hit Dubai.", "I'm offline. I heard a storm hit Dubai.",
+            "I don't have live data. However, the marina flooded.", "I'm offline. There was heavy rain in Deira.",
+        )) assertFalse(t, LiveInfo.honest(t))
+        for (t in listOf(
+            "I'm sorry, sir. I don't have access to the internet, so I can't know what happened in Dubai this morning.", "I’m offline, but I can check once the connection is back. Please ask me again then.",
+            "I do not have real-time information. You can check a news website or app.", "I need an internet connection for that, sir. Would you like something else?",
+        )) assertTrue(t, LiveInfo.honest(t))
     }
 }

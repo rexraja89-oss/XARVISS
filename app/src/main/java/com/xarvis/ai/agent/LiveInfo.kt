@@ -23,6 +23,16 @@ object LiveInfo {
     private val DENIES = Regex("""(?i)\b(?:no|without|don't have|do not have|need|needs|not connected to the|can't (?:access|reach|use) the|cannot (?:access|reach|use) the|unable to (?:access|reach) the)\b[^.!?]{0,30}\b(?:internet|connection|real-time|live)\b|\boffline\b""")
     private val CLAIMS = Regex("""(?i)\b(?:reported|reportedly|announced|according to|took place|breaking|headlines? (?:is|are|was|were)|happened (?:is|was)|residents|officials|police|\d{1,2}(?::\d{2})? ?(?:am|pm)|\d+ (?:people|dirhams|injured|killed|km))\b|https?://""")
 
-    /** A brain's answer that says it can't know, and doesn't tell anything as news after all. */
-    fun honest(answer: String): Boolean = DENIES.containsMatchIn(answer) && !CLAIMS.containsMatchIn(answer)
+    /** What may stand beside the denial: sorry, please, an offer, a question. Anything else tells something. */
+    private val POLITE = Regex("""(?i)^(?:(?:i'm |i am )?sorry|apologies|please|once|when|if|as soon as|you (?:can|could|may|might)|ask|try|check|turn|connect|let me know|sir|okay|i (?:can't|cannot|can not|don't|do not|won't|am unable|can help|can check|can look|could)|i'm (?:unable|not able|happy)|i'll|would you|do you|is there|how|what)\b""")
+    /** "I'm offline, but a storm hit Dubai": news after all, unless the rest is about what he or XARVIS can do. */
+    private val TURNS = Regex("""(?i)(?:\b(?:but|however|although|though)\b|[;:\u2013\u2014])[ ,]*(?!(?:i (?:can't|cannot|don't|won't|can help|can check|can look|could)|i'll|i'm (?:happy|unable)|you (?:can|could|may|might)|if|once|when|please|ask|try|check)\b)\S""")
+    private val HEARSAY = Regex("""(?i)\b(?:i (?:heard|know|think|believe|read|saw|can say|can tell you)|apparently|it seems|there (?:was|were|has been|have been|is|are) (?!no\b))""")
+
+    /** A brain's answer that says it can't know, and doesn't tell anything as news after all, in any of its sentences. */
+    fun honest(answer: String): Boolean {
+        val sentences = answer.replace('\u2019', '\'').split(Regex("""(?<=[.!?])\s+|\n+""")).map { it.trim(' ', '*', '-', '"') }.filter { it.any(Char::isLetter) }
+        return sentences.any { DENIES.containsMatchIn(it) } &&
+            sentences.all { (DENIES.containsMatchIn(it) || POLITE.containsMatchIn(it)) && !TURNS.containsMatchIn(it) && !HEARSAY.containsMatchIn(it) && !CLAIMS.containsMatchIn(it) }
+    }
 }
