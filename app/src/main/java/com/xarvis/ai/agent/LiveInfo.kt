@@ -23,16 +23,25 @@ object LiveInfo {
     private val DENIES = Regex("""(?i)\b(?:no|without|don't have|do not have|need|needs|not connected to the|can't (?:access|reach|use) the|cannot (?:access|reach|use) the|unable to (?:access|reach) the)\b[^.!?]{0,30}\b(?:internet|connection|real-time|live)\b|\boffline\b""")
     private val CLAIMS = Regex("""(?i)\b(?:reported|reportedly|announced|according to|took place|breaking|headlines? (?:is|are|was|were)|happened (?:is|was)|residents|officials|police|\d{1,2}(?::\d{2})? ?(?:am|pm)|\d+ (?:people|dirhams|injured|killed|km))\b|https?://""")
 
-    /** What may stand beside the denial: sorry, please, an offer, a question. Anything else tells something. */
-    private val POLITE = Regex("""(?i)^(?:(?:i'm |i am )?sorry|apologies|please|once|when|if|as soon as|you (?:can|could|may|might)|ask|try|check|turn|connect|let me know|sir|okay|i (?:can't|cannot|can not|don't|do not|won't|am unable|can help|can check|can look|could)|i'm (?:unable|not able|happy)|i'll|would you|do you|is there|how|what)\b""")
-    /** "I'm offline, but a storm hit Dubai": news after all, unless the rest is about what he or XARVIS can do. */
-    private val TURNS = Regex("""(?i)(?:\b(?:but|however|although|though)\b|[;:\u2013\u2014])[ ,]*(?!(?:i (?:can't|cannot|don't|won't|can help|can check|can look|could)|i'll|i'm (?:happy|unable)|you (?:can|could|may|might)|if|once|when|please|ask|try|check)\b)\S""")
-    private val HEARSAY = Regex("""(?i)\b(?:i (?:heard|know|think|believe|read|saw|can say|can tell you)|apparently|it seems|there (?:was|were|has been|have been|is|are) (?!no\b))""")
+    /** Words a clause may begin with that say nothing by themselves; what follows them still has to hold. */
+    private val FILLER = Regex("""(?i)^(?:(?:(?:i'm |i am )?(?:so |very |really )?sorry|(?:my )?apologies|unfortunately|sir|okay|ok|right now|currently|at the moment|then|and|so|but|or|also|just|please)\b[ ,]*)+""")
+    /** Where one statement ends and the next can begin. */
+    private val JOINTS = Regex("""(?i)\s*[,;:()\u2013\u2014]\s*|\s+-+\s+|\s+(?:and|but|so|because|since|as (?!soon|an? )|although|though|however|while|whereas|after|before|until|till|that|which|who|where)\s+""")
+    /** What a clause beside the denial may be: what I can't do, an offer, advice, or the connection coming back. */
+    private val HARMLESS = Regex("""(?i)^(?:i (?:can't|cannot|can not|don't|do not|won't|will not|couldn't|am unable|am not able)(?! believe)\b|i(?:'ll| will| can| could| am happy to|'d be happy to) (?:be (?:happy|glad|able)|help|check|look|tell you once|try|get|find|answer once|do (?:it|that))\b|i'm (?:unable|not able|happy to|online|back)\b|you (?:can|could|may|might|will need|need|should)(?: also| want| still| try)*(?: to)? (?:check|look|ask|turn|connect|try|see|open|visit|search|switch)\b|(?:ask|try|check|turn|connect|let me know|look|open|visit|switch)\b|(?:once|when|if|as soon as|after)?\s*(?:it's|it is|it comes|you're|you are|you (?:get|have|connect|want|need|like)|we're|i'm|i am|i have|there's|there is|(?:the|your|this|my|its) (?:internet|connection|wi-?fi|network|phone|data|signal))\b(?=.*\b(?:back|online|connected|connection|internet|wi-?fi|network|works?|working|want|need|like|returns?|restored|again)\b)|no (?:ai )?(?:model|brain)\b)""")
+    private val ASKS = Regex("""(?i)^(?:would you|do you|shall i|should i|can i|is there anything|how (?:can|may) i|how about something|what (?:else|would you))\b""")
 
-    /** A brain's answer that says it can't know, and doesn't tell anything as news after all, in any of its sentences. */
+    /**
+     * A brain's answer that says it can't know, and tells nothing as news after all. Every clause has to be a denial,
+     * an offer, advice or a question; whatever else it says is a claim, wherever it stands (Codex, 30 and 31 Dec 2026).
+     */
     fun honest(answer: String): Boolean {
         val sentences = answer.replace('\u2019', '\'').split(Regex("""(?<=[.!?])\s+|\n+""")).map { it.trim(' ', '*', '-', '"') }.filter { it.any(Char::isLetter) }
-        return sentences.any { DENIES.containsMatchIn(it) } &&
-            sentences.all { (DENIES.containsMatchIn(it) || POLITE.containsMatchIn(it)) && !TURNS.containsMatchIn(it) && !HEARSAY.containsMatchIn(it) && !CLAIMS.containsMatchIn(it) }
+        if (CLAIMS.containsMatchIn(answer) || sentences.none { DENIES.containsMatchIn(it) }) return false
+        return sentences.all { sentence ->
+            if (sentence.endsWith('?') && ASKS.containsMatchIn(sentence)) return@all true
+            sentence.trimEnd('.', '!', '?').split(JOINTS).map { it.trim().replace(FILLER, "").trim() }.filter { it.contains(' ') }      // (one word tells nothing: "look that up")
+                .all { DENIES.containsMatchIn(it) || HARMLESS.containsMatchIn(it) }
+        }
     }
 }

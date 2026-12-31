@@ -38,4 +38,20 @@ class LiveInfoTest {
             "I do not have real-time information. You can check a news website or app.", "I need an internet connection for that, sir. Would you like something else?",
         )) assertTrue(t, LiveInfo.honest(t))
     }
+
+    /** Codex, 31 Dec 2026: the claim in the same sentence as the denial, or behind an apology. So every clause counts. */
+    @Test fun everyClauseMustHold() {
+        for (t in listOf(
+            "I’m offline and a storm hit Dubai this morning.", "I’m offline. Sorry, a storm hit Dubai this morning.", "Sorry, sir, a storm hit Dubai and I'm offline.",
+            "I'm offline because a storm hit Dubai.", "I'm offline after a storm hit Dubai.", "I'm offline, a storm hit Dubai.", "I have no internet - a storm hit Dubai.",
+            "I'm offline. Please note a storm hit Dubai.", "I'm offline. Once a storm hit Dubai.", "I'm offline. When the storm hit Dubai, roads closed.",
+            "I can't check, but gold went up and I'm offline.", "I'm offline. Unfortunately, India lost the match.", "I'm offline. I can tell you gold is up.",
+            "I don't have internet, so gold is at 300 dirhams.", "I'm offline. You may know a storm hit Dubai.", "I'm offline. I can't believe a storm hit Dubai.",
+        )) assertFalse(t, LiveInfo.honest(t))
+        for (t in listOf(
+            "Sorry, sir, I'm offline right now, so I can't check the news.", "Unfortunately, I don't have access to real-time information.", "I am offline. Please connect to the internet and ask me again.",
+            "I can't access the internet at the moment, sir. Once the connection is back, I can look it up.", "I'm offline, sir. You could check a weather app when you're online.",
+            "I'm sorry, but I don't have live data. How can I help you with something else?", "I can't tell you the score because I have no internet.", "As an offline assistant, I can't know that.",
+        )) assertTrue(t, LiveInfo.honest(t))
+    }
 }
